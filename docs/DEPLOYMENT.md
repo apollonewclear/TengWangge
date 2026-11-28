@@ -84,10 +84,10 @@ cd TengWangge-0.1.0-kylin-<arch>
 
 ---
 
-## 5. 当前发布记录（v0.1.0，基于 commit `bacd06c`）
+## 5. 当前发布记录（v0.1.0，基于 commit `43e3502`）
 
 | 产物 | 架构 | SHA-256 | 验证状态 |
 | --- | --- | --- | --- |
-| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `e2115483a76550c959865b7f1cdaacfb5579c75f395d4a0e0db51cec28b5542d` | KylinSec 3.5 双模式实测通过 |
-| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `2f15e2f9689364730d1a461d214dd9a646fa0f438866bf689cc9d4f164e2c0a2` | KylinSec 3.5 系统 Qt5 实测通过 |
-| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `08b8640b1b9bc11dcfc599883e71e147bbb0f5f7d598c38240096e903e3f7e4d` | openEuler 22.03 ARM64 全量测试 + 0 缺库启动截图通过 |
+| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `bad1fbd37ad7c902cac00a4e4172898ae14a31d9b843d0df520ca8709c9f06e0` | KylinSec 3.5 双模式 `--tool deploy` 实测通过 |
+| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `f9b24a5b146b288629c41d6757edd01f3e25ec7098e59a86dfb8aeac41b288fd` | KylinSec 3.5 系统 Qt5 实测通过 |
+| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `f03852776a1353e60d8f38e94b727566d387a0d11bd00ec6dd8d37a4ceff61ae` | openEuler 22.03 ARM64 全量测试 + 0 缺库 `--tool deploy` 启动通过 |

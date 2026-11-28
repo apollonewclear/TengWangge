@@ -32,6 +32,10 @@
 - `cmake --preset release && cmake --build --preset release`：`-Wall -Wextra -Wpedantic -Werror` 零警告通过。
 - `QT_QPA_PLATFORM=offscreen ctest --preset release`：`core_tests` **48/48**、`core_layering`、`ui_tests` **50/50** 全部通过。
 - 实机截图视觉核验 `deploy-config.png`、`deploy-execute.png`、`deploy-verify.png`，修复配置页表单换行与流程图画刷残留后布局清晰无溢出。
+- **双架构免源码包已刷新**（基于 commit `43e3502`，详见 [docs/DEPLOYMENT.md](DEPLOYMENT.md)）：
+  - `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `bad1fbd37ad7c902cac00a4e4172898ae14a31d9b843d0df520ca8709c9f06e0`）
+  - `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `f9b24a5b146b288629c41d6757edd01f3e25ec7098e59a86dfb8aeac41b288fd`）
+  - `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `f03852776a1353e60d8f38e94b727566d387a0d11bd00ec6dd8d37a4ceff61ae`）
 
 ---
 
