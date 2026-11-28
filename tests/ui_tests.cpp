@@ -24,6 +24,11 @@
 #include "tools/compare/ini_compare_page.h"
 #include "tools/compare/text_compare_page.h"
 #include "tools/compare/three_way_merge_page.h"
+#include "tools/deploy/deploy_config_page.h"
+#include "tools/deploy/deploy_engine.h"
+#include "tools/deploy/deploy_execute_page.h"
+#include "tools/deploy/deploy_tool.h"
+#include "tools/deploy/deploy_verify_page.h"
 #include "tools/task_demo/task_demo_tool.h"
 
 #include <QApplication>
@@ -276,6 +281,10 @@ private slots:
     void compare_encodingAutoDetectAndHistory();
     void compare_folderDiffAndUiWorkflow();
     void compare_md5AndSummaryStats();
+
+    // ---- 可配置化平台部署工具 ----
+    void deploy_engineExecuteAndOverrideVerify();
+    void deploy_uiWorkflowAndScreenshots();
 };
 
 // ---------------------------------------------------------------------------
@@ -1504,6 +1513,97 @@ void UiTests::compare_md5AndSummaryStats()
     QCOMPARE(cmpTool->folderPage()->result().entries.size(), 5);
     QCOMPARE(cmpTool->folderPage()->result().md5SameCount, 1);
     QCOMPARE(cmpTool->folderPage()->result().md5DiffCount, 2);
+}
+
+void UiTests::deploy_engineExecuteAndOverrideVerify()
+{
+    QTemporaryDir dir;
+    dep::DeployPlan plan;
+    QString err;
+    QVERIFY2(dep::createSampleDeployPlan(dir.path(), &plan, &err), qPrintable(err));
+    QCOMPARE(plan.steps.size(), 4);
+
+    // 1. 执行前预检应无告警，且方案 JSON 持久化往返一致
+    QVERIFY(dep::preflightCheck(plan).isEmpty());
+    QVERIFY2(dep::saveDeployPlans(dir.path(), {plan}, &err), qPrintable(err));
+    const QVector<dep::DeployPlan> loaded = dep::loadDeployPlans(dir.path());
+    QCOMPARE(loaded.size(), 1);
+    QCOMPARE(loaded.first().steps.size(), 4);
+
+    // 2. 按顺序执行全部 4 个步骤（含覆盖前自动备份）
+    const QString backupDir = dir.filePath(QStringLiteral("bak"));
+    for (int i = 0; i < plan.steps.size(); ++i) {
+        const QString lastExtract = dep::findExtractDirBeforeStep(plan, i);
+        const dep::StepExecutionRecord rec = dep::executeStep(plan.steps.at(i), i, lastExtract, backupDir);
+        QCOMPARE(rec.state, dep::StepRunState::Success);
+    }
+
+    // 验证 worker.sh 可执行权限保留
+    const QString workerPath = dir.filePath(QStringLiteral("sample_deploy/target/var/bin/worker.sh"));
+    QVERIFY(QFileInfo(workerPath).isExecutable());
+
+    // 3. 全量校验（Last-Writer-Wins 覆盖推演）：步骤 2 的 app.conf 应被标为 Overridden，其余全部通过
+    const dep::VerifyResult full = dep::verifyFullPlan(plan);
+    QCOMPARE(full.mismatchCount, 0);
+    QCOMPARE(full.missingCount, 0);
+    QCOMPARE(full.errorCount, 0);
+    QCOMPARE(full.overriddenCount, 1);
+    QVERIFY(full.passCount >= 8);
+
+    // 4. 单步校验步骤 2（dirA）：app.conf 已被步骤 3 覆盖，应明确提示“覆盖”
+    const dep::VerifyResult single = dep::verifySingleStep(plan, 1);
+    QCOMPARE(single.mismatchCount, 1);
+    bool sawOverrideHint = false;
+    for (const dep::VerifyItem &it : single.items) {
+        if (it.status == dep::VerifyItemStatus::Mismatch && it.detail.contains(QStringLiteral("覆盖")))
+            sawOverrideHint = true;
+    }
+    QVERIFY(sawOverrideHint);
+
+    // 5. 篡改目标文件后全量校验应立刻捕获 MD5 不一致
+    const QString fileAPath = dir.filePath(QStringLiteral("sample_deploy/target/files/fileA.ini"));
+    QFile tamper(fileAPath);
+    QVERIFY(tamper.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    tamper.write("tampered\n");
+    tamper.close();
+
+    const dep::VerifyResult afterTamper = dep::verifyFullPlan(plan);
+    QCOMPARE(afterTamper.mismatchCount, 1);
+    const QString report = dep::formatVerifyReport(plan, afterTamper);
+    QVERIFY(report.contains(QStringLiteral("平台部署结果校验报告")));
+    QVERIFY(report.contains(QStringLiteral("已被覆盖")));
+}
+
+void UiTests::deploy_uiWorkflowAndScreenshots()
+{
+    QTemporaryDir dir;
+    ToolRegistry registry;
+    auto tool = std::make_unique<DeployTool>();
+    DeployTool *depTool = tool.get();
+    QVERIFY(registry.add(std::move(tool)));
+
+    auto platform = std::make_unique<PlatformServices>(DataPaths(dir.path() + QStringLiteral("/data")));
+    MainWindow window(std::move(platform), std::move(registry));
+    window.resize(1180, 740);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    QVERIFY(depTool->configPage() && depTool->executePage() && depTool->verifyPage());
+    QVERIFY(depTool->configPage()->loadSamplePlan());
+    shot(&window, QStringLiteral("deploy-config"));
+
+    QVERIFY(window.selectPageById(QStringLiteral("execute")));
+    depTool->executePage()->executeFullSyncForTest();
+    QCOMPARE(depTool->executePage()->records().size(), 4);
+    for (const dep::StepExecutionRecord &r : depTool->executePage()->records())
+        QCOMPARE(r.state, dep::StepRunState::Success);
+    shot(&window, QStringLiteral("deploy-execute"));
+
+    QVERIFY(window.selectPageById(QStringLiteral("verify")));
+    depTool->verifyPage()->verifyFullSyncForTest();
+    QCOMPARE(depTool->verifyPage()->result().mismatchCount, 0);
+    QCOMPARE(depTool->verifyPage()->result().overriddenCount, 1);
+    shot(&window, QStringLiteral("deploy-verify"));
 }
 
 QTEST_MAIN(UiTests)

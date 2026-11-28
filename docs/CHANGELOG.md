@@ -4,6 +4,37 @@
 
 ---
 
+## 2026-11-28 · 第九批改进（新增「平台部署」可配置化软件部署工具）
+
+**主题**：新增独立工具模块「平台部署」（`id = deploy`，分类：`部署运维`），支持部署流程可视化配置、全量/单步可视化流程图执行与日志监控、以及支持跨步骤同名文件覆盖推演的 MD5 全量/单步校验
+
+### 修改前备份
+- **本地 Git 备份分支**：`backup/pre-deploy-8c5f1c5`
+- **本地归档**：`/Users/Apple/Desktop/work/code/gemini/backups/tengwangge_pre_deploy_8c5f1c5.bundle`
+- **麒麟远程备份**：`/home/nusp/TengWangge_backups/TengWangge_gemini_pre_deploy_8c5f1c5.tar.gz`
+
+### 主要改动
+1. **纯 Qt Core 部署引擎**（`src/tools/deploy/deploy_engine.{h,cpp}`）
+   - 支持三种可扩展流程类型：`解压缩`（`.tar.gz/.tgz/.tar/.tar.bz2/.tar.xz/.zip`，解压前拦截 `../` 路径穿越）、`目录拷贝`（支持「合并目录内容」与「连同源目录名」双模式）、`文件拷贝`。
+   - 支持 `${EXTRACT_DIR}` 方案变量自动解析、保留 Linux 文件可执行权限（`+x`）与软链接、覆盖已有文件前自动归档备份到 `<dataDir>/deploy/backups/<run_id>/`、执行前预检（`preflightCheck`）及 JSON 方案持久化与导入/导出。
+   - **全量校验（Last-Writer-Wins 覆盖推演）**：按步骤顺序在内存中推演每个目标路径的最终胜出源，比对磁盘实际 32 位 MD5（或软链接目标）；被后续步骤覆盖的旧版本标为 `已被覆盖（由步骤 #N 覆盖）` 不误报失败。
+   - **单步校验**：核对指定步骤的 `源 → 目标`，若后续步骤存在同名覆盖则自动标注提示，支持导出校验报告。
+   - 内置 `createSampleDeployPlan()`，一键在隔离目录生成含真实 `a.tar.gz` 与跨步骤同名 `app.conf` 覆盖场景的 4 步可运行演示方案。
+2. **可视化流程图与三页协作界面**（`src/tools/deploy/{deploy_flow_widget,deploy_config_page,deploy_execute_page,deploy_verify_page,deploy_tool}.{h,cpp}`、`src/shell/icon_factory.cpp`）
+   - **流程配置页**：左侧多方案列表（新建/删除/示例/JSON 导入导出）+ 右侧步骤编排表（新增/上移/下移/删除）+ 底部动态属性表单与实时落盘路径预览。
+   - **可视化执行页**：SCADA 风格节点流程图（状态色条、有向连线、起止时间、耗时、文件数、点击选中节点）+ 支持执行前预检、全量执行、单步推进、执行选中步骤、停止、重置及实时执行日志导出。
+   - **结果校验页**：全量覆盖推演校验 / 单步校验 + KPI 汇总条（`总计 / 通过(率%) / 不一致 / 缺失 / 已覆盖 / 耗时`）+ 逐文件 32 位 MD5 明细表与报告导出。
+   - `IconFactory` 新增 `deploy` 与 `play` 矢量图标，工具注册至 `builtin_tools.cpp`。
+3. **自动化测试**（`tests/ui_tests.cpp`）
+   - 新增 `deploy_engineExecuteAndOverrideVerify` 与 `deploy_uiWorkflowAndScreenshots`，完整验证预检、JSON 持久化、4 步执行与 `+x` 权限保留、跨步骤覆盖推演全量校验、单步覆盖提示及篡改后 MD5 捕获。
+
+### 麒麟实机验证结果（KylinSec OS 3.5 / GCC 10.3.1 / Qt 5.15.2）
+- `cmake --preset release && cmake --build --preset release`：`-Wall -Wextra -Wpedantic -Werror` 零警告通过。
+- `QT_QPA_PLATFORM=offscreen ctest --preset release`：`core_tests` **48/48**、`core_layering`、`ui_tests` **50/50** 全部通过。
+- 实机截图视觉核验 `deploy-config.png`、`deploy-execute.png`、`deploy-verify.png`，修复配置页表单换行与流程图画刷残留后布局清晰无溢出。
+
+---
+
 ## 2026-11-28 · 第八批改进（比较工具可视化汇总条 + MD5 值比对）
 
 **主题**：为「文件对比」四个子页（文件夹比较、文本比较、INI 配置比较、三方合并）增加统一语义配色的可视化汇总统计条，并全链路新增 MD5 校验值比对能力

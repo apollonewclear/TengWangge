@@ -14,6 +14,7 @@ endfunction()
 
 add_subdirectory(welcome)
 add_subdirectory(compare)
+add_subdirectory(deploy)
 add_subdirectory(task_demo)
 add_subdirectory(sysinfo)
 

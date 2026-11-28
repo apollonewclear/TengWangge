@@ -278,6 +278,19 @@ void drawGlyph32(QPainter &p, const QString &key, const QColor &color, const QCo
         p.drawEllipse(QRectF(5.5, 5.5, 15.5, 15.5));
         p.setPen(accentPen);
         p.drawLine(QPointF(19.0, 19.0), QPointF(26.8, 26.8));
+    } else if (key == QLatin1String("deploy")) {
+        // 平台部署：工业软件包箱体 + 暖橙部署下发箭头
+        p.setPen(mainPen);
+        p.drawRoundedRect(QRectF(4.5, 11.5, 23.0, 15.5), 2.4, 2.4);
+        p.drawLine(QPointF(4.5, 16.5), QPointF(27.5, 16.5));
+        p.setPen(accentPen);
+        p.drawLine(QPointF(16.0, 4.5), QPointF(16.0, 13.5));
+        p.drawPolyline(QPolygonF({QPointF(11.5, 9.2), QPointF(16.0, 13.8), QPointF(20.5, 9.2)}));
+    } else if (key == QLatin1String("play")) {
+        // 执行播放三角
+        p.setPen(Qt::NoPen);
+        p.setBrush(secondary);
+        p.drawPolygon(QPolygonF({QPointF(9.0, 6.5), QPointF(25.5, 16.0), QPointF(9.0, 25.5)}));
     } else {
         p.drawRoundedRect(QRectF(5.0, 5.0, 22.0, 22.0), 4.0, 4.0);
     }
@@ -294,7 +307,8 @@ QStringList IconFactory::knownKeys()
             QStringLiteral("help"),       QStringLiteral("exit"),        QStringLiteral("export"),
             QStringLiteral("compare"),    QStringLiteral("folder"),      QStringLiteral("merge"),
             QStringLiteral("save"),       QStringLiteral("swap"),        QStringLiteral("copy_right"),
-            QStringLiteral("copy_left"),  QStringLiteral("hub"),         QStringLiteral("search")};
+            QStringLiteral("copy_left"),  QStringLiteral("hub"),         QStringLiteral("search"),
+            QStringLiteral("deploy"),     QStringLiteral("play")};
 }
 
 QPixmap IconFactory::pixmap(const QString &key, int size, const QColor &color,
