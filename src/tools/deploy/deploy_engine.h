@@ -184,8 +184,12 @@ struct ArchiveInspectResult
 };
 
 QString computeDigestOrLink(const QString &path, qint64 *outSize = nullptr, bool *ok = nullptr);
-bool listArchiveEntries(const QString &archivePath, QStringList *entries, QString *error = nullptr);
-ArchiveInspectResult inspectArchiveLayout(const QString &archivePath);
+bool listArchiveEntries(const QString &archivePath, QStringList *entries, QString *error = nullptr,
+                        const std::function<bool()> &isCanceled = {});
+// 仅查询内存缓存（0ms，不拉起 tar/unzip 子进程），未命中返回 false。
+bool tryGetCachedArchiveLayout(const QString &archivePath, ArchiveInspectResult *out);
+ArchiveInspectResult inspectArchiveLayout(const QString &archivePath,
+                                          const std::function<bool()> &isCanceled = {});
 // 校验目录是否允许被“删除解压”安全清理（拦截根目录与系统关键路径）。
 bool isSafeCleanableDir(const QString &dirPath, QString *reason = nullptr);
 QStringList preflightCheck(const DeployPlan &plan);

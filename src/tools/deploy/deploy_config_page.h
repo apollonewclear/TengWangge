@@ -2,8 +2,10 @@
 
 #include "core/platform_services.h"
 #include "core/task_runner.h"
+#include "tools/deploy/archive_tree_dialog.h"
 #include "tools/deploy/deploy_engine.h"
 
+#include <QMutex>
 #include <QVector>
 #include <QWidget>
 
@@ -65,7 +67,8 @@ private:
     void deleteStep();
     void browseSource();
     void browseTarget();
-    void inspectCurrentArchive(bool showStatus);
+    void setAsyncButtonsEnabled(bool enabled);
+    void inspectCurrentArchiveFromCache();
     void openArchivePreviewDialog();
     void extractCurrentArchiveNow();
     void cleanCurrentExtractDir();
@@ -73,8 +76,26 @@ private:
     QString currentLastExtractDir() const;
     void persistAndNotify(const QString &statusMsg);
 
+    enum class AsyncTaskKind
+    {
+        None,
+        Extract,
+        Clean,
+        InspectPreview,
+        InspectPick
+    };
+
     ToolServices m_services;
     TaskRunner *m_runner = nullptr;
+    AsyncTaskKind m_taskKind = AsyncTaskKind::None;
+    QMutex m_asyncMutex;
+    QString m_pendingPreviewPath;
+    QString m_pendingPreviewDst;
+    dep::ArchiveInspectResult m_pendingPreviewRes;
+    ArchiveTreeDialog::Mode m_pendingPickMode = ArchiveTreeDialog::Mode::PickDirectory;
+    QVector<ArchiveTreeDialog::Source> m_pendingPickSources;
+    QString m_pendingCleanDir;
+
     QVector<dep::DeployPlan> m_plans;
     int m_currentPlanIdx = -1;
     QVector<int> m_currentStepPath;

@@ -58,23 +58,46 @@ bool runProcessWithCancel(const QString &program, const QStringList &args,
             *error = QStringLiteral("无法启动命令 %1：%2").arg(program, proc.errorString());
         return false;
     }
-    while (!proc.waitForFinished(120)) {
+
+    QByteArray outBuf;
+    QByteArray errBuf;
+    auto drainPipes = [&]() {
+        const QByteArray chunkOut = proc.readAllStandardOutput();
+        if (!chunkOut.isEmpty() && stdOut)
+            outBuf.append(chunkOut);
+        const QByteArray chunkErr = proc.readAllStandardError();
+        if (!chunkErr.isEmpty())
+            errBuf.append(chunkErr);
+    };
+
+    // 必须持续排空 stdout/stderr 管道，否则大压缩包输出超过 64KB Linux 管道缓冲会引发永久死锁。
+    while (proc.state() != QProcess::NotRunning) {
+        proc.waitForReadyRead(80);
+        drainPipes();
         if (isCanceled && isCanceled()) {
             proc.terminate();
             if (!proc.waitForFinished(1000))
                 proc.kill();
+            proc.waitForFinished(500);
+            drainPipes();
             if (wasCanceled)
                 *wasCanceled = true;
+            if (error)
+                *error = QStringLiteral("已取消执行命令 %1").arg(program);
             return false;
         }
+        if (proc.state() != QProcess::NotRunning && proc.waitForFinished(40))
+            break;
     }
+    drainPipes();
+
     if (stdOut)
-        *stdOut = proc.readAllStandardOutput();
+        *stdOut = outBuf;
     if (stdErr)
-        *stdErr = proc.readAllStandardError();
+        *stdErr = errBuf;
     if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
         if (error) {
-            const QString errTxt = QString::fromLocal8Bit(stdErr ? *stdErr : QByteArray()).trimmed();
+            const QString errTxt = QString::fromLocal8Bit(errBuf).trimmed();
             *error = QStringLiteral("命令 %1 执行失败（退出码 %2）%3")
                          .arg(program)
                          .arg(proc.exitCode())
@@ -604,7 +627,8 @@ QString computeDigestOrLink(const QString &path, qint64 *outSize, bool *ok)
     return QString::fromLatin1(hash.result().toHex());
 }
 
-bool listArchiveEntries(const QString &archivePath, QStringList *entries, QString *error)
+bool listArchiveEntries(const QString &archivePath, QStringList *entries, QString *error,
+                        const std::function<bool()> &isCanceled)
 {
     if (!QFileInfo::exists(archivePath)) {
         if (error)
@@ -617,9 +641,9 @@ bool listArchiveEntries(const QString &archivePath, QStringList *entries, QStrin
     bool canceled = false;
     const bool ok = isZipArchive(archivePath)
         ? runProcessWithCancel(QStringLiteral("unzip"), {QStringLiteral("-Z1"), archivePath},
-                               {}, &stdOut, &stdErr, &canceled, error)
+                               isCanceled, &stdOut, &stdErr, &canceled, error)
         : runProcessWithCancel(QStringLiteral("tar"), {QStringLiteral("-tf"), archivePath},
-                               {}, &stdOut, &stdErr, &canceled, error);
+                               isCanceled, &stdOut, &stdErr, &canceled, error);
     if (!ok)
         return false;
 
@@ -645,32 +669,56 @@ bool listArchiveEntries(const QString &archivePath, QStringList *entries, QStrin
     return true;
 }
 
-ArchiveInspectResult inspectArchiveLayout(const QString &archivePath)
+namespace {
+struct CachedInspectEntry
 {
-    struct CachedInspect
-    {
-        qint64 size = -1;
-        qint64 mtimeMs = -1;
-        ArchiveInspectResult result;
-    };
-    static QMutex s_cacheMutex;
-    static QHash<QString, CachedInspect> s_cache;
+    qint64 size = -1;
+    qint64 mtimeMs = -1;
+    ArchiveInspectResult result;
+};
 
+QMutex &archiveCacheMutex()
+{
+    static QMutex m;
+    return m;
+}
+
+QHash<QString, CachedInspectEntry> &archiveCacheMap()
+{
+    static QHash<QString, CachedInspectEntry> map;
+    return map;
+}
+} // namespace
+
+bool tryGetCachedArchiveLayout(const QString &archivePath, ArchiveInspectResult *out)
+{
     const QFileInfo fi(archivePath);
-    const QString cacheKey = fi.exists() ? fi.canonicalFilePath() : QDir::cleanPath(archivePath);
-    if (fi.exists()) {
-        QMutexLocker lock(&s_cacheMutex);
-        auto it = s_cache.constFind(cacheKey);
-        if (it != s_cache.constEnd()
-            && it->size == fi.size()
-            && it->mtimeMs == fi.lastModified().toMSecsSinceEpoch()) {
-            return it->result;
-        }
+    if (!fi.exists())
+        return false;
+    const QString cacheKey = fi.canonicalFilePath();
+    QMutexLocker lock(&archiveCacheMutex());
+    const auto &cache = archiveCacheMap();
+    auto it = cache.constFind(cacheKey);
+    if (it != cache.constEnd()
+        && it->size == fi.size()
+        && it->mtimeMs == fi.lastModified().toMSecsSinceEpoch()) {
+        if (out)
+            *out = it->result;
+        return true;
     }
+    return false;
+}
+
+ArchiveInspectResult inspectArchiveLayout(const QString &archivePath,
+                                          const std::function<bool()> &isCanceled)
+{
+    ArchiveInspectResult cached;
+    if (tryGetCachedArchiveLayout(archivePath, &cached))
+        return cached;
 
     ArchiveInspectResult res;
     QStringList entries;
-    if (!listArchiveEntries(archivePath, &entries, &res.error))
+    if (!listArchiveEntries(archivePath, &entries, &res.error, isCanceled))
         return res;
 
     res.ok = true;
@@ -703,11 +751,14 @@ ArchiveInspectResult inspectArchiveLayout(const QString &archivePath)
     std::sort(res.allSubDirs.begin(), res.allSubDirs.end());
     std::sort(res.topLevelFiles.begin(), res.topLevelFiles.end());
 
+    const QFileInfo fi(archivePath);
     if (fi.exists()) {
-        QMutexLocker lock(&s_cacheMutex);
-        if (s_cache.size() >= 32)
-            s_cache.clear();
-        s_cache.insert(cacheKey, CachedInspect{fi.size(), fi.lastModified().toMSecsSinceEpoch(), res});
+        QMutexLocker lock(&archiveCacheMutex());
+        auto &cache = archiveCacheMap();
+        if (cache.size() >= 32)
+            cache.clear();
+        cache.insert(fi.canonicalFilePath(),
+                     CachedInspectEntry{fi.size(), fi.lastModified().toMSecsSinceEpoch(), res});
     }
     return res;
 }

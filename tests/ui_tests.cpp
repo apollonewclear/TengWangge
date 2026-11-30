@@ -35,6 +35,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QFile>
+#include <QProcess>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -285,6 +286,7 @@ private slots:
 
     // ---- 可配置化平台部署工具 ----
     void deploy_engineExecuteAndOverrideVerify();
+    void deploy_largeArchivePipeNoDeadlock();
     void deploy_uiWorkflowAndScreenshots();
 };
 
@@ -1615,6 +1617,44 @@ void UiTests::deploy_engineExecuteAndOverrideVerify()
     const QString report = dep::formatVerifyReport(plan, afterTamper);
     QVERIFY(report.contains(QStringLiteral("平台部署结果校验报告")));
     QVERIFY(report.contains(QStringLiteral("已被覆盖")));
+}
+
+void UiTests::deploy_largeArchivePipeNoDeadlock()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString stage = dir.filePath(QStringLiteral("big_stage"));
+    QDir root(stage);
+    for (int d = 0; d < 26; ++d) {
+        const QString sub = QStringLiteral("pkg_root/module_%1/subdir_payload").arg(d, 2, 10, QLatin1Char('0'));
+        QVERIFY(root.mkpath(sub));
+        for (int f = 0; f < 100; ++f) {
+            QFile file(root.filePath(QStringLiteral("%1/component_entry_%2.dat").arg(sub).arg(f, 3, 10, QLatin1Char('0'))));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("x");
+            file.close();
+        }
+    }
+
+    const QString archivePath = dir.filePath(QStringLiteral("large_2600.tar.gz"));
+    QProcess tar;
+    tar.start(QStringLiteral("tar"), {QStringLiteral("-czf"), archivePath, QStringLiteral("-C"), stage, QStringLiteral("pkg_root")});
+    QVERIFY(tar.waitForFinished(30000));
+    QCOMPARE(tar.exitCode(), 0);
+
+    // 未扫描前缓存不应命中
+    dep::ArchiveInspectResult cached;
+    QVERIFY(!dep::tryGetCachedArchiveLayout(archivePath, &cached));
+
+    // > 2600 文件 stdout 远超 64KB Linux 管道缓冲，验证不会死锁
+    const dep::ArchiveInspectResult res = dep::inspectArchiveLayout(archivePath);
+    QVERIFY2(res.ok, qPrintable(res.error));
+    QCOMPARE(res.fileCount, 2600);
+    QCOMPARE(res.topLevelDirs, QStringList{QStringLiteral("pkg_root")});
+
+    // 扫描完成后应立即命中内存缓存
+    QVERIFY(dep::tryGetCachedArchiveLayout(archivePath, &cached));
+    QCOMPARE(cached.fileCount, 2600);
 }
 
 void UiTests::deploy_uiWorkflowAndScreenshots()

@@ -314,17 +314,78 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     connect(m_insertVarBtn, &QPushButton::clicked, this, &DeployConfigPage::showExtractedSourceDialog);
 
     connect(m_runner, &TaskRunner::finished, this, [this](bool success, bool canceled, const QString &err) {
-        m_extractNowBtn->setEnabled(true);
-        m_cleanExtractBtn->setEnabled(true);
+        const AsyncTaskKind kind = m_taskKind;
+        m_taskKind = AsyncTaskKind::None;
+        setAsyncButtonsEnabled(true);
         if (canceled)
             return;
-        if (success) {
+
+        if (!success) {
+            if (!err.isEmpty()) {
+                m_services.logError(err);
+                m_services.showStatus(StatusState::Error, err);
+            }
+            return;
+        }
+
+        if (kind == AsyncTaskKind::Extract) {
             const QString msg = QStringLiteral("解压完成：后续拷贝步骤可直接点击“浏览”选择已解压目录");
             m_services.logSuccess(msg);
             m_services.showStatus(StatusState::Success, msg);
-        } else if (!err.isEmpty()) {
-            m_services.logError(err);
-            m_services.showStatus(StatusState::Error, err);
+        } else if (kind == AsyncTaskKind::Clean) {
+            QString cleaned;
+            {
+                QMutexLocker lock(&m_asyncMutex);
+                cleaned = m_pendingCleanDir;
+            }
+            const QString okMsg = QStringLiteral("已清理删除解压目录：%1").arg(cleaned);
+            m_services.logSuccess(okMsg);
+            m_services.showStatus(StatusState::Success, okMsg);
+        } else if (kind == AsyncTaskKind::InspectPreview) {
+            QString path;
+            QString dst;
+            dep::ArchiveInspectResult res;
+            {
+                QMutexLocker lock(&m_asyncMutex);
+                path = m_pendingPreviewPath;
+                dst = m_pendingPreviewDst;
+                res = m_pendingPreviewRes;
+            }
+            m_cachedInspectPath = path;
+            m_cachedInspect = res;
+            updatePreviewLabel();
+            if (res.ok) {
+                m_services.showStatus(
+                    StatusState::Success,
+                    QStringLiteral("压缩包预检成功：共 %1 个文件，%2 个目录（顶层目录：%3）")
+                        .arg(res.fileCount)
+                        .arg(res.allSubDirs.size())
+                        .arg(res.topLevelDirs.isEmpty()
+                                 ? QStringLiteral("无")
+                                 : res.topLevelDirs.join(QStringLiteral(", "))));
+                ArchiveTreeDialog::Source src;
+                src.label = QFileInfo(path).fileName();
+                src.baseExpr = dst;
+                src.archivePath = path;
+                src.inspect = res;
+                ArchiveTreeDialog dlg(ArchiveTreeDialog::Mode::PreviewOnly, {src}, this);
+                dlg.exec();
+            } else {
+                m_services.showStatus(StatusState::Error, res.error);
+            }
+        } else if (kind == AsyncTaskKind::InspectPick) {
+            ArchiveTreeDialog::Mode mode = ArchiveTreeDialog::Mode::PickDirectory;
+            QVector<ArchiveTreeDialog::Source> sources;
+            {
+                QMutexLocker lock(&m_asyncMutex);
+                mode = m_pendingPickMode;
+                sources = m_pendingPickSources;
+            }
+            ArchiveTreeDialog dlg(mode, sources, this);
+            if (dlg.exec() == QDialog::Accepted && !dlg.selectedPathExpression().isEmpty()) {
+                m_srcEdit->setText(dlg.selectedPathExpression());
+                m_srcEdit->setFocus();
+            }
         }
     });
 
@@ -580,9 +641,8 @@ void DeployConfigPage::loadStepIntoEditor(const QVector<int> &path)
     m_loadingUi = false;
 
     updateEditorVisibility();
-    if (s->type == dep::StepType::ExtractArchive && !s->sourcePath.trimmed().isEmpty()
-        && QFileInfo::exists(s->sourcePath.trimmed())) {
-        inspectCurrentArchive(false);
+    if (s->type == dep::StepType::ExtractArchive) {
+        inspectCurrentArchiveFromCache();
     } else {
         updatePreviewLabel();
     }
@@ -980,51 +1040,82 @@ void DeployConfigPage::browseSource()
                 const QFileInfo fi(picked);
                 m_dstEdit->setText(fi.dir().filePath(fi.completeBaseName() + QStringLiteral("_extracted")));
             }
-            inspectCurrentArchive(true);
+            inspectCurrentArchiveFromCache();
         }
     }
 }
 
-void DeployConfigPage::inspectCurrentArchive(bool showStatus)
+void DeployConfigPage::setAsyncButtonsEnabled(bool enabled)
+{
+    m_inspectArchiveBtn->setEnabled(enabled);
+    m_extractNowBtn->setEnabled(enabled);
+    m_cleanExtractBtn->setEnabled(enabled);
+    m_insertVarBtn->setEnabled(enabled);
+}
+
+void DeployConfigPage::inspectCurrentArchiveFromCache()
 {
     const QString src = m_srcEdit->text().trimmed();
-    if (src.isEmpty()) {
-        if (showStatus)
-            m_services.showStatus(StatusState::Error, QStringLiteral("请先填写或选择压缩包路径"));
-        return;
+    dep::ArchiveInspectResult cached;
+    if (!src.isEmpty() && dep::tryGetCachedArchiveLayout(src, &cached)) {
+        m_cachedInspectPath = src;
+        m_cachedInspect = cached;
+    } else {
+        m_cachedInspectPath.clear();
+        m_cachedInspect = dep::ArchiveInspectResult{};
     }
-    m_cachedInspectPath = src;
-    m_cachedInspect = dep::inspectArchiveLayout(src);
     updatePreviewLabel();
-    if (showStatus) {
-        if (m_cachedInspect.ok) {
-            m_services.showStatus(
-                StatusState::Success,
-                QStringLiteral("压缩包预检成功：共 %1 个文件，%2 个目录（顶层目录：%3）")
-                    .arg(m_cachedInspect.fileCount)
-                    .arg(m_cachedInspect.allSubDirs.size())
-                    .arg(m_cachedInspect.topLevelDirs.isEmpty()
-                             ? QStringLiteral("无")
-                             : m_cachedInspect.topLevelDirs.join(QStringLiteral(", "))));
-        } else {
-            m_services.showStatus(StatusState::Error, m_cachedInspect.error);
-        }
-    }
 }
 
 void DeployConfigPage::openArchivePreviewDialog()
 {
-    inspectCurrentArchive(true);
-    if (!m_cachedInspect.ok)
+    if (m_runner->isRunning())
         return;
-    ArchiveTreeDialog::Source src;
-    src.label = QFileInfo(m_cachedInspectPath).fileName();
-    src.baseExpr = m_dstEdit->text().trimmed();
-    src.archivePath = m_cachedInspectPath;
-    src.inspect = m_cachedInspect;
+    const QString src = m_srcEdit->text().trimmed();
+    const QString dst = m_dstEdit->text().trimmed();
+    if (src.isEmpty()) {
+        m_services.showStatus(StatusState::Error, QStringLiteral("请先填写或选择压缩包路径"));
+        return;
+    }
 
-    ArchiveTreeDialog dlg(ArchiveTreeDialog::Mode::PreviewOnly, {src}, this);
-    dlg.exec();
+    dep::ArchiveInspectResult cached;
+    if (dep::tryGetCachedArchiveLayout(src, &cached)) {
+        m_cachedInspectPath = src;
+        m_cachedInspect = cached;
+        updatePreviewLabel();
+        if (!cached.ok) {
+            m_services.showStatus(StatusState::Error, cached.error);
+            return;
+        }
+        ArchiveTreeDialog::Source item;
+        item.label = QFileInfo(src).fileName();
+        item.baseExpr = dst;
+        item.archivePath = src;
+        item.inspect = cached;
+        ArchiveTreeDialog dlg(ArchiveTreeDialog::Mode::PreviewOnly, {item}, this);
+        dlg.exec();
+        return;
+    }
+
+    m_taskKind = AsyncTaskKind::InspectPreview;
+    setAsyncButtonsEnabled(false);
+    m_runner->start(QStringLiteral("正在扫描压缩包 %1").arg(QFileInfo(src).fileName()),
+                    [this, src, dst](TaskControl &ctl, QString *errOut) -> bool {
+                        const dep::ArchiveInspectResult res = dep::inspectArchiveLayout(
+                            src, [&ctl]() { return ctl.isCancelRequested(); });
+                        if (ctl.isCancelRequested())
+                            return false;
+                        if (!res.ok) {
+                            if (errOut)
+                                *errOut = res.error;
+                            return false;
+                        }
+                        QMutexLocker lock(&m_asyncMutex);
+                        m_pendingPreviewPath = src;
+                        m_pendingPreviewDst = dst;
+                        m_pendingPreviewRes = res;
+                        return true;
+                    });
 }
 
 void DeployConfigPage::extractCurrentArchiveNow()
@@ -1048,8 +1139,8 @@ void DeployConfigPage::extractCurrentArchiveNow()
     tmpStep.sourcePath = src;
     tmpStep.targetPath = dst;
 
-    m_extractNowBtn->setEnabled(false);
-    m_cleanExtractBtn->setEnabled(false);
+    m_taskKind = AsyncTaskKind::Extract;
+    setAsyncButtonsEnabled(false);
     m_runner->start(QStringLiteral("正在解压 %1").arg(QFileInfo(src).fileName()),
                     [tmpStep](TaskControl &ctl, QString *errOut) -> bool {
                         const dep::StepExecutionRecord rec = dep::executeStep(
@@ -1090,19 +1181,25 @@ void DeployConfigPage::cleanCurrentExtractDir()
     if (reply != QMessageBox::Yes)
         return;
 
-    if (!QDir(absDst).removeRecursively()) {
-        const QString err = QStringLiteral("删除解压目录失败（请检查权限或文件占用）：%1").arg(absDst);
-        m_services.logError(err);
-        m_services.showStatus(StatusState::Error, err);
-        return;
-    }
-    const QString okMsg = QStringLiteral("已清理删除解压目录：%1").arg(absDst);
-    m_services.logSuccess(okMsg);
-    m_services.showStatus(StatusState::Success, okMsg);
+    m_taskKind = AsyncTaskKind::Clean;
+    setAsyncButtonsEnabled(false);
+    m_runner->start(QStringLiteral("正在清理 %1").arg(QFileInfo(absDst).fileName()),
+                    [this, absDst](TaskControl &, QString *errOut) -> bool {
+                        if (!QDir(absDst).removeRecursively()) {
+                            if (errOut)
+                                *errOut = QStringLiteral("删除解压目录失败（请检查权限或文件占用）：%1").arg(absDst);
+                            return false;
+                        }
+                        QMutexLocker lock(&m_asyncMutex);
+                        m_pendingCleanDir = absDst;
+                        return true;
+                    });
 }
 
 void DeployConfigPage::showExtractedSourceDialog()
 {
+    if (m_runner->isRunning())
+        return;
     if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
         return;
 
@@ -1123,7 +1220,9 @@ void DeployConfigPage::showExtractedSourceDialog()
         return;
     }
 
-    QVector<ArchiveTreeDialog::Source> sources;
+    bool allCached = true;
+    QVector<ArchiveTreeDialog::Source> cachedSources;
+    cachedSources.reserve(extractSteps.size());
     for (int i = 0; i < extractSteps.size(); ++i) {
         const dep::FlattenedStep &es = extractSteps.at(i);
         const bool isLastExtract = (i == extractSteps.size() - 1);
@@ -1131,15 +1230,40 @@ void DeployConfigPage::showExtractedSourceDialog()
         src.label = QStringLiteral("#%1 %2").arg(es.hierarchyNo, es.step.name);
         src.baseExpr = isLastExtract ? QStringLiteral("${EXTRACT_DIR}") : es.step.targetPath.trimmed();
         src.archivePath = es.step.sourcePath.trimmed();
-        src.inspect = dep::inspectArchiveLayout(src.archivePath);
-        sources.append(src);
+        if (!dep::tryGetCachedArchiveLayout(src.archivePath, &src.inspect))
+            allCached = false;
+        cachedSources.append(src);
     }
 
-    ArchiveTreeDialog dlg(dlgMode, sources, this);
-    if (dlg.exec() == QDialog::Accepted && !dlg.selectedPathExpression().isEmpty()) {
-        m_srcEdit->setText(dlg.selectedPathExpression());
-        m_srcEdit->setFocus();
+    if (allCached) {
+        ArchiveTreeDialog dlg(dlgMode, cachedSources, this);
+        if (dlg.exec() == QDialog::Accepted && !dlg.selectedPathExpression().isEmpty()) {
+            m_srcEdit->setText(dlg.selectedPathExpression());
+            m_srcEdit->setFocus();
+        }
+        return;
     }
+
+    m_taskKind = AsyncTaskKind::InspectPick;
+    setAsyncButtonsEnabled(false);
+    m_runner->start(QStringLiteral("正在扫描 %1 个前置压缩包").arg(extractSteps.size()),
+                    [this, dlgMode, cachedSources](TaskControl &ctl, QString *) mutable -> bool {
+                        for (int i = 0; i < cachedSources.size(); ++i) {
+                            if (ctl.isCancelRequested())
+                                return false;
+                            if (!cachedSources[i].inspect.ok) {
+                                cachedSources[i].inspect = dep::inspectArchiveLayout(
+                                    cachedSources[i].archivePath,
+                                    [&ctl]() { return ctl.isCancelRequested(); });
+                            }
+                        }
+                        if (ctl.isCancelRequested())
+                            return false;
+                        QMutexLocker lock(&m_asyncMutex);
+                        m_pendingPickMode = dlgMode;
+                        m_pendingPickSources = cachedSources;
+                        return true;
+                    });
 }
 
 void DeployConfigPage::browseTarget()

@@ -33,10 +33,13 @@
   - `inspectArchiveLayout()` 增加按 `(规范路径, 文件大小, 修改时间)` 的线程安全内存缓存，反复点选秒开；新增 `isSafeCleanableDir()` 拦截 `/`、`/usr`、`/home/<user>` 等系统路径防止误删。
   - 新增 `ArchiveTreeDialog`（`src/tools/deploy/archive_tree_dialog.{h,cpp}`）：支持几千个文件大包按目录折叠、统计各目录文件数、实时关键字过滤；「预检包内容」弹窗浏览全部目录/文件，「从解压选择」在目录拷贝模式仅列目录节点、文件拷贝模式列目录+文件。
   - 「解压缩」步骤在「预检包内容」后新增 **「解压」**（后台异步立即解压到目标目录）与 **「删除解压」**（带安全校验与二次确认递归清理）；后续拷贝步骤点「浏览」时自动定位到已解压的目标目录。
-- **双架构免源码包已同步刷新**（新增 `bin/qt.conf` 锁定内置插件前缀，并在 `TengWangge.sh` 中清理宿主机 `QT_QPA_PLATFORMTHEME` / `QT_STYLE_OVERRIDE` / `QT_QPA_GENERIC_PLUGINS` / `QT_PLUGIN_PATH`，彻底杜绝回落宿主机 `/usr/lib64/qt5/plugins*` 引发 `QObject::startTimer` / `no screens available` 崩溃；双架构均内置 `fcitx` / `ibus` 输入法插件，详见 [docs/DEPLOYMENT.md](DEPLOYMENT.md)）：
-  - `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `19db559d926e74d015d919ea15be34799fe5eaea32fc9fac3faec37e0c17736f`）
-  - `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `7b94963b30e42efcb7017932b777b951fd06f73e4115193b10fc5bbd237b73c6`）
-  - `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `15dacef5aa32e4b5ddf54b27814e3232f897a3b214a96b80c4abdcf66d6ee958`）
+- **修复「点到平台部署卡死」问题（64KB 管道死锁 + 主线程异步化）**：
+  - 修复 `deploy_engine.cpp` 中 `runProcessWithCancel()` 未在等待循环内实时排空 `stdout/stderr` 导致的 64KB Linux 管道缓冲永久死锁（大压缩包 `tar -tf` 输出超 64KB 时永久挂起）；新增 `tryGetCachedArchiveLayout()` 0ms 缓存查询接口与 2,600 文件大包防死锁回归测试。
+  - 修复 `deploy_config_page.cpp` 进入页面/切换步骤时在 UI 主线程同步拉起 `tar/unzip` 的阻塞问题：进入页面仅读内存缓存（0ms），点击「预检包内容」「从解压选择」「解压」「删除解压」均通过 `TaskRunner` 后台异步执行且支持取消。
+- **双架构免源码包已同步刷新**（含 `bin/qt.conf` 严格插件隔离与大包异步防死锁修复，双架构均内置 `fcitx` / `ibus` 输入法插件，详见 [docs/DEPLOYMENT.md](DEPLOYMENT.md)）：
+  - `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `bba7747df8e1c4b9a67874df371127ec3a0ad66ff21090fb37f0b1bd77e71d4b`）
+  - `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `d85cb1305504eeb01eb573ba930ea0a5073783eafdf9578fd459ef652dc714b5`）
+  - `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `35b9adee78236107ed4699eb92c9da29b0ae786d353044cebf82479c89ba6a28`）
 
 ---
 
