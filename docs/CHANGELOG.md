@@ -29,10 +29,10 @@
   - 引擎新增 `inspectArchiveLayout()`，解析压缩包解压后的顶层目录名、所有子目录与文件清单；
   - 配置页「解压缩」步骤新增「预检包内容」按钮，选择/载入压缩包时自动预检并在预览条直接列出解压后的目录名与文件名（悬停展示完整清单）；
   - 配置页「目录拷贝」「文件拷贝」源路径新增「从解压选择 ▾」下拉菜单，自动列出前置解压步骤产出目录（如 `${EXTRACT_DIR}/dirA`、`${EXTRACT_DIR}/dirB`）或文件清单供点选。
-- **双架构免源码包已刷新**（基于 commit `b8a297d`，均内置 `fcitx` / `ibus` 输入法插件与新启动脚本，详见 [docs/DEPLOYMENT.md](DEPLOYMENT.md)）：
-  - `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `1589ebdb769175c8d8537a73ca8672e26e30c82c5b8df978d63cecd6e19ecaab`）
-  - `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `981826737b95312312e6fa8de11a75b052dfe5e57524ac6b7f3a8d195ea109bc`）
-  - `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `2abb3b3fb7e5b533ebf36774c0688dc89a6923d240f3ce6ea7dc87e15518cb3e`）
+- **双架构免源码包已刷新**（修复 `TengWangge.sh` 严格隔离 `QT_PLUGIN_PATH="${APP_DIR}/plugins"` 避免混载宿主机 `pluginsks` 引发双 Qt5Core 崩溃，均内置 `fcitx` / `ibus` 输入法插件，详见 [docs/DEPLOYMENT.md](DEPLOYMENT.md)）：
+  - `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `31a472a004c5643594a23d950c27efe35cd1bc7f7fd668ee298ef781d30d6aaa`）
+  - `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `c472f458e26acdae1b7733ecda1e05f23cc3a11d9aa506958b74f26d31fa0b5c`）
+  - `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `2c6ccd48de6bcc777970e363219567b6b051da2d16e0a8fe10b051b8fcac5d6c`）
 
 ---
 
