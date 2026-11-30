@@ -15,10 +15,11 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QTableWidget;
-class QTreeWidget;
 class QTreeWidgetItem;
 
 namespace tw {
+
+class FrozenColumnTreeWidget;
 
 // 部署流程可视化配置页（支持两层及任意多层嵌套：大流程/流程组 -> 子流程组 / 子步骤）：
 // 左侧多方案管理 + 右侧树形多级流程编排 + 底部动态属性编辑卡片。
@@ -107,12 +108,14 @@ private:
     QLineEdit *m_planNameEdit = nullptr;
     QCheckBox *m_stopOnErrorCheck = nullptr;
     QCheckBox *m_autoBackupCheck = nullptr;
-    QTreeWidget *m_stepTree = nullptr;
+    FrozenColumnTreeWidget *m_stepTree = nullptr;
 
     QComboBox *m_stepTypeCombo = nullptr;
     QLineEdit *m_stepNameEdit = nullptr;
     QCheckBox *m_stepEnabledCheck = nullptr;
     QCheckBox *m_stepOverwriteCheck = nullptr;
+    QLabel *m_errorPolicyLabel = nullptr;
+    QComboBox *m_errorPolicyCombo = nullptr;
     QLabel *m_srcLabel = nullptr;
     QLineEdit *m_srcEdit = nullptr;
     QPushButton *m_browseSrcBtn = nullptr;

@@ -14,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMessageBox>
 #include <QMetaObject>
 #include <QPlainTextEdit>
 #include <QProgressBar>
@@ -42,6 +43,7 @@ QColor stateColor(dep::StepRunState st, const Theme &theme)
     case dep::StepRunState::Failed: return theme.danger;
     case dep::StepRunState::Running: return theme.primary;
     case dep::StepRunState::Canceled: return theme.accent;
+    case dep::StepRunState::RolledBack: return QColor(0x7c, 0x3a, 0xed);
     case dep::StepRunState::Pending:
     case dep::StepRunState::Skipped:
         return theme.textMuted;
@@ -66,19 +68,26 @@ DeployExecutePage::DeployExecutePage(const ToolServices &services, QWidget *pare
     ctrlRow->setSpacing(6);
 
     m_planCombo = new QComboBox;
-    m_planCombo->setMinimumWidth(200);
-    m_preflightBtn = ui::makeActionButton(QStringLiteral("执行前预检"), QStringLiteral("info"));
+    m_planCombo->setMinimumWidth(180);
+    m_preflightBtn = ui::makeActionButton(QStringLiteral("预检"), QStringLiteral("info"));
+    m_preflightBtn->setToolTip(QStringLiteral("执行前预检路径与压缩包有效性"));
     m_runAllBtn = ui::makeActionButton(QStringLiteral("全量执行"), QStringLiteral("play"));
     m_runNextBtn = ui::makeActionButton(QStringLiteral("单步推进"), QStringLiteral("copy_right"));
-    m_runSelectedBtn = ui::makeActionButton(QStringLiteral("执行选中步骤"), QStringLiteral("refresh"));
+    m_runSelectedBtn = ui::makeActionButton(QStringLiteral("执行选中"), QStringLiteral("refresh"));
+    m_rollbackStepBtn = ui::makeActionButton(QStringLiteral("单步回退"), QStringLiteral("copy_left"));
+    m_rollbackStepBtn->setToolTip(QStringLiteral("回退选中步骤（未选中时回退最近一步），恢复被覆盖的原文件并删除新增文件"));
+    m_rollbackAllBtn = ui::makeActionButton(QStringLiteral("全部回退"), QStringLiteral("copy_left"));
+    m_rollbackAllBtn->setToolTip(QStringLiteral("按逆序（LIFO）回退全部已执行步骤，精准还原覆盖前状态"));
     m_stopBtn = ui::makeActionButton(QStringLiteral("停止"), QStringLiteral("delete"));
     m_stopBtn->setEnabled(false);
     m_resetBtn = new QPushButton(QStringLiteral("重置"));
 
     m_stopOnErrorCheck = new QCheckBox(QStringLiteral("遇错中止"));
     m_stopOnErrorCheck->setChecked(true);
+    m_stopOnErrorCheck->setToolTip(QStringLiteral("配合单步骤“遇错终止/遇错跳过”策略生效"));
     m_autoBackupCheck = new QCheckBox(QStringLiteral("覆盖前备份"));
     m_autoBackupCheck->setChecked(true);
+    m_autoBackupCheck->setToolTip(QStringLiteral("开启后覆写前自动按步骤备份原文件，确保回退可精准还原"));
 
     ctrlRow->addWidget(ui::makeLabel(QStringLiteral("部署方案:"), "fieldLabel"));
     ctrlRow->addWidget(m_planCombo);
@@ -86,6 +95,8 @@ DeployExecutePage::DeployExecutePage(const ToolServices &services, QWidget *pare
     ctrlRow->addWidget(m_runAllBtn);
     ctrlRow->addWidget(m_runNextBtn);
     ctrlRow->addWidget(m_runSelectedBtn);
+    ctrlRow->addWidget(m_rollbackStepBtn);
+    ctrlRow->addWidget(m_rollbackAllBtn);
     ctrlRow->addWidget(m_stopBtn);
     ctrlRow->addWidget(m_resetBtn);
     ctrlRow->addStretch(1);
@@ -129,16 +140,40 @@ DeployExecutePage::DeployExecutePage(const ToolServices &services, QWidget *pare
     sumLayout->addWidget(m_backupLabel);
     root->addWidget(summaryBar);
 
-    // ---- 可视化流程图区 ----
+    // ---- 上下可拖拽分栏：上方高密度可折叠流程图 + 下方明细表/日志 ----
+    QSplitter *mainSplit = ui::makeSplitter(Qt::Vertical, this);
+
+    auto *flowPane = new QWidget;
+    auto *flowPaneLayout = new QVBoxLayout(flowPane);
+    flowPaneLayout->setContentsMargins(0, 0, 0, 2);
+    flowPaneLayout->setSpacing(3);
+
+    auto *flowHead = new QHBoxLayout;
+    flowHead->setContentsMargins(0, 0, 0, 0);
+    flowHead->setSpacing(6);
+    QLabel *flowTitle = ui::makeLabel(QStringLiteral("可视化流程图（点击大流程标题可折叠/展开，悬停节点查看详情）"), "paneTitle");
+    flowTitle->setWordWrap(false);
+    m_densityBtn = new QPushButton(QStringLiteral("视图：紧凑"));
+    m_densityBtn->setToolTip(QStringLiteral("在紧凑高密度视图（适配几十上百流程）与详细视图间切换"));
+    QPushButton *collapseAllBtn = new QPushButton(QStringLiteral("全部折叠"));
+    QPushButton *expandAllBtn = new QPushButton(QStringLiteral("全部展开"));
+    flowHead->addWidget(flowTitle);
+    flowHead->addStretch(1);
+    flowHead->addWidget(m_densityBtn);
+    flowHead->addWidget(collapseAllBtn);
+    flowHead->addWidget(expandAllBtn);
+    flowPaneLayout->addLayout(flowHead);
+
     auto *flowArea = new QScrollArea;
     flowArea->setWidgetResizable(true);
     flowArea->setFrameShape(QFrame::StyledPanel);
-    flowArea->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    flowArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     flowArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    flowArea->setFixedHeight(162);
+    flowArea->setMinimumHeight(110);
     m_flowWidget = new DeployFlowWidget;
     flowArea->setWidget(m_flowWidget);
-    root->addWidget(flowArea);
+    flowPaneLayout->addWidget(flowArea, 1);
+    mainSplit->addWidget(flowPane);
 
     // ---- 下部分栏：左侧步骤明细表 + 右侧实时执行日志 ----
     QSplitter *bottomSplit = ui::makeSplitter(Qt::Horizontal, this);
@@ -206,7 +241,11 @@ DeployExecutePage::DeployExecutePage(const ToolServices &services, QWidget *pare
     bottomSplit->setStretchFactor(0, 3);
     bottomSplit->setStretchFactor(1, 2);
     bottomSplit->setSizes({700, 440});
-    root->addWidget(bottomSplit, 1);
+    mainSplit->addWidget(bottomSplit);
+    mainSplit->setStretchFactor(0, 2);
+    mainSplit->setStretchFactor(1, 3);
+    mainSplit->setSizes({215, 360});
+    root->addWidget(mainSplit, 1);
 
     // ---- 信号连接 ----
     connect(m_planCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
@@ -217,8 +256,17 @@ DeployExecutePage::DeployExecutePage(const ToolServices &services, QWidget *pare
     connect(m_runAllBtn, &QPushButton::clicked, this, &DeployExecutePage::startFullExecution);
     connect(m_runNextBtn, &QPushButton::clicked, this, &DeployExecutePage::startNextStep);
     connect(m_runSelectedBtn, &QPushButton::clicked, this, &DeployExecutePage::startSelectedStep);
+    connect(m_rollbackStepBtn, &QPushButton::clicked, this, &DeployExecutePage::rollbackSelectedStep);
+    connect(m_rollbackAllBtn, &QPushButton::clicked, this, &DeployExecutePage::rollbackAllExecuted);
     connect(m_stopBtn, &QPushButton::clicked, this, [this]() { m_runner->cancelAndWait(); });
     connect(m_resetBtn, &QPushButton::clicked, this, &DeployExecutePage::resetExecution);
+    connect(m_densityBtn, &QPushButton::clicked, this, [this]() {
+        const bool nextCompact = !m_flowWidget->isCompactMode();
+        m_flowWidget->setCompactMode(nextCompact);
+        m_densityBtn->setText(nextCompact ? QStringLiteral("视图：紧凑") : QStringLiteral("视图：详细"));
+    });
+    connect(collapseAllBtn, &QPushButton::clicked, m_flowWidget, &DeployFlowWidget::collapseAllGroups);
+    connect(expandAllBtn, &QPushButton::clicked, m_flowWidget, &DeployFlowWidget::expandAllGroups);
     connect(exportLogBtn, &QPushButton::clicked, this, &DeployExecutePage::exportExecutionLog);
 
     connect(m_flowWidget, &DeployFlowWidget::stepClicked, this, [this](int idx) {
@@ -343,11 +391,122 @@ int DeployExecutePage::nextPendingStepIndex() const
 {
     for (int i = 0; i < m_records.size(); ++i) {
         if (m_records.at(i).state == dep::StepRunState::Pending
-            || m_records.at(i).state == dep::StepRunState::Failed) {
+            || m_records.at(i).state == dep::StepRunState::Failed
+            || m_records.at(i).state == dep::StepRunState::RolledBack) {
             return i;
         }
     }
     return -1;
+}
+
+int DeployExecutePage::lastRollbackableStepIndex() const
+{
+    for (int i = m_records.size() - 1; i >= 0; --i) {
+        if (m_records.at(i).canRollback())
+            return i;
+    }
+    return -1;
+}
+
+void DeployExecutePage::rollbackSelectedStep()
+{
+    if (m_runner->isRunning() || m_records.isEmpty())
+        return;
+    int idx = m_flowWidget->selectedStep();
+    if (idx < 0)
+        idx = m_recordTable->currentRow();
+    if (idx < 0 || idx >= m_records.size() || !m_records.at(idx).canRollback())
+        idx = lastRollbackableStepIndex();
+    if (idx < 0) {
+        m_services.showStatus(StatusState::Info, QStringLiteral("当前没有可回退的已执行步骤"));
+        return;
+    }
+    const auto reply = QMessageBox::question(
+        this,
+        QStringLiteral("确认单步回退"),
+        QStringLiteral("确定要回退步骤 #%1（%2）吗？\n将恢复被覆盖的原文件，并删除该步骤新增的文件。")
+            .arg(m_records.at(idx).hierarchyNo, m_records.at(idx).stepName),
+        QMessageBox::Yes | QMessageBox::No,
+        QMessageBox::Yes);
+    if (reply != QMessageBox::Yes)
+        return;
+
+    startRollbackSteps({idx}, QStringLiteral("单步回退 #%1").arg(m_records.at(idx).hierarchyNo));
+}
+
+void DeployExecutePage::rollbackAllExecuted()
+{
+    if (m_runner->isRunning() || m_records.isEmpty())
+        return;
+    QVector<int> indices;
+    for (int i = m_records.size() - 1; i >= 0; --i) {
+        if (m_records.at(i).canRollback())
+            indices.append(i);
+    }
+    if (indices.isEmpty()) {
+        m_services.showStatus(StatusState::Info, QStringLiteral("当前没有可回退的已执行步骤"));
+        return;
+    }
+    const auto reply = QMessageBox::question(
+        this,
+        QStringLiteral("确认全部回退"),
+        QStringLiteral("确定要按逆序回退全部 %1 个已执行步骤吗？\n将逐层恢复被覆盖的原文件，并清理本次部署新增的文件。")
+            .arg(indices.size()),
+        QMessageBox::Yes | QMessageBox::No,
+        QMessageBox::No);
+    if (reply != QMessageBox::Yes)
+        return;
+
+    startRollbackSteps(indices, QStringLiteral("全部逆序回退（共 %1 步）").arg(indices.size()));
+}
+
+void DeployExecutePage::startRollbackSteps(const QVector<int> &stepIndices, const QString &taskTitle)
+{
+    QVector<dep::StepExecutionRecord> snapshot = m_records;
+    m_progressBar->setValue(0);
+    m_progressBar->show();
+
+    m_runner->start(
+        taskTitle,
+        [this, snapshot, stepIndices](TaskControl &ctl, QString *errOut) mutable -> bool {
+            bool allOk = true;
+            const int total = stepIndices.size();
+            for (int k = 0; k < total; ++k) {
+                if (ctl.isCancelRequested()) {
+                    allOk = false;
+                    break;
+                }
+                const int idx = stepIndices.at(k);
+                if (idx < 0 || idx >= snapshot.size())
+                    continue;
+                QString err;
+                const bool ok = dep::rollbackStep(
+                    &snapshot[idx],
+                    [this](const QString &line) {
+                        QMetaObject::invokeMethod(this, [this, line]() {
+                            appendLogLine(line);
+                        }, Qt::QueuedConnection);
+                    },
+                    &err);
+                const dep::StepExecutionRecord updated = snapshot.at(idx);
+                QMetaObject::invokeMethod(this, [this, idx, updated]() {
+                    if (idx >= 0 && idx < m_records.size()) {
+                        m_records[idx] = updated;
+                        m_flowWidget->setSelectedStep(idx);
+                        refreshUiFromRecords();
+                    }
+                }, Qt::QueuedConnection);
+                ctl.reportProgress((k + 1) * 100 / qMax(1, total),
+                                   QStringLiteral("回退 #%1").arg(updated.hierarchyNo));
+                if (!ok) {
+                    allOk = false;
+                    if (errOut)
+                        *errOut = err;
+                }
+            }
+            return allOk;
+        });
+    updateRunningUi();
 }
 
 void DeployExecutePage::startFullExecution()
@@ -458,8 +617,18 @@ void DeployExecutePage::startStepsExecution(const QVector<int> &stepIndices, con
                     allOk = false;
                     if (errOut)
                         *errOut = rec.errorMessage.isEmpty() ? rec.summary : rec.errorMessage;
-                    if (stopOnError || rec.state == dep::StepRunState::Canceled)
+                    if (rec.state == dep::StepRunState::Canceled)
                         break;
+                    const bool shouldStop = (fs.step.errorPolicy == dep::StepErrorPolicy::StopOnError) && stopOnError;
+                    if (shouldStop) {
+                        QMetaObject::invokeMethod(this, [this, no = fs.hierarchyNo]() {
+                            appendLogLine(QStringLiteral("[策略] 步骤 #%1 失败，按“遇错终止”策略停止后续流程").arg(no));
+                        }, Qt::QueuedConnection);
+                        break;
+                    }
+                    QMetaObject::invokeMethod(this, [this, no = fs.hierarchyNo]() {
+                        appendLogLine(QStringLiteral("[策略] 步骤 #%1 失败，按“遇错跳过”策略继续执行后续流程").arg(no));
+                    }, Qt::QueuedConnection);
                 }
             }
             return allOk;
@@ -490,21 +659,50 @@ void DeployExecutePage::executeFullSyncForTest()
             [this](const QString &line) { appendLogLine(line); },
             fs.hierarchyNo, fs.groupPath, fs.topGroupName, fs.effectiveEnabled);
         m_records[i] = rec;
-        if (rec.state == dep::StepRunState::Failed && m_stopOnErrorCheck->isChecked())
-            break;
+        if (rec.state == dep::StepRunState::Failed) {
+            const bool shouldStop = (fs.step.errorPolicy == dep::StepErrorPolicy::StopOnError)
+                && m_stopOnErrorCheck->isChecked();
+            if (shouldStop)
+                break;
+        }
     }
     m_flowWidget->setSelectedStep(flat.isEmpty() ? -1 : flat.size() - 1);
     refreshUiFromRecords();
 }
 
+bool DeployExecutePage::rollbackStepSyncForTest(int flatIndex)
+{
+    if (flatIndex < 0 || flatIndex >= m_records.size())
+        return false;
+    const bool ok = dep::rollbackStep(&m_records[flatIndex], [this](const QString &line) { appendLogLine(line); });
+    refreshUiFromRecords();
+    return ok;
+}
+
+bool DeployExecutePage::rollbackAllSyncForTest()
+{
+    bool allOk = true;
+    for (int i = m_records.size() - 1; i >= 0; --i) {
+        if (m_records.at(i).canRollback()) {
+            if (!dep::rollbackStep(&m_records[i], [this](const QString &line) { appendLogLine(line); }))
+                allOk = false;
+        }
+    }
+    refreshUiFromRecords();
+    return allOk;
+}
+
 void DeployExecutePage::updateRunningUi()
 {
     const bool running = m_runner->isRunning();
+    const bool hasRollbackable = (lastRollbackableStepIndex() >= 0);
     m_planCombo->setEnabled(!running);
     m_preflightBtn->setEnabled(!running);
     m_runAllBtn->setEnabled(!running);
     m_runNextBtn->setEnabled(!running);
     m_runSelectedBtn->setEnabled(!running);
+    m_rollbackStepBtn->setEnabled(!running && hasRollbackable);
+    m_rollbackAllBtn->setEnabled(!running && hasRollbackable);
     m_resetBtn->setEnabled(!running);
     m_stopBtn->setEnabled(running);
     if (!running)
@@ -566,6 +764,7 @@ void DeployExecutePage::refreshUiFromRecords()
     } else {
         m_backupLabel->setText(QStringLiteral("覆盖前备份：开启时自动归档至隔离目录"));
     }
+    updateRunningUi();
 }
 
 void DeployExecutePage::appendLogLine(const QString &line)

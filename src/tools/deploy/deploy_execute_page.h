@@ -35,13 +35,18 @@ public:
     void startFullExecution();
     void startNextStep();
     void startSelectedStep();
+    void rollbackSelectedStep();
+    void rollbackAllExecuted();
     void resetExecution();
     void abort();
 
-    // 测试与自动化截图辅助（同步执行全量流程）。
+    // 测试与自动化截图辅助（同步执行全量流程 / 同步回退）。
     void executeFullSyncForTest();
+    bool rollbackStepSyncForTest(int flatIndex);
+    bool rollbackAllSyncForTest();
 
     const QVector<dep::StepExecutionRecord> &records() const { return m_records; }
+    DeployFlowWidget *flowWidget() const { return m_flowWidget; }
     bool isRunning() const;
 
 signals:
@@ -49,12 +54,14 @@ signals:
 
 private:
     void startStepsExecution(const QVector<int> &stepIndices, const QString &taskTitle);
+    void startRollbackSteps(const QVector<int> &stepIndices, const QString &taskTitle);
     void initPendingRecords();
     void refreshUiFromRecords();
     void updateRunningUi();
     void appendLogLine(const QString &line);
     void exportExecutionLog();
     int nextPendingStepIndex() const;
+    int lastRollbackableStepIndex() const;
 
     ToolServices m_services;
     TaskRunner *m_runner = nullptr;
@@ -69,8 +76,11 @@ private:
     QPushButton *m_runAllBtn = nullptr;
     QPushButton *m_runNextBtn = nullptr;
     QPushButton *m_runSelectedBtn = nullptr;
+    QPushButton *m_rollbackStepBtn = nullptr;
+    QPushButton *m_rollbackAllBtn = nullptr;
     QPushButton *m_stopBtn = nullptr;
     QPushButton *m_resetBtn = nullptr;
+    QPushButton *m_densityBtn = nullptr;
     QCheckBox *m_stopOnErrorCheck = nullptr;
     QCheckBox *m_autoBackupCheck = nullptr;
 

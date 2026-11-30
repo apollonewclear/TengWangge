@@ -28,13 +28,16 @@
 #include "tools/deploy/deploy_config_page.h"
 #include "tools/deploy/deploy_engine.h"
 #include "tools/deploy/deploy_execute_page.h"
+#include "tools/deploy/deploy_flow_widget.h"
 #include "tools/deploy/deploy_tool.h"
 #include "tools/deploy/deploy_verify_page.h"
+#include "tools/deploy/frozen_column_tree.h"
 #include "tools/task_demo/task_demo_tool.h"
 
 #include <QApplication>
 #include <QCheckBox>
 #include <QFile>
+#include <QHeaderView>
 #include <QProcess>
 #include <QLabel>
 #include <QLineEdit>
@@ -287,6 +290,7 @@ private slots:
     // ---- 可配置化平台部署工具 ----
     void deploy_engineExecuteAndOverrideVerify();
     void deploy_largeArchivePipeNoDeadlock();
+    void deploy_rollbackErrorPolicyAndHighDensityUi();
     void deploy_uiWorkflowAndScreenshots();
 };
 
@@ -1655,6 +1659,142 @@ void UiTests::deploy_largeArchivePipeNoDeadlock()
     // 扫描完成后应立即命中内存缓存
     QVERIFY(dep::tryGetCachedArchiveLayout(archivePath, &cached));
     QCOMPARE(cached.fileCount, 2600);
+}
+
+void UiTests::deploy_rollbackErrorPolicyAndHighDensityUi()
+{
+    // 1. 默认目录拷贝方式为“连同源目录名一起拷贝”
+    dep::DeployStep defStep;
+    QCOMPARE(defStep.dirCopyMode, dep::DirCopyMode::IncludeSelf);
+    QCOMPARE(defStep.errorPolicy, dep::StepErrorPolicy::StopOnError);
+
+    // 2. 事务级多步覆盖回退（LIFO）：原 v0 -> 步骤1写 v1 -> 步骤2写 v2 + 新增 extra.dat
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString src1 = dir.filePath(QStringLiteral("src1"));
+    const QString src2 = dir.filePath(QStringLiteral("src2"));
+    const QString dst = dir.filePath(QStringLiteral("dst"));
+    const QString bak = dir.filePath(QStringLiteral("bak"));
+    QVERIFY(QDir().mkpath(src1) && QDir().mkpath(src2) && QDir().mkpath(dst));
+
+    auto writeTxt = [](const QString &p, const QByteArray &c) {
+        QFile f(p);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(c);
+        f.close();
+    };
+    auto readTxt = [](const QString &p) -> QByteArray {
+        QFile f(p);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+
+    const QString targetConf = QDir(dst).filePath(QStringLiteral("app.conf"));
+    const QString targetExtra = QDir(dst).filePath(QStringLiteral("extra.dat"));
+    writeTxt(targetConf, "v0");
+    writeTxt(QDir(src1).filePath(QStringLiteral("app.conf")), "v1");
+    writeTxt(QDir(src2).filePath(QStringLiteral("app.conf")), "v2");
+    writeTxt(QDir(src2).filePath(QStringLiteral("extra.dat")), "new_file");
+
+    dep::DeployStep s1;
+    s1.id = QStringLiteral("s1");
+    s1.name = QStringLiteral("覆盖为 v1");
+    s1.type = dep::StepType::CopyDirectory;
+    s1.dirCopyMode = dep::DirCopyMode::MergeContents;
+    s1.sourcePath = src1;
+    s1.targetPath = dst;
+
+    dep::DeployStep s2;
+    s2.id = QStringLiteral("s2");
+    s2.name = QStringLiteral("覆盖为 v2 并新增文件");
+    s2.type = dep::StepType::CopyDirectory;
+    s2.dirCopyMode = dep::DirCopyMode::MergeContents;
+    s2.sourcePath = src2;
+    s2.targetPath = dst;
+
+    dep::StepExecutionRecord r1 = dep::executeStep(s1, 0, QString(), bak);
+    QCOMPARE(r1.state, dep::StepRunState::Success);
+    QCOMPARE(readTxt(targetConf), QByteArray("v1"));
+
+    dep::StepExecutionRecord r2 = dep::executeStep(s2, 1, QString(), bak);
+    QCOMPARE(r2.state, dep::StepRunState::Success);
+    QCOMPARE(readTxt(targetConf), QByteArray("v2"));
+    QVERIFY(QFileInfo::exists(targetExtra));
+
+    // 单步回退步骤 2：恢复为 v1 且删除新增的 extra.dat
+    QVERIFY(dep::rollbackStep(&r2));
+    QCOMPARE(r2.state, dep::StepRunState::RolledBack);
+    QCOMPARE(readTxt(targetConf), QByteArray("v1"));
+    QVERIFY(!QFileInfo::exists(targetExtra));
+
+    // 再回退步骤 1：恢复为最初的 v0
+    QVERIFY(dep::rollbackStep(&r1));
+    QCOMPARE(r1.state, dep::StepRunState::RolledBack);
+    QCOMPARE(readTxt(targetConf), QByteArray("v0"));
+
+    // 3. 遇错跳过策略验证：步骤1源路径不存在但设 SkipOnError，步骤2应继续执行成功
+    dep::DeployPlan plan;
+    plan.id = QStringLiteral("err-policy-test");
+    plan.name = QStringLiteral("遇错策略测试");
+    plan.stopOnError = true;
+    plan.autoBackup = true;
+
+    dep::DeployStep badStep;
+    badStep.id = QStringLiteral("bad");
+    badStep.name = QStringLiteral("必定失败步骤");
+    badStep.type = dep::StepType::CopyFile;
+    badStep.sourcePath = dir.filePath(QStringLiteral("no_such_file.bin"));
+    badStep.targetPath = dst + QLatin1Char('/');
+    badStep.errorPolicy = dep::StepErrorPolicy::SkipOnError;
+
+    plan.steps = {badStep, s1};
+    PlatformServices platform(DataPaths(dir.path() + QStringLiteral("/pdata")));
+    DeployExecutePage execPage(ToolServices(&platform, QStringLiteral("deploy")));
+    execPage.setPlans({plan}, 0);
+    execPage.executeFullSyncForTest();
+    QCOMPARE(execPage.records().size(), 2);
+    QCOMPARE(execPage.records().at(0).state, dep::StepRunState::Failed);
+    QCOMPARE(execPage.records().at(1).state, dep::StepRunState::Success);
+    QCOMPARE(readTxt(targetConf), QByteArray("v1"));
+    QVERIFY(execPage.rollbackAllSyncForTest());
+    QCOMPARE(execPage.records().at(1).state, dep::StepRunState::RolledBack);
+    QCOMPARE(readTxt(targetConf), QByteArray("v0"));
+
+    // 4. 高密度流程图 60 步紧凑排版 + 全部折叠/展开 + 冻结列树表交互模式
+    dep::DeployPlan bigPlan;
+    bigPlan.id = QStringLiteral("big-60");
+    bigPlan.name = QStringLiteral("60步大规模方案");
+    for (int g = 0; g < 3; ++g) {
+        dep::DeployStep grp;
+        grp.id = QStringLiteral("g%1").arg(g);
+        grp.name = QStringLiteral("大流程 %1").arg(g + 1);
+        grp.type = dep::StepType::Group;
+        for (int k = 0; k < 20; ++k) {
+            dep::DeployStep st;
+            st.id = QStringLiteral("s_%1_%2").arg(g).arg(k);
+            st.name = QStringLiteral("步骤 %1-%2").arg(g + 1).arg(k + 1);
+            st.type = dep::StepType::CopyDirectory;
+            grp.children.append(st);
+        }
+        bigPlan.steps.append(grp);
+    }
+    DeployFlowWidget flow;
+    flow.resize(960, 400);
+    flow.setPlanAndRecords(bigPlan, {});
+    QVERIFY(flow.isCompactMode());
+    const int expandedH = flow.sizeHint().height();
+    flow.collapseAllGroups();
+    QCOMPARE(flow.collapsedGroupCount(), 3);
+    const int collapsedH = flow.sizeHint().height();
+    QVERIFY(collapsedH < expandedH);
+    flow.expandAllGroups();
+    QCOMPARE(flow.collapsedGroupCount(), 0);
+
+    FrozenColumnTreeWidget tree(2);
+    tree.setHeaderLabels({QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("C"), QStringLiteral("D")});
+    tree.syncFrozenColumns();
+    QCOMPARE(tree.frozenColumnCount(), 2);
+    for (int c = 0; c < 4; ++c)
+        QCOMPARE(tree.header()->sectionResizeMode(c), QHeaderView::Interactive);
 }
 
 void UiTests::deploy_uiWorkflowAndScreenshots()

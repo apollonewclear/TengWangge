@@ -25,7 +25,13 @@ enum class StepType
 enum class DirCopyMode
 {
     MergeContents = 0, // 将源目录内的文件和子目录合并拷入目标目录（cp -a src/. dst/）
-    IncludeSelf = 1    // 连同源目录名一起拷入目标目录（cp -a src dst/）
+    IncludeSelf = 1    // 连同源目录名一起拷入目标目录（cp -a src dst/，默认）
+};
+
+enum class StepErrorPolicy
+{
+    StopOnError = 0, // 遇错终止（默认）
+    SkipOnError = 1  // 遇错跳过，继续执行后续流程
 };
 
 enum class StepRunState
@@ -35,7 +41,8 @@ enum class StepRunState
     Success = 2,
     Failed = 3,
     Skipped = 4,
-    Canceled = 5
+    Canceled = 5,
+    RolledBack = 6
 };
 
 struct DeployStep
@@ -46,7 +53,8 @@ struct DeployStep
     bool enabled = true;
     QString sourcePath; // 压缩包路径 / 源目录 / 源文件（支持 ${EXTRACT_DIR} 变量）
     QString targetPath; // 解压目标目录 / 目标目录 / 目标文件或目录
-    DirCopyMode dirCopyMode = DirCopyMode::MergeContents;
+    DirCopyMode dirCopyMode = DirCopyMode::IncludeSelf;
+    StepErrorPolicy errorPolicy = StepErrorPolicy::StopOnError;
     bool overwrite = true;
     QString note;
     QVector<DeployStep> children; // 仅 type == StepType::Group 时有效，支持多层嵌套
@@ -76,6 +84,14 @@ struct FlattenedStep
     bool effectiveEnabled = true; // 自身及所有祖先流程组均启用时为 true
 };
 
+// 单文件回退记录：记录目标文件在步骤执行前是否存在及对应备份路径，支持按步精准逆序回退。
+struct FileRollbackEntry
+{
+    QString targetPath;
+    bool existedBefore = false;
+    QString backupPath;
+};
+
 struct StepExecutionRecord
 {
     int stepIndex = -1;
@@ -93,6 +109,14 @@ struct StepExecutionRecord
     QString summary;
     QString errorMessage;
     QStringList logs;
+    QString rollbackRootDir;
+    QVector<FileRollbackEntry> rollbackEntries;
+
+    bool canRollback() const
+    {
+        return !rollbackEntries.isEmpty()
+            && (state == StepRunState::Success || state == StepRunState::Failed || state == StepRunState::Canceled);
+    }
 };
 
 // ============================================================================
@@ -148,6 +172,7 @@ struct VerifyResult
 QString stepTypeName(StepType type);
 QString stepRunStateName(StepRunState state);
 QString dirCopyModeName(DirCopyMode mode);
+QString errorPolicyName(StepErrorPolicy policy);
 QString verifyStatusName(VerifyItemStatus status);
 
 // 将多层树形方案展平为有序可执行叶子步骤列表。
@@ -205,6 +230,12 @@ StepExecutionRecord executeStep(
     const QString &groupPath = QString(),
     const QString &topGroupName = QString(),
     bool effectiveEnabled = true);
+
+// 事务级单步回退：逆序恢复被覆盖的原有文件，并删除该步骤新增的文件及空目录。
+bool rollbackStep(
+    StepExecutionRecord *record,
+    const std::function<void(const QString &line)> &onLog = {},
+    QString *error = nullptr);
 
 VerifyResult verifyFullPlan(const DeployPlan &plan,
                             const std::function<bool()> &isCanceled = {});

@@ -3,6 +3,7 @@
 #include "shell/page_chrome.h"
 #include "shell/theme.h"
 #include "tools/deploy/archive_tree_dialog.h"
+#include "tools/deploy/frozen_column_tree.h"
 
 #include <QBrush>
 #include <QCheckBox>
@@ -164,27 +165,26 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     stepToolRow->addWidget(delStepBtn);
     rightLayout->addLayout(stepToolRow);
 
-    m_stepTree = new QTreeWidget;
+    m_stepTree = new FrozenColumnTreeWidget(2);
     m_stepTree->setAccessibleName(QStringLiteral("多级部署流程编排树"));
     m_stepTree->setHeaderLabels({QStringLiteral("层级 / 流程名称"),
                                  QStringLiteral("启用"),
                                  QStringLiteral("类型"),
                                  QStringLiteral("源路径"),
                                  QStringLiteral("目标路径"),
-                                 QStringLiteral("策略")});
+                                 QStringLiteral("拷贝/覆写"),
+                                 QStringLiteral("遇错策略")});
     m_stepTree->setAlternatingRowColors(true);
     m_stepTree->setUniformRowHeights(true);
     m_stepTree->setIndentation(18);
-    m_stepTree->header()->setSectionResizeMode(0, QHeaderView::Interactive);
     m_stepTree->setColumnWidth(0, 235);
-    m_stepTree->header()->setSectionResizeMode(1, QHeaderView::Fixed);
-    m_stepTree->setColumnWidth(1, 46);
-    m_stepTree->header()->setSectionResizeMode(2, QHeaderView::Fixed);
-    m_stepTree->setColumnWidth(2, 74);
-    m_stepTree->header()->setSectionResizeMode(3, QHeaderView::Stretch);
-    m_stepTree->header()->setSectionResizeMode(4, QHeaderView::Stretch);
-    m_stepTree->header()->setSectionResizeMode(5, QHeaderView::Fixed);
-    m_stepTree->setColumnWidth(5, 92);
+    m_stepTree->setColumnWidth(1, 50);
+    m_stepTree->setColumnWidth(2, 76);
+    m_stepTree->setColumnWidth(3, 240);
+    m_stepTree->setColumnWidth(4, 240);
+    m_stepTree->setColumnWidth(5, 108);
+    m_stepTree->setColumnWidth(6, 86);
+    m_stepTree->syncFrozenColumns();
     rightLayout->addWidget(m_stepTree, 1);
 
     // ---- 底部步骤/流程组属性配置卡片 ----
@@ -212,6 +212,11 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     m_stepEnabledCheck->setChecked(true);
     m_stepOverwriteCheck = new QCheckBox(QStringLiteral("允许覆盖"));
     m_stepOverwriteCheck->setChecked(true);
+    m_errorPolicyLabel = makeFieldLbl(QStringLiteral("遇错:"));
+    m_errorPolicyCombo = new QComboBox;
+    m_errorPolicyCombo->addItem(QStringLiteral("遇错终止"), static_cast<int>(dep::StepErrorPolicy::StopOnError));
+    m_errorPolicyCombo->addItem(QStringLiteral("遇错跳过"), static_cast<int>(dep::StepErrorPolicy::SkipOnError));
+    m_errorPolicyCombo->setToolTip(QStringLiteral("设置该步骤执行失败时的处理方式：终止整个部署或跳过并继续后续步骤"));
 
     m_srcLabel = makeFieldLbl(QStringLiteral("压缩包路径:"));
     m_srcEdit = new QLineEdit;
@@ -233,8 +238,8 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
 
     m_dirModeLabel = makeFieldLbl(QStringLiteral("拷贝方式:"));
     m_dirModeCombo = new QComboBox;
-    m_dirModeCombo->addItem(QStringLiteral("合并目录内容到目标"), static_cast<int>(dep::DirCopyMode::MergeContents));
     m_dirModeCombo->addItem(QStringLiteral("连同源目录名一起拷贝"), static_cast<int>(dep::DirCopyMode::IncludeSelf));
+    m_dirModeCombo->addItem(QStringLiteral("合并目录内容到目标"), static_cast<int>(dep::DirCopyMode::MergeContents));
 
     m_noteEdit = new QLineEdit;
     m_noteEdit->setPlaceholderText(QStringLiteral("可选备注（如阶段说明、覆盖策略）"));
@@ -250,9 +255,11 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     grid->addWidget(m_stepNameEdit, 0, 3, 1, 2);
     auto *flagBox = new QHBoxLayout;
     flagBox->setContentsMargins(0, 0, 0, 0);
-    flagBox->setSpacing(8);
+    flagBox->setSpacing(6);
     flagBox->addWidget(m_stepEnabledCheck);
     flagBox->addWidget(m_stepOverwriteCheck);
+    flagBox->addWidget(m_errorPolicyLabel);
+    flagBox->addWidget(m_errorPolicyCombo);
     grid->addLayout(flagBox, 0, 5);
 
     grid->addWidget(m_srcLabel, 1, 0);
@@ -579,10 +586,14 @@ void DeployConfigPage::populateTreeNodes(QTreeWidgetItem *parentItem,
             item->setText(4, QStringLiteral("含 %1 个可执行步骤").arg(s.leafCount()));
             item->setText(5, QStringLiteral("大流程"));
             item->setTextAlignment(5, Qt::AlignCenter);
+            item->setText(6, QStringLiteral("—"));
+            item->setTextAlignment(6, Qt::AlignCenter);
             populateTreeNodes(item, s.children, myPath, myNo);
         } else {
             item->setText(3, s.sourcePath);
+            item->setToolTip(3, s.sourcePath);
             item->setText(4, s.targetPath);
+            item->setToolTip(4, s.targetPath);
             QString policy;
             if (s.type == dep::StepType::CopyDirectory)
                 policy = dep::dirCopyModeName(s.dirCopyMode);
@@ -592,6 +603,11 @@ void DeployConfigPage::populateTreeNodes(QTreeWidgetItem *parentItem,
                 policy = QStringLiteral("安全解压");
             item->setText(5, policy);
             item->setTextAlignment(5, Qt::AlignCenter);
+            item->setText(6, dep::errorPolicyName(s.errorPolicy));
+            item->setTextAlignment(6, Qt::AlignCenter);
+            item->setForeground(6, QBrush(s.errorPolicy == dep::StepErrorPolicy::SkipOnError
+                                              ? theme.accent
+                                              : theme.textMuted));
         }
     }
 }
@@ -602,7 +618,7 @@ void DeployConfigPage::rebuildStepTree()
     m_stepTree->clear();
     if (m_currentPlanIdx >= 0 && m_currentPlanIdx < m_plans.size()) {
         populateTreeNodes(nullptr, m_plans.at(m_currentPlanIdx).steps, {}, QString());
-        m_stepTree->expandAll();
+        m_stepTree->expandAllSynced();
         if (QTreeWidgetItem *sel = findItemByPath(m_currentStepPath))
             m_stepTree->setCurrentItem(sel);
     }
@@ -635,6 +651,9 @@ void DeployConfigPage::loadStepIntoEditor(const QVector<int> &path)
     const int mIdx = m_dirModeCombo->findData(static_cast<int>(s->dirCopyMode));
     if (mIdx >= 0)
         m_dirModeCombo->setCurrentIndex(mIdx);
+    const int epIdx = m_errorPolicyCombo->findData(static_cast<int>(s->errorPolicy));
+    if (epIdx >= 0)
+        m_errorPolicyCombo->setCurrentIndex(epIdx);
     m_noteEdit->setText(s->note);
     if (QTreeWidgetItem *sel = findItemByPath(path))
         m_stepTree->setCurrentItem(sel);
@@ -654,6 +673,8 @@ void DeployConfigPage::updateEditorVisibility()
     const bool isGrp = (type == dep::StepType::Group);
 
     m_stepOverwriteCheck->setVisible(!isGrp);
+    m_errorPolicyLabel->setVisible(!isGrp);
+    m_errorPolicyCombo->setVisible(!isGrp);
     m_srcLabel->setVisible(!isGrp);
     m_srcEdit->setVisible(!isGrp);
     m_browseSrcBtn->setVisible(!isGrp);
@@ -918,6 +939,8 @@ void DeployConfigPage::addChildStep()
     s.name = QStringLiteral("子流程 %1 - %2").arg(targetVec->size() + 1).arg(dep::stepTypeName(s.type));
     s.enabled = true;
     s.overwrite = true;
+    s.dirCopyMode = dep::DirCopyMode::IncludeSelf;
+    s.errorPolicy = dep::StepErrorPolicy::StopOnError;
     targetVec->append(s);
     parentPath.append(targetVec->size() - 1);
     m_currentStepPath = parentPath;
@@ -946,6 +969,7 @@ void DeployConfigPage::saveCurrentStep()
     s->sourcePath = s->isGroup() ? QString() : m_srcEdit->text().trimmed();
     s->targetPath = s->isGroup() ? QString() : m_dstEdit->text().trimmed();
     s->dirCopyMode = static_cast<dep::DirCopyMode>(m_dirModeCombo->currentData().toInt());
+    s->errorPolicy = static_cast<dep::StepErrorPolicy>(m_errorPolicyCombo->currentData().toInt());
     s->note = m_noteEdit->text().trimmed();
 
     rebuildPlanTable();

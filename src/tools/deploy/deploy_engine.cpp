@@ -108,8 +108,11 @@ bool runProcessWithCancel(const QString &program, const QStringList &args,
     return true;
 }
 
-bool backupExistingTarget(const QString &targetPath, const QString &backupRoot, QString *error)
+bool backupExistingTarget(const QString &targetPath, const QString &backupRoot,
+                          QString *outBackupPath, QString *error)
 {
+    if (outBackupPath)
+        outBackupPath->clear();
     if (backupRoot.isEmpty())
         return true;
     QFileInfo dstInfo(targetPath);
@@ -138,6 +141,8 @@ bool backupExistingTarget(const QString &targetPath, const QString &backupRoot, 
                 *error = QStringLiteral("备份软链接失败：%1").arg(targetPath);
             return false;
         }
+        if (outBackupPath)
+            *outBackupPath = backupPath;
         return true;
     }
     if (!QFile::copy(targetPath, backupPath)) {
@@ -146,11 +151,14 @@ bool backupExistingTarget(const QString &targetPath, const QString &backupRoot, 
         return false;
     }
     QFile::setPermissions(backupPath, dstInfo.permissions());
+    if (outBackupPath)
+        *outBackupPath = backupPath;
     return true;
 }
 
 bool copySingleFilePreservingMeta(const QString &srcPath, const QString &dstPath,
                                   bool overwrite, const QString &backupRoot,
+                                  QVector<FileRollbackEntry> *rollbackEntries,
                                   QString *error)
 {
     const QFileInfo srcInfo(srcPath);
@@ -167,10 +175,12 @@ bool copySingleFilePreservingMeta(const QString &srcPath, const QString &dstPath
         return false;
     }
 
-    if (dstInfo.exists() || dstInfo.isSymLink()) {
+    const bool existedBefore = dstInfo.exists() || dstInfo.isSymLink();
+    QString backupPath;
+    if (existedBefore) {
         if (!overwrite)
             return true;
-        if (!backupExistingTarget(dstPath, backupRoot, error))
+        if (!backupExistingTarget(dstPath, backupRoot, &backupPath, error))
             return false;
         if (!QFile::remove(dstPath)) {
             if (error)
@@ -185,6 +195,8 @@ bool copySingleFilePreservingMeta(const QString &srcPath, const QString &dstPath
                 *error = QStringLiteral("创建软链接失败：%1 -> %2").arg(dstPath, srcInfo.symLinkTarget());
             return false;
         }
+        if (rollbackEntries)
+            rollbackEntries->append(FileRollbackEntry{dstPath, existedBefore, backupPath});
         return true;
     }
 
@@ -194,6 +206,8 @@ bool copySingleFilePreservingMeta(const QString &srcPath, const QString &dstPath
         return false;
     }
     QFile::setPermissions(dstPath, srcInfo.permissions());
+    if (rollbackEntries)
+        rollbackEntries->append(FileRollbackEntry{dstPath, existedBefore, backupPath});
     return true;
 }
 
@@ -207,6 +221,7 @@ QJsonObject stepToJson(const DeployStep &s)
     o.insert(QStringLiteral("sourcePath"), s.sourcePath);
     o.insert(QStringLiteral("targetPath"), s.targetPath);
     o.insert(QStringLiteral("dirCopyMode"), static_cast<int>(s.dirCopyMode));
+    o.insert(QStringLiteral("errorPolicy"), static_cast<int>(s.errorPolicy));
     o.insert(QStringLiteral("overwrite"), s.overwrite);
     o.insert(QStringLiteral("note"), s.note);
     if (!s.children.isEmpty()) {
@@ -230,8 +245,10 @@ DeployStep stepFromJson(const QJsonObject &o)
     s.enabled = o.value(QStringLiteral("enabled")).toBool(true);
     s.sourcePath = o.value(QStringLiteral("sourcePath")).toString();
     s.targetPath = o.value(QStringLiteral("targetPath")).toString();
-    const int m = o.value(QStringLiteral("dirCopyMode")).toInt(0);
-    s.dirCopyMode = (m == 1) ? DirCopyMode::IncludeSelf : DirCopyMode::MergeContents;
+    const int m = o.value(QStringLiteral("dirCopyMode")).toInt(static_cast<int>(DirCopyMode::IncludeSelf));
+    s.dirCopyMode = (m == 0) ? DirCopyMode::MergeContents : DirCopyMode::IncludeSelf;
+    const int ep = o.value(QStringLiteral("errorPolicy")).toInt(static_cast<int>(StepErrorPolicy::StopOnError));
+    s.errorPolicy = (ep == 1) ? StepErrorPolicy::SkipOnError : StepErrorPolicy::StopOnError;
     s.overwrite = o.value(QStringLiteral("overwrite")).toBool(true);
     s.note = o.value(QStringLiteral("note")).toString();
     const QJsonArray ch = o.value(QStringLiteral("children")).toArray();
@@ -390,6 +407,7 @@ QString stepRunStateName(StepRunState state)
     case StepRunState::Failed: return QStringLiteral("失败");
     case StepRunState::Skipped: return QStringLiteral("已跳过");
     case StepRunState::Canceled: return QStringLiteral("已取消");
+    case StepRunState::RolledBack: return QStringLiteral("已回退");
     }
     return QStringLiteral("未知");
 }
@@ -400,7 +418,16 @@ QString dirCopyModeName(DirCopyMode mode)
     case DirCopyMode::MergeContents: return QStringLiteral("合并目录内容");
     case DirCopyMode::IncludeSelf: return QStringLiteral("连同源目录名");
     }
-    return QStringLiteral("合并目录内容");
+    return QStringLiteral("连同源目录名");
+}
+
+QString errorPolicyName(StepErrorPolicy policy)
+{
+    switch (policy) {
+    case StepErrorPolicy::StopOnError: return QStringLiteral("遇错终止");
+    case StepErrorPolicy::SkipOnError: return QStringLiteral("遇错跳过");
+    }
+    return QStringLiteral("遇错终止");
 }
 
 QString verifyStatusName(VerifyItemStatus status)
@@ -900,6 +927,10 @@ StepExecutionRecord executeStep(
     timer.start();
     const QString src = resolveStepPath(step.sourcePath, lastExtractDir);
     const QString dst = resolveStepPath(step.targetPath, lastExtractDir);
+    // 每个步骤独享子备份目录，确保多步骤先后覆盖同一文件时可逐层精准回退（LIFO）。
+    const QString stepBackupRoot = backupRoot.isEmpty()
+        ? QString()
+        : QDir(backupRoot).filePath(QStringLiteral("step_%1").arg(flatStepIndex));
     const QString grpTag = groupPath.isEmpty() ? QString() : QStringLiteral(" [%1]").arg(groupPath);
     log(QStringLiteral("开始执行 #%1%2 [%3] %4")
             .arg(rec.hierarchyNo, grpTag, stepTypeName(step.type), step.name));
@@ -909,7 +940,7 @@ StepExecutionRecord executeStep(
     if (step.type == StepType::ExtractArchive) {
         QStringList entries;
         QString err;
-        if (!listArchiveEntries(src, &entries, &err)) {
+        if (!listArchiveEntries(src, &entries, &err, isCanceled)) {
             rec.state = StepRunState::Failed;
             rec.errorMessage = err;
             rec.summary = err;
@@ -927,6 +958,29 @@ StepExecutionRecord executeStep(
             rec.endTime = QDateTime::currentDateTime();
             return rec;
         }
+
+        rec.rollbackRootDir = QFileInfo(dst).absoluteFilePath();
+        const QDir dstDir(dst);
+        rec.rollbackEntries.reserve(entries.size());
+        for (const QString &rel : entries) {
+            const QString targetFile = dstDir.filePath(rel);
+            const QFileInfo tFi(targetFile);
+            const bool existed = tFi.exists() || tFi.isSymLink();
+            QString bakPath;
+            if (existed && !stepBackupRoot.isEmpty()) {
+                if (!backupExistingTarget(targetFile, stepBackupRoot, &bakPath, &err)) {
+                    rec.state = StepRunState::Failed;
+                    rec.errorMessage = err;
+                    rec.summary = err;
+                    log(QStringLiteral("失败：%1").arg(err));
+                    rec.elapsedMs = timer.elapsed();
+                    rec.endTime = QDateTime::currentDateTime();
+                    return rec;
+                }
+            }
+            rec.rollbackEntries.append(FileRollbackEntry{targetFile, existed, bakPath});
+        }
+
         QByteArray stdOut, stdErr;
         bool canceled = false;
         const bool ok = isZipArchive(src)
@@ -978,6 +1032,7 @@ StepExecutionRecord executeStep(
             return rec;
         }
 
+        rec.rollbackRootDir = QFileInfo(effectiveDstRoot).absoluteFilePath();
         const QDir srcRoot(src);
         const QDir dstRoot(effectiveDstRoot);
         QDirIterator it(src, QDir::Files | QDir::System | QDir::NoDotAndDotDot,
@@ -1000,7 +1055,8 @@ StepExecutionRecord executeStep(
             const QString rel = QDir::cleanPath(srcRoot.relativeFilePath(fi.filePath()));
             const QString targetFile = dstRoot.filePath(rel);
             QString err;
-            if (!copySingleFilePreservingMeta(fi.filePath(), targetFile, step.overwrite, backupRoot, &err)) {
+            if (!copySingleFilePreservingMeta(fi.filePath(), targetFile, step.overwrite,
+                                              stepBackupRoot, &rec.rollbackEntries, &err)) {
                 rec.state = StepRunState::Failed;
                 rec.errorMessage = err;
                 rec.filesProcessed = count;
@@ -1025,8 +1081,10 @@ StepExecutionRecord executeStep(
 
     // CopyFile
     const QString targetFile = resolveFileCopyTarget(src, dst);
+    rec.rollbackRootDir = QFileInfo(targetFile).dir().absolutePath();
     QString err;
-    if (!copySingleFilePreservingMeta(src, targetFile, step.overwrite, backupRoot, &err)) {
+    if (!copySingleFilePreservingMeta(src, targetFile, step.overwrite,
+                                      stepBackupRoot, &rec.rollbackEntries, &err)) {
         rec.state = StepRunState::Failed;
         rec.errorMessage = err;
         rec.summary = err;
@@ -1040,6 +1098,111 @@ StepExecutionRecord executeStep(
     rec.elapsedMs = timer.elapsed();
     rec.endTime = QDateTime::currentDateTime();
     return rec;
+}
+
+bool rollbackStep(StepExecutionRecord *record,
+                  const std::function<void(const QString &line)> &onLog,
+                  QString *error)
+{
+    if (!record) {
+        if (error)
+            *error = QStringLiteral("回退记录为空");
+        return false;
+    }
+    auto log = [&](const QString &msg) {
+        const QString line = QStringLiteral("[%1] [回退] %2")
+                                 .arg(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")), msg);
+        record->logs.append(line);
+        if (onLog)
+            onLog(line);
+    };
+
+    if (!record->canRollback()) {
+        const QString msg = QStringLiteral("步骤 #%1 (%2) 当前没有可回退的文件变更记录")
+                                .arg(record->hierarchyNo, record->stepName);
+        if (error)
+            *error = msg;
+        log(msg);
+        return false;
+    }
+
+    int restoredCount = 0;
+    int removedCount = 0;
+    int warnCount = 0;
+    const QString stopDir = record->rollbackRootDir.isEmpty()
+        ? QString()
+        : QDir::cleanPath(QFileInfo(record->rollbackRootDir).absoluteFilePath());
+
+    log(QStringLiteral("开始回退 #%1 %2（共 %3 项变更记录）")
+            .arg(record->hierarchyNo, record->stepName)
+            .arg(record->rollbackEntries.size()));
+
+    for (int i = record->rollbackEntries.size() - 1; i >= 0; --i) {
+        const FileRollbackEntry &e = record->rollbackEntries.at(i);
+        const QFileInfo curFi(e.targetPath);
+        if (e.existedBefore) {
+            if (e.backupPath.isEmpty() || (!QFileInfo::exists(e.backupPath) && !QFileInfo(e.backupPath).isSymLink())) {
+                ++warnCount;
+                log(QStringLiteral("警告：未找到原文件备份，跳过恢复 %1（请确保开启“覆盖前备份”）").arg(e.targetPath));
+                continue;
+            }
+            if (curFi.exists() || curFi.isSymLink())
+                QFile::remove(e.targetPath);
+            const QFileInfo bakFi(e.backupPath);
+            if (!curFi.dir().exists())
+                curFi.dir().mkpath(QStringLiteral("."));
+            bool ok = false;
+            if (bakFi.isSymLink()) {
+                ok = QFile::link(bakFi.symLinkTarget(), e.targetPath);
+            } else {
+                ok = QFile::copy(e.backupPath, e.targetPath);
+                if (ok)
+                    QFile::setPermissions(e.targetPath, bakFi.permissions());
+            }
+            if (ok) {
+                ++restoredCount;
+            } else {
+                ++warnCount;
+                log(QStringLiteral("恢复失败：%1 <- %2").arg(e.targetPath, e.backupPath));
+            }
+        } else {
+            if (curFi.exists() || curFi.isSymLink()) {
+                if (QFile::remove(e.targetPath)) {
+                    ++removedCount;
+                } else {
+                    ++warnCount;
+                    log(QStringLiteral("删除新增文件失败：%1").arg(e.targetPath));
+                }
+            }
+            // 自底向上清理因该步骤创建的空目录（绝不越过 rollbackRootDir）
+            if (!stopDir.isEmpty()) {
+                QDir parent = curFi.dir();
+                while (true) {
+                    const QString curAbs = QDir::cleanPath(parent.absolutePath());
+                    if (curAbs.isEmpty() || curAbs == QLatin1String("/") || curAbs.size() < stopDir.size())
+                        break;
+                    if (curAbs != stopDir && !curAbs.startsWith(stopDir + QLatin1Char('/')))
+                        break;
+                    if (!parent.entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty())
+                        break;
+                    const QString dirName = parent.dirName();
+                    if (!parent.cdUp() || !parent.rmdir(dirName))
+                        break;
+                    if (curAbs == stopDir)
+                        break;
+                }
+            }
+        }
+    }
+
+    record->state = StepRunState::RolledBack;
+    record->rollbackEntries.clear();
+    record->summary = QStringLiteral("已回退：恢复 %1 个已有文件，删除 %2 个新增文件%3")
+                          .arg(restoredCount)
+                          .arg(removedCount)
+                          .arg(warnCount > 0 ? QStringLiteral("（%1 项告警）").arg(warnCount) : QString());
+    log(record->summary);
+    return true;
 }
 
 VerifyResult verifyFullPlan(const DeployPlan &plan, const std::function<bool()> &isCanceled)
