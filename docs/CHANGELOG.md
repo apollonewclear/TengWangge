@@ -29,10 +29,10 @@
   - 引擎新增 `inspectArchiveLayout()`，解析压缩包解压后的顶层目录名、所有子目录与文件清单；
   - 配置页「解压缩」步骤新增「预检包内容」按钮，选择/载入压缩包时自动预检并在预览条直接列出解压后的目录名与文件名（悬停展示完整清单）；
   - 配置页「目录拷贝」「文件拷贝」源路径新增「从解压选择 ▾」下拉菜单，自动列出前置解压步骤产出目录（如 `${EXTRACT_DIR}/dirA`、`${EXTRACT_DIR}/dirB`）或文件清单供点选。
-- **双架构免源码包已刷新**（基于 commit `7874be5`，均内置 `fcitx` / `ibus` 输入法插件与新启动脚本，详见 [docs/DEPLOYMENT.md](DEPLOYMENT.md)）：
-  - `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `0fdfed563a19b241f4108ea1647273cffbfdd422648553784c57c79ef8f45029`）
-  - `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `e37a0b4d6680128b9ef7193b3c9825240de1729eb7d5b818864cb27622262b3b`）
-  - `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `c8e11df00721320491c72c6ec2db29db1f5f90e30093b12e81181b8aac5dfd10`）
+- **双架构免源码包已刷新**（基于 commit `b8a297d`，均内置 `fcitx` / `ibus` 输入法插件与新启动脚本，详见 [docs/DEPLOYMENT.md](DEPLOYMENT.md)）：
+  - `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `1589ebdb769175c8d8537a73ca8672e26e30c82c5b8df978d63cecd6e19ecaab`）
+  - `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `981826737b95312312e6fa8de11a75b052dfe5e57524ac6b7f3a8d195ea109bc`）
+  - `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `2abb3b3fb7e5b533ebf36774c0688dc89a6923d240f3ce6ea7dc87e15518cb3e`）
 
 ---
 
