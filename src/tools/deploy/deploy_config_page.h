@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/platform_services.h"
+#include "core/task_runner.h"
 #include "tools/deploy/deploy_engine.h"
 
 #include <QVector>
@@ -28,6 +29,7 @@ public:
 
     void reloadPlans();
     bool loadSamplePlan();
+    void abort();
     const QVector<dep::DeployPlan> &plans() const { return m_plans; }
     int currentPlanIndex() const { return m_currentPlanIdx; }
 
@@ -64,10 +66,15 @@ private:
     void browseSource();
     void browseTarget();
     void inspectCurrentArchive(bool showStatus);
-    void showExtractedSourceMenu();
+    void openArchivePreviewDialog();
+    void extractCurrentArchiveNow();
+    void cleanCurrentExtractDir();
+    void showExtractedSourceDialog();
+    QString currentLastExtractDir() const;
     void persistAndNotify(const QString &statusMsg);
 
     ToolServices m_services;
+    TaskRunner *m_runner = nullptr;
     QVector<dep::DeployPlan> m_plans;
     int m_currentPlanIdx = -1;
     QVector<int> m_currentStepPath;
@@ -89,6 +96,8 @@ private:
     QLineEdit *m_srcEdit = nullptr;
     QPushButton *m_browseSrcBtn = nullptr;
     QPushButton *m_inspectArchiveBtn = nullptr;
+    QPushButton *m_extractNowBtn = nullptr;
+    QPushButton *m_cleanExtractBtn = nullptr;
     QPushButton *m_insertVarBtn = nullptr;
     QLabel *m_dstLabel = nullptr;
     QLineEdit *m_dstEdit = nullptr;

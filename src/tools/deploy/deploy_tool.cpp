@@ -82,6 +82,8 @@ void DeployTool::pageActivated(const QString &pageId)
 
 void DeployTool::shutdown()
 {
+    if (m_configPage)
+        m_configPage->abort();
     if (m_executePage)
         m_executePage->abort();
     if (m_verifyPage)

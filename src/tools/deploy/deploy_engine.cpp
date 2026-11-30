@@ -10,6 +10,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QProcess>
 #include <QSaveFile>
 #include <QSet>
@@ -645,6 +647,27 @@ bool listArchiveEntries(const QString &archivePath, QStringList *entries, QStrin
 
 ArchiveInspectResult inspectArchiveLayout(const QString &archivePath)
 {
+    struct CachedInspect
+    {
+        qint64 size = -1;
+        qint64 mtimeMs = -1;
+        ArchiveInspectResult result;
+    };
+    static QMutex s_cacheMutex;
+    static QHash<QString, CachedInspect> s_cache;
+
+    const QFileInfo fi(archivePath);
+    const QString cacheKey = fi.exists() ? fi.canonicalFilePath() : QDir::cleanPath(archivePath);
+    if (fi.exists()) {
+        QMutexLocker lock(&s_cacheMutex);
+        auto it = s_cache.constFind(cacheKey);
+        if (it != s_cache.constEnd()
+            && it->size == fi.size()
+            && it->mtimeMs == fi.lastModified().toMSecsSinceEpoch()) {
+            return it->result;
+        }
+    }
+
     ArchiveInspectResult res;
     QStringList entries;
     if (!listArchiveEntries(archivePath, &entries, &res.error))
@@ -679,7 +702,55 @@ ArchiveInspectResult inspectArchiveLayout(const QString &archivePath)
     std::sort(res.topLevelDirs.begin(), res.topLevelDirs.end());
     std::sort(res.allSubDirs.begin(), res.allSubDirs.end());
     std::sort(res.topLevelFiles.begin(), res.topLevelFiles.end());
+
+    if (fi.exists()) {
+        QMutexLocker lock(&s_cacheMutex);
+        if (s_cache.size() >= 32)
+            s_cache.clear();
+        s_cache.insert(cacheKey, CachedInspect{fi.size(), fi.lastModified().toMSecsSinceEpoch(), res});
+    }
     return res;
+}
+
+bool isSafeCleanableDir(const QString &dirPath, QString *reason)
+{
+    const QString cleaned = QDir::cleanPath(dirPath.trimmed());
+    if (cleaned.isEmpty() || cleaned == QLatin1String(".") || cleaned == QLatin1String("/")) {
+        if (reason)
+            *reason = QStringLiteral("拒绝清理空路径或根目录");
+        return false;
+    }
+
+    const QString abs = QFileInfo(cleaned).absoluteFilePath();
+    const QString home = QDir::cleanPath(QDir::homePath());
+    if (abs == QLatin1String("/") || abs == home) {
+        if (reason)
+            *reason = QStringLiteral("拒绝清理系统根目录或用户主目录：%1").arg(abs);
+        return false;
+    }
+
+    const QStringList parts = abs.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    if (parts.size() < 2) {
+        if (reason)
+            *reason = QStringLiteral("拒绝清理一级系统目录：%1").arg(abs);
+        return false;
+    }
+
+    const QString top = parts.at(0);
+    if (top == QLatin1String("usr") || top == QLatin1String("etc") || top == QLatin1String("bin")
+        || top == QLatin1String("sbin") || top == QLatin1String("lib") || top == QLatin1String("lib64")
+        || top == QLatin1String("boot") || top == QLatin1String("dev") || top == QLatin1String("proc")
+        || top == QLatin1String("sys") || top == QLatin1String("root")) {
+        if (reason)
+            *reason = QStringLiteral("拒绝清理系统关键目录：%1").arg(abs);
+        return false;
+    }
+    if (top == QLatin1String("home") && parts.size() <= 2) {
+        if (reason)
+            *reason = QStringLiteral("拒绝清理用户主目录：%1").arg(abs);
+        return false;
+    }
+    return true;
 }
 
 QStringList preflightCheck(const DeployPlan &plan)

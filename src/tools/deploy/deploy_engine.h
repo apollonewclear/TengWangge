@@ -186,6 +186,8 @@ struct ArchiveInspectResult
 QString computeDigestOrLink(const QString &path, qint64 *outSize = nullptr, bool *ok = nullptr);
 bool listArchiveEntries(const QString &archivePath, QStringList *entries, QString *error = nullptr);
 ArchiveInspectResult inspectArchiveLayout(const QString &archivePath);
+// 校验目录是否允许被“删除解压”安全清理（拦截根目录与系统关键路径）。
+bool isSafeCleanableDir(const QString &dirPath, QString *reason = nullptr);
 QStringList preflightCheck(const DeployPlan &plan);
 
 StepExecutionRecord executeStep(

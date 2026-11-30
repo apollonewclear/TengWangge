@@ -29,6 +29,10 @@
   - 引擎新增 `inspectArchiveLayout()`，解析压缩包解压后的顶层目录名、所有子目录与文件清单；
   - 配置页「解压缩」步骤新增「预检包内容」按钮，选择/载入压缩包时自动预检并在预览条直接列出解压后的目录名与文件名（悬停展示完整清单）；
   - 配置页「目录拷贝」「文件拷贝」源路径新增「从解压选择 ▾」下拉菜单，自动列出前置解压步骤产出目录（如 `${EXTRACT_DIR}/dirA`、`${EXTRACT_DIR}/dirB`）或文件清单供点选。
+- **大包树形检索与一键解压/删除解压**（适配几千个文件的大型安装包）：
+  - `inspectArchiveLayout()` 增加按 `(规范路径, 文件大小, 修改时间)` 的线程安全内存缓存，反复点选秒开；新增 `isSafeCleanableDir()` 拦截 `/`、`/usr`、`/home/<user>` 等系统路径防止误删。
+  - 新增 `ArchiveTreeDialog`（`src/tools/deploy/archive_tree_dialog.{h,cpp}`）：支持几千个文件大包按目录折叠、统计各目录文件数、实时关键字过滤；「预检包内容」弹窗浏览全部目录/文件，「从解压选择」在目录拷贝模式仅列目录节点、文件拷贝模式列目录+文件。
+  - 「解压缩」步骤在「预检包内容」后新增 **「解压」**（后台异步立即解压到目标目录）与 **「删除解压」**（带安全校验与二次确认递归清理）；后续拷贝步骤点「浏览」时自动定位到已解压的目标目录。
 - **双架构免源码包已刷新**（修复 `TengWangge.sh` 严格隔离 `QT_PLUGIN_PATH="${APP_DIR}/plugins"` 避免混载宿主机 `pluginsks` 引发双 Qt5Core 崩溃，均内置 `fcitx` / `ibus` 输入法插件，详见 [docs/DEPLOYMENT.md](DEPLOYMENT.md)）：
   - `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `31a472a004c5643594a23d950c27efe35cd1bc7f7fd668ee298ef781d30d6aaa`）
   - `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `c472f458e26acdae1b7733ecda1e05f23cc3a11d9aa506958b74f26d31fa0b5c`）

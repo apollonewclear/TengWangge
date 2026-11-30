@@ -24,6 +24,7 @@
 #include "tools/compare/ini_compare_page.h"
 #include "tools/compare/text_compare_page.h"
 #include "tools/compare/three_way_merge_page.h"
+#include "tools/deploy/archive_tree_dialog.h"
 #include "tools/deploy/deploy_config_page.h"
 #include "tools/deploy/deploy_engine.h"
 #include "tools/deploy/deploy_execute_page.h"
@@ -1529,13 +1530,38 @@ void UiTests::deploy_engineExecuteAndOverrideVerify()
     QCOMPARE(flat.at(2).hierarchyNo, QStringLiteral("2.2"));
     QCOMPARE(flat.at(3).hierarchyNo, QStringLiteral("3.1"));
 
-    // 0. 压缩包结构预检：识别解压后的顶层目录名、子目录与顶层文件名
+    // 0. 压缩包结构预检：识别解压后的顶层目录名、子目录与顶层文件名 + 安全清理目录校验
     const dep::ArchiveInspectResult arcInfo = dep::inspectArchiveLayout(flat.at(0).step.sourcePath);
     QVERIFY2(arcInfo.ok, qPrintable(arcInfo.error));
     QCOMPARE(arcInfo.fileCount, 5);
     QCOMPARE(arcInfo.topLevelDirs, (QStringList{QStringLiteral("dirA"), QStringLiteral("dirB")}));
     QVERIFY(arcInfo.allSubDirs.contains(QStringLiteral("dirA/bin")));
     QCOMPARE(arcInfo.topLevelFiles, (QStringList{QStringLiteral("fileA.ini")}));
+
+    QVERIFY(!dep::isSafeCleanableDir(QStringLiteral("/")));
+    QVERIFY(!dep::isSafeCleanableDir(QStringLiteral("/usr")));
+    QVERIFY(!dep::isSafeCleanableDir(QStringLiteral("/home/nusp")));
+    QVERIFY(dep::isSafeCleanableDir(dir.filePath(QStringLiteral("sample_deploy/extracted"))));
+
+    // 验证大包（1500 文件）树形弹窗构建与关键字搜索过滤
+    dep::ArchiveInspectResult bigArc;
+    bigArc.ok = true;
+    bigArc.fileCount = 1500;
+    for (int d = 0; d < 30; ++d) {
+        const QString dName = QStringLiteral("mod_%1/conf").arg(d);
+        bigArc.allSubDirs.append(QStringLiteral("mod_%1").arg(d));
+        bigArc.allSubDirs.append(dName);
+        for (int f = 0; f < 50; ++f)
+            bigArc.allFiles.append(QStringLiteral("%1/item_%2.ini").arg(dName).arg(f));
+    }
+    ArchiveTreeDialog::Source bigSrc{QStringLiteral("big.tar.gz"), QStringLiteral("${EXTRACT_DIR}"),
+                                     QStringLiteral("/tmp/big.tar.gz"), bigArc};
+    ArchiveTreeDialog dirDlg(ArchiveTreeDialog::Mode::PickDirectory, {bigSrc});
+    dirDlg.setSearchText(QStringLiteral("mod_15"));
+    QCOMPARE(dirDlg.visibleLeafCountForTest(), 1);
+    ArchiveTreeDialog fileDlg(ArchiveTreeDialog::Mode::PickFile, {bigSrc});
+    fileDlg.setSearchText(QStringLiteral("mod_15/conf/item_9.ini"));
+    QCOMPARE(fileDlg.visibleLeafCountForTest(), 1);
 
     // 1. 执行前预检应无告警，且多层树形 JSON 持久化往返一致
     QVERIFY(dep::preflightCheck(plan).isEmpty());
