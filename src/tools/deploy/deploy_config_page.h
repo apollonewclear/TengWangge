@@ -12,12 +12,13 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QTableWidget;
+class QTreeWidget;
+class QTreeWidgetItem;
 
 namespace tw {
 
-// 部署流程可视化配置页：
-// 左侧多方案管理（新建/删除/示例/导入导出）+ 右侧步骤编排表（新增/上移/下移/删除）+
-// 底部步骤属性编辑卡片（按 解压缩 / 目录拷贝 / 文件拷贝 动态切换表单并实时预览落盘路径）。
+// 部署流程可视化配置页（支持两层及任意多层嵌套：大流程/流程组 -> 子流程组 / 子步骤）：
+// 左侧多方案管理 + 右侧树形多级流程编排 + 底部动态属性编辑卡片。
 class DeployConfigPage : public QWidget
 {
     Q_OBJECT
@@ -34,10 +35,17 @@ signals:
     void plansChanged(const QVector<dep::DeployPlan> &plans, int currentPlanIdx);
 
 private:
+    dep::DeployStep *stepAtPath(const QVector<int> &path);
+    QVector<dep::DeployStep> *parentVectorAtPath(const QVector<int> &path, int *outIndex);
+    QVector<int> pathFromItem(const QTreeWidgetItem *item) const;
+    QTreeWidgetItem *findItemByPath(const QVector<int> &path) const;
+
     void rebuildPlanTable();
     void selectPlan(int planIndex);
-    void rebuildStepTable();
-    void loadStepIntoEditor(int stepIndex);
+    void rebuildStepTree();
+    void populateTreeNodes(QTreeWidgetItem *parentItem, const QVector<dep::DeployStep> &nodes,
+                           const QVector<int> &parentPath, const QString &prefixNo);
+    void loadStepIntoEditor(const QVector<int> &path);
     void updateEditorVisibility();
     void updatePreviewLabel();
 
@@ -47,7 +55,9 @@ private:
     void exportPlan();
     void savePlanMeta();
 
-    void addStep();
+    void addTopGroup();
+    void addChildGroup();
+    void addChildStep();
     void saveCurrentStep();
     void moveStep(int delta);
     void deleteStep();
@@ -58,14 +68,14 @@ private:
     ToolServices m_services;
     QVector<dep::DeployPlan> m_plans;
     int m_currentPlanIdx = -1;
-    int m_currentStepIdx = -1;
+    QVector<int> m_currentStepPath;
     bool m_loadingUi = false;
 
     QTableWidget *m_planTable = nullptr;
     QLineEdit *m_planNameEdit = nullptr;
     QCheckBox *m_stopOnErrorCheck = nullptr;
     QCheckBox *m_autoBackupCheck = nullptr;
-    QTableWidget *m_stepTable = nullptr;
+    QTreeWidget *m_stepTree = nullptr;
 
     QComboBox *m_stepTypeCombo = nullptr;
     QLineEdit *m_stepNameEdit = nullptr;
@@ -73,9 +83,11 @@ private:
     QCheckBox *m_stepOverwriteCheck = nullptr;
     QLabel *m_srcLabel = nullptr;
     QLineEdit *m_srcEdit = nullptr;
+    QPushButton *m_browseSrcBtn = nullptr;
     QPushButton *m_insertVarBtn = nullptr;
     QLabel *m_dstLabel = nullptr;
     QLineEdit *m_dstEdit = nullptr;
+    QPushButton *m_browseDstBtn = nullptr;
     QLabel *m_dirModeLabel = nullptr;
     QComboBox *m_dirModeCombo = nullptr;
     QLineEdit *m_noteEdit = nullptr;

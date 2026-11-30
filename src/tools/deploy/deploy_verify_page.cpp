@@ -185,7 +185,7 @@ void DeployVerifyPage::setPlans(const QVector<dep::DeployPlan> &plans, int curre
     m_loadingUi = true;
     m_planCombo->clear();
     for (const dep::DeployPlan &p : m_plans)
-        m_planCombo->addItem(QStringLiteral("%1 (%2步)").arg(p.name).arg(p.steps.size()));
+        m_planCombo->addItem(QStringLiteral("%1 (%2步)").arg(p.name).arg(dep::countPlanLeafSteps(p)));
     const int idx = (currentPlanIdx >= 0 && currentPlanIdx < m_plans.size())
         ? currentPlanIdx
         : (m_plans.isEmpty() ? -1 : 0);
@@ -206,9 +206,9 @@ void DeployVerifyPage::rebuildStepCombo()
     m_stepCombo->clear();
     if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
         return;
-    const dep::DeployPlan &p = m_plans.at(m_currentPlanIdx);
-    for (int i = 0; i < p.steps.size(); ++i) {
-        m_stepCombo->addItem(QStringLiteral("#%1 %2").arg(i + 1).arg(p.steps.at(i).name), i);
+    const QVector<dep::FlattenedStep> flat = dep::flattenPlanSteps(m_plans.at(m_currentPlanIdx));
+    for (const dep::FlattenedStep &fs : flat) {
+        m_stepCombo->addItem(QStringLiteral("#%1 %2").arg(fs.hierarchyNo, fs.step.name), fs.flatIndex);
     }
 }
 
@@ -245,9 +245,9 @@ void DeployVerifyPage::startSingleVerify()
         return;
     const int stepIdx = m_stepCombo->currentData().toInt();
     const dep::DeployPlan plan = m_plans.at(m_currentPlanIdx);
-    if (stepIdx < 0 || stepIdx >= plan.steps.size())
+    if (stepIdx < 0 || stepIdx >= dep::countPlanLeafSteps(plan))
         return;
-    m_runner->start(QStringLiteral("单步校验 #%1 中").arg(stepIdx + 1),
+    m_runner->start(QStringLiteral("单步校验 %1 中").arg(m_stepCombo->currentText()),
                     [this, plan, stepIdx](TaskControl &ctl, QString *) -> bool {
                         dep::VerifyResult r = dep::verifySingleStep(
                             plan, stepIdx, [&ctl]() { return ctl.isCancelRequested(); });
@@ -349,7 +349,13 @@ void DeployVerifyPage::rebuildTable()
         m_table->setRowHeight(row, 26);
 
         m_table->setItem(row, 0, makeCell(QString::number(row + 1), Qt::AlignCenter));
-        m_table->setItem(row, 1, makeCell(QStringLiteral("#%1 %2").arg(it.sourceStepIndex + 1).arg(it.sourceStepName)));
+        const QString no = it.sourceHierarchyNo.isEmpty()
+            ? QString::number(it.sourceStepIndex + 1)
+            : it.sourceHierarchyNo;
+        QTableWidgetItem *srcStepIt = makeCell(QStringLiteral("#%1 %2").arg(no, it.sourceStepName));
+        if (!it.sourceGroupPath.isEmpty())
+            srcStepIt->setToolTip(QStringLiteral("所属大流程：%1").arg(it.sourceGroupPath));
+        m_table->setItem(row, 1, srcStepIt);
         m_table->setItem(row, 2, makeCell(it.targetPath));
 
         QTableWidgetItem *expIt = makeCell(shortDigest(it.expectedDigest), Qt::AlignCenter);

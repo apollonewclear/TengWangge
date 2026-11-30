@@ -184,6 +184,12 @@ QJsonObject stepToJson(const DeployStep &s)
     o.insert(QStringLiteral("dirCopyMode"), static_cast<int>(s.dirCopyMode));
     o.insert(QStringLiteral("overwrite"), s.overwrite);
     o.insert(QStringLiteral("note"), s.note);
+    if (!s.children.isEmpty()) {
+        QJsonArray ch;
+        for (const DeployStep &c : s.children)
+            ch.append(stepToJson(c));
+        o.insert(QStringLiteral("children"), ch);
+    }
     return o;
 }
 
@@ -195,7 +201,7 @@ DeployStep stepFromJson(const QJsonObject &o)
         s.id = QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
     s.name = o.value(QStringLiteral("name")).toString();
     const int t = o.value(QStringLiteral("type")).toInt(0);
-    s.type = (t >= 0 && t <= 2) ? static_cast<StepType>(t) : StepType::ExtractArchive;
+    s.type = (t >= 0 && t <= 3) ? static_cast<StepType>(t) : StepType::ExtractArchive;
     s.enabled = o.value(QStringLiteral("enabled")).toBool(true);
     s.sourcePath = o.value(QStringLiteral("sourcePath")).toString();
     s.targetPath = o.value(QStringLiteral("targetPath")).toString();
@@ -203,6 +209,11 @@ DeployStep stepFromJson(const QJsonObject &o)
     s.dirCopyMode = (m == 1) ? DirCopyMode::IncludeSelf : DirCopyMode::MergeContents;
     s.overwrite = o.value(QStringLiteral("overwrite")).toBool(true);
     s.note = o.value(QStringLiteral("note")).toString();
+    const QJsonArray ch = o.value(QStringLiteral("children")).toArray();
+    for (const QJsonValue &v : ch) {
+        if (v.isObject())
+            s.children.append(stepFromJson(v.toObject()));
+    }
     return s;
 }
 
@@ -324,12 +335,23 @@ bool collectStepMappings(const DeployStep &step, const QString &lastExtractDir,
 
 } // namespace
 
+int DeployStep::leafCount() const
+{
+    if (!isGroup())
+        return 1;
+    int total = 0;
+    for (const DeployStep &c : children)
+        total += c.leafCount();
+    return total;
+}
+
 QString stepTypeName(StepType type)
 {
     switch (type) {
     case StepType::ExtractArchive: return QStringLiteral("解压缩");
     case StepType::CopyDirectory: return QStringLiteral("目录拷贝");
     case StepType::CopyFile: return QStringLiteral("文件拷贝");
+    case StepType::Group: return QStringLiteral("流程组");
     }
     return QStringLiteral("未知");
 }
@@ -368,6 +390,57 @@ QString verifyStatusName(VerifyItemStatus status)
     return QStringLiteral("未知");
 }
 
+namespace {
+
+void flattenRecursive(const QVector<DeployStep> &nodes,
+                      const QString &prefixNo,
+                      const QString &groupPath,
+                      const QString &topGroup,
+                      bool parentEnabled,
+                      QVector<FlattenedStep> &out)
+{
+    for (int i = 0; i < nodes.size(); ++i) {
+        const DeployStep &s = nodes.at(i);
+        const QString myNo = prefixNo.isEmpty()
+            ? QString::number(i + 1)
+            : QStringLiteral("%1.%2").arg(prefixNo).arg(i + 1);
+        const bool effEnabled = parentEnabled && s.enabled;
+        if (s.isGroup()) {
+            const QString nextGroupPath = groupPath.isEmpty()
+                ? s.name
+                : QStringLiteral("%1 / %2").arg(groupPath, s.name);
+            const QString nextTop = topGroup.isEmpty() ? s.name : topGroup;
+            flattenRecursive(s.children, myNo, nextGroupPath, nextTop, effEnabled, out);
+        } else {
+            FlattenedStep fs;
+            fs.flatIndex = out.size();
+            fs.hierarchyNo = myNo;
+            fs.groupPath = groupPath;
+            fs.topGroupName = topGroup;
+            fs.step = s;
+            fs.effectiveEnabled = effEnabled;
+            out.append(fs);
+        }
+    }
+}
+
+} // namespace
+
+QVector<FlattenedStep> flattenPlanSteps(const DeployPlan &plan)
+{
+    QVector<FlattenedStep> out;
+    flattenRecursive(plan.steps, QString(), QString(), QString(), true, out);
+    return out;
+}
+
+int countPlanLeafSteps(const DeployPlan &plan)
+{
+    int total = 0;
+    for (const DeployStep &s : plan.steps)
+        total += s.leafCount();
+    return total;
+}
+
 QString resolveStepPath(const QString &rawPath, const QString &lastExtractDir)
 {
     QString out = rawPath.trimmed();
@@ -380,14 +453,17 @@ QString resolveStepPath(const QString &rawPath, const QString &lastExtractDir)
     return out;
 }
 
-QString findExtractDirBeforeStep(const DeployPlan &plan, int targetStepIndex)
+QString findExtractDirBeforeStep(const DeployPlan &plan, int flatStepIndex)
 {
+    const QVector<FlattenedStep> flat = flattenPlanSteps(plan);
     QString lastExtract;
-    const int limit = qMin(targetStepIndex, plan.steps.size());
+    const int limit = qMin(flatStepIndex, flat.size());
     for (int i = 0; i < limit; ++i) {
-        const DeployStep &s = plan.steps.at(i);
-        if (s.enabled && s.type == StepType::ExtractArchive && !s.targetPath.trimmed().isEmpty())
-            lastExtract = resolveStepPath(s.targetPath, lastExtract);
+        const FlattenedStep &fs = flat.at(i);
+        if (fs.effectiveEnabled && fs.step.type == StepType::ExtractArchive
+            && !fs.step.targetPath.trimmed().isEmpty()) {
+            lastExtract = resolveStepPath(fs.step.targetPath, lastExtract);
+        }
     }
     return lastExtract;
 }
@@ -570,18 +646,19 @@ bool listArchiveEntries(const QString &archivePath, QStringList *entries, QStrin
 QStringList preflightCheck(const DeployPlan &plan)
 {
     QStringList issues;
-    if (plan.steps.isEmpty()) {
-        issues.append(QStringLiteral("当前部署方案尚未配置任何步骤。"));
+    const QVector<FlattenedStep> flat = flattenPlanSteps(plan);
+    if (flat.isEmpty()) {
+        issues.append(QStringLiteral("当前部署方案尚未配置任何可执行的子流程步骤。"));
         return issues;
     }
 
     QString simulatedExtractDir;
     bool hasEarlierExtract = false;
-    for (int i = 0; i < plan.steps.size(); ++i) {
-        const DeployStep &s = plan.steps.at(i);
-        if (!s.enabled)
+    for (const FlattenedStep &fs : flat) {
+        if (!fs.effectiveEnabled)
             continue;
-        const QString prefix = QStringLiteral("步骤 #%1 (%2)").arg(i + 1).arg(s.name);
+        const DeployStep &s = fs.step;
+        const QString prefix = QStringLiteral("步骤 #%1 (%2)").arg(fs.hierarchyNo, s.name);
         if (s.sourcePath.trimmed().isEmpty()) {
             issues.append(QStringLiteral("%1：源路径不能为空").arg(prefix));
             continue;
@@ -622,14 +699,21 @@ QStringList preflightCheck(const DeployPlan &plan)
 
 StepExecutionRecord executeStep(
     const DeployStep &step,
-    int stepIndex,
+    int flatStepIndex,
     const QString &lastExtractDir,
     const QString &backupRoot,
     const std::function<bool()> &isCanceled,
-    const std::function<void(const QString &line)> &onLog)
+    const std::function<void(const QString &line)> &onLog,
+    const QString &hierarchyNo,
+    const QString &groupPath,
+    const QString &topGroupName,
+    bool effectiveEnabled)
 {
     StepExecutionRecord rec;
-    rec.stepIndex = stepIndex;
+    rec.stepIndex = flatStepIndex;
+    rec.hierarchyNo = hierarchyNo.isEmpty() ? QString::number(flatStepIndex + 1) : hierarchyNo;
+    rec.groupPath = groupPath;
+    rec.topGroupName = topGroupName;
     rec.stepId = step.id;
     rec.stepName = step.name;
     rec.type = step.type;
@@ -643,10 +727,10 @@ StepExecutionRecord executeStep(
             onLog(line);
     };
 
-    if (!step.enabled) {
+    if (!effectiveEnabled || !step.enabled) {
         rec.state = StepRunState::Skipped;
         rec.endTime = QDateTime::currentDateTime();
-        rec.summary = QStringLiteral("步骤已禁用，跳过执行");
+        rec.summary = QStringLiteral("步骤或所属流程组已禁用，跳过执行");
         log(rec.summary);
         return rec;
     }
@@ -655,7 +739,9 @@ StepExecutionRecord executeStep(
     timer.start();
     const QString src = resolveStepPath(step.sourcePath, lastExtractDir);
     const QString dst = resolveStepPath(step.targetPath, lastExtractDir);
-    log(QStringLiteral("开始执行 #%1 [%2] %3").arg(stepIndex + 1).arg(stepTypeName(step.type), step.name));
+    const QString grpTag = groupPath.isEmpty() ? QString() : QStringLiteral(" [%1]").arg(groupPath);
+    log(QStringLiteral("开始执行 #%1%2 [%3] %4")
+            .arg(rec.hierarchyNo, grpTag, stepTypeName(step.type), step.name));
     log(QStringLiteral("源路径：%1").arg(src));
     log(QStringLiteral("目标路径：%1").arg(dst));
 
@@ -804,16 +890,16 @@ VerifyResult verifyFullPlan(const DeployPlan &plan, const std::function<bool()> 
     res.isFullVerify = true;
     res.timestamp = QDateTime::currentDateTime();
 
-    // 记录每个目标路径当前胜出的索引（items 向量下标），实现 Last-Writer-Wins 覆盖推演。
+    const QVector<FlattenedStep> flat = flattenPlanSteps(plan);
     QHash<QString, int> activeIndexByTarget;
     QString lastExtractDir;
 
-    for (int i = 0; i < plan.steps.size(); ++i) {
+    for (const FlattenedStep &fs : flat) {
         if (isCanceled && isCanceled())
             break;
-        const DeployStep &s = plan.steps.at(i);
-        if (!s.enabled)
+        if (!fs.effectiveEnabled)
             continue;
+        const DeployStep &s = fs.step;
 
         QVector<TargetMapping> mappings;
         QString err;
@@ -821,7 +907,9 @@ VerifyResult verifyFullPlan(const DeployPlan &plan, const std::function<bool()> 
             VerifyItem item;
             item.sourcePath = resolveStepPath(s.sourcePath, lastExtractDir);
             item.targetPath = resolveStepPath(s.targetPath, lastExtractDir);
-            item.sourceStepIndex = i;
+            item.sourceStepIndex = fs.flatIndex;
+            item.sourceHierarchyNo = fs.hierarchyNo;
+            item.sourceGroupPath = fs.groupPath;
             item.sourceStepName = s.name;
             item.status = VerifyItemStatus::Error;
             item.detail = err;
@@ -837,14 +925,17 @@ VerifyResult verifyFullPlan(const DeployPlan &plan, const std::function<bool()> 
                 const int prevIdx = activeIndexByTarget.value(m.targetPath);
                 VerifyItem &prev = res.items[prevIdx];
                 prev.status = VerifyItemStatus::Overridden;
-                prev.overriddenByStepIndex = i;
-                prev.detail = QStringLiteral("已被步骤 #%1 (%2) 的同名文件覆盖").arg(i + 1).arg(s.name);
+                prev.overriddenByStepIndex = fs.flatIndex;
+                prev.overriddenByHierarchyNo = fs.hierarchyNo;
+                prev.detail = QStringLiteral("已被步骤 #%1 (%2) 的同名文件覆盖").arg(fs.hierarchyNo, s.name);
             }
 
             VerifyItem item;
             item.targetPath = m.targetPath;
             item.sourcePath = m.sourcePath;
-            item.sourceStepIndex = i;
+            item.sourceStepIndex = fs.flatIndex;
+            item.sourceHierarchyNo = fs.hierarchyNo;
+            item.sourceGroupPath = fs.groupPath;
             item.sourceStepName = s.name;
             if (m.fromArchive) {
                 item.expectedDigest = QStringLiteral("(解压存在)");
@@ -911,7 +1002,7 @@ VerifyResult verifyFullPlan(const DeployPlan &plan, const std::function<bool()> 
     return res;
 }
 
-VerifyResult verifySingleStep(const DeployPlan &plan, int stepIndex,
+VerifyResult verifySingleStep(const DeployPlan &plan, int flatStepIndex,
                               const std::function<bool()> &isCanceled)
 {
     QElapsedTimer timer;
@@ -919,33 +1010,35 @@ VerifyResult verifySingleStep(const DeployPlan &plan, int stepIndex,
 
     VerifyResult res;
     res.isFullVerify = false;
-    res.targetStepIndex = stepIndex;
+    res.targetStepIndex = flatStepIndex;
     res.timestamp = QDateTime::currentDateTime();
 
-    if (stepIndex < 0 || stepIndex >= plan.steps.size()) {
+    const QVector<FlattenedStep> flat = flattenPlanSteps(plan);
+    if (flatStepIndex < 0 || flatStepIndex >= flat.size()) {
         res.elapsedMs = timer.elapsed();
         return res;
     }
 
-    const QString lastExtract = findExtractDirBeforeStep(plan, stepIndex);
-    const DeployStep &step = plan.steps.at(stepIndex);
+    const FlattenedStep &cur = flat.at(flatStepIndex);
+    res.targetHierarchyNo = cur.hierarchyNo;
+    const QString lastExtract = findExtractDirBeforeStep(plan, flatStepIndex);
+    const DeployStep &step = cur.step;
 
-    // 预扫描后续步骤写入的目标路径，用于提示可能存在的同名覆盖。
-    QHash<QString, int> laterWriterByTarget;
+    QHash<QString, QString> laterWriterByTarget;
     QString simExtract = (step.type == StepType::ExtractArchive)
         ? resolveStepPath(step.targetPath, lastExtract)
         : lastExtract;
-    for (int j = stepIndex + 1; j < plan.steps.size(); ++j) {
-        const DeployStep &later = plan.steps.at(j);
-        if (!later.enabled)
+    for (int j = flatStepIndex + 1; j < flat.size(); ++j) {
+        const FlattenedStep &later = flat.at(j);
+        if (!later.effectiveEnabled)
             continue;
         QVector<TargetMapping> laterMaps;
-        if (collectStepMappings(later, simExtract, &laterMaps, nullptr)) {
+        if (collectStepMappings(later.step, simExtract, &laterMaps, nullptr)) {
             for (const TargetMapping &m : laterMaps)
-                laterWriterByTarget.insert(m.targetPath, j);
+                laterWriterByTarget.insert(m.targetPath, later.hierarchyNo);
         }
-        if (later.type == StepType::ExtractArchive)
-            simExtract = resolveStepPath(later.targetPath, simExtract);
+        if (later.step.type == StepType::ExtractArchive)
+            simExtract = resolveStepPath(later.step.targetPath, simExtract);
     }
 
     QVector<TargetMapping> mappings;
@@ -954,7 +1047,9 @@ VerifyResult verifySingleStep(const DeployPlan &plan, int stepIndex,
         VerifyItem item;
         item.sourcePath = resolveStepPath(step.sourcePath, lastExtract);
         item.targetPath = resolveStepPath(step.targetPath, lastExtract);
-        item.sourceStepIndex = stepIndex;
+        item.sourceStepIndex = flatStepIndex;
+        item.sourceHierarchyNo = cur.hierarchyNo;
+        item.sourceGroupPath = cur.groupPath;
         item.sourceStepName = step.name;
         item.status = VerifyItemStatus::Error;
         item.detail = err;
@@ -970,7 +1065,9 @@ VerifyResult verifySingleStep(const DeployPlan &plan, int stepIndex,
         VerifyItem item;
         item.targetPath = m.targetPath;
         item.sourcePath = m.sourcePath;
-        item.sourceStepIndex = stepIndex;
+        item.sourceStepIndex = flatStepIndex;
+        item.sourceHierarchyNo = cur.hierarchyNo;
+        item.sourceGroupPath = cur.groupPath;
         item.sourceStepName = step.name;
 
         const QFileInfo dstFi(m.targetPath);
@@ -1009,9 +1106,8 @@ VerifyResult verifySingleStep(const DeployPlan &plan, int stepIndex,
             } else {
                 item.status = VerifyItemStatus::Mismatch;
                 if (laterWriterByTarget.contains(m.targetPath)) {
-                    const int laterIdx = laterWriterByTarget.value(m.targetPath);
                     item.detail = QStringLiteral("MD5 不一致（注意：可能已被步骤 #%1 覆盖，建议使用全量校验）")
-                                      .arg(laterIdx + 1);
+                                      .arg(laterWriterByTarget.value(m.targetPath));
                 } else {
                     item.detail = QStringLiteral("MD5 不一致");
                 }
@@ -1037,7 +1133,10 @@ QString formatVerifyReport(const DeployPlan &plan, const VerifyResult &result)
     ts << QStringLiteral("校验模式：%1\n")
               .arg(result.isFullVerify
                        ? QStringLiteral("全量校验（含跨步骤覆盖推演）")
-                       : QStringLiteral("单步校验（步骤 #%1）").arg(result.targetStepIndex + 1));
+                       : QStringLiteral("单步校验（步骤 #%1）")
+                             .arg(result.targetHierarchyNo.isEmpty()
+                                      ? QString::number(result.targetStepIndex + 1)
+                                      : result.targetHierarchyNo));
     ts << QStringLiteral("校验时间：%1\n")
               .arg(result.timestamp.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
     ts << QStringLiteral("汇总统计：总计 %1 项，通过 %2 项（%3%），不一致 %4 项，缺失 %5 项，已覆盖 %6 项，错误 %7 项，耗时 %8 ms\n\n")
@@ -1051,9 +1150,12 @@ QString formatVerifyReport(const DeployPlan &plan, const VerifyResult &result)
               .arg(result.elapsedMs);
     ts << QStringLiteral("来源步骤\t目标路径\t预期MD5\t实际MD5\t结论\t说明\n");
     for (const VerifyItem &it : result.items) {
+        const QString no = it.sourceHierarchyNo.isEmpty()
+            ? QString::number(it.sourceStepIndex + 1)
+            : it.sourceHierarchyNo;
         ts << QStringLiteral("#%1 %2\t%3\t%4\t%5\t%6\t%7\n")
-                  .arg(it.sourceStepIndex + 1)
-                  .arg(it.sourceStepName,
+                  .arg(no,
+                       it.sourceStepName,
                        it.targetPath,
                        it.expectedDigest.isEmpty() ? QStringLiteral("-") : it.expectedDigest,
                        it.actualDigest.isEmpty() ? QStringLiteral("-") : it.actualDigest,
@@ -1156,7 +1258,28 @@ bool createSampleDeployPlan(const QString &dataDir, DeployPlan *outPlan, QString
     s4.targetPath = targetFiles + QLatin1Char('/');
     s4.note = QStringLiteral("拷贝单文件到目标目录");
 
-    plan.steps = {s1, s2, s3, s4};
+    DeployStep g1;
+    g1.id = QStringLiteral("g1");
+    g1.name = QStringLiteral("大流程1：安装包解压准备");
+    g1.type = StepType::Group;
+    g1.note = QStringLiteral("解压总安装包至临时工作目录");
+    g1.children = {s1};
+
+    DeployStep g2;
+    g2.id = QStringLiteral("g2");
+    g2.name = QStringLiteral("大流程2：程序与补丁目录分发");
+    g2.type = StepType::Group;
+    g2.note = QStringLiteral("先部署基础目录，再部署补丁目录（演示同名覆盖）");
+    g2.children = {s2, s3};
+
+    DeployStep g3;
+    g3.id = QStringLiteral("g3");
+    g3.name = QStringLiteral("大流程3：节点专有文件落盘");
+    g3.type = StepType::Group;
+    g3.note = QStringLiteral("拷贝主机专有配置文件");
+    g3.children = {s4};
+
+    plan.steps = {g1, g2, g3};
     if (outPlan)
         *outPlan = plan;
     return true;

@@ -49,6 +49,17 @@ int main(int argc, char *argv[])
     QCoreApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QCoreApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
 
+    // 麒麟 / Linux 桌面中文输入法兜底：若系统未导出 QT_IM_MODULE，则根据 XMODIFIERS 自动匹配。
+    if (qEnvironmentVariableIsEmpty("QT_IM_MODULE")) {
+        const QString xmod = qEnvironmentVariable("XMODIFIERS").toLower();
+        if (xmod.contains(QStringLiteral("fcitx5")))
+            qputenv("QT_IM_MODULE", QByteArrayLiteral("fcitx5"));
+        else if (xmod.contains(QStringLiteral("fcitx")))
+            qputenv("QT_IM_MODULE", QByteArrayLiteral("fcitx"));
+        else if (xmod.contains(QStringLiteral("ibus")))
+            qputenv("QT_IM_MODULE", QByteArrayLiteral("ibus"));
+    }
+
     QApplication app(argc, argv);
     QApplication::setApplicationName(tw::AppInfo::internalName());
     QApplication::setApplicationDisplayName(tw::AppInfo::productName());

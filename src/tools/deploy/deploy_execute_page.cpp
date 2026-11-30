@@ -135,7 +135,7 @@ DeployExecutePage::DeployExecutePage(const ToolServices &services, QWidget *pare
     flowArea->setFrameShape(QFrame::StyledPanel);
     flowArea->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     flowArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    flowArea->setFixedHeight(134);
+    flowArea->setFixedHeight(162);
     m_flowWidget = new DeployFlowWidget;
     flowArea->setWidget(m_flowWidget);
     root->addWidget(flowArea);
@@ -162,7 +162,7 @@ DeployExecutePage::DeployExecutePage(const ToolServices &services, QWidget *pare
                             QStringLiteral("文件数"),
                             QStringLiteral("执行摘要")});
     m_recordTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
-    m_recordTable->setColumnWidth(0, 34);
+    m_recordTable->setColumnWidth(0, 44);
     m_recordTable->setColumnWidth(1, 145);
     m_recordTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
     m_recordTable->setColumnWidth(2, 68);
@@ -246,7 +246,7 @@ void DeployExecutePage::setPlans(const QVector<dep::DeployPlan> &plans, int curr
     m_loadingUi = true;
     m_planCombo->clear();
     for (const dep::DeployPlan &p : m_plans)
-        m_planCombo->addItem(QStringLiteral("%1 (%2步)").arg(p.name).arg(p.steps.size()));
+        m_planCombo->addItem(QStringLiteral("%1 (%2步)").arg(p.name).arg(dep::countPlanLeafSteps(p)));
     const int targetIdx = (currentPlanIdx >= 0 && currentPlanIdx < m_plans.size())
         ? currentPlanIdx
         : (m_plans.isEmpty() ? -1 : 0);
@@ -290,16 +290,18 @@ void DeployExecutePage::initPendingRecords()
     m_records.clear();
     if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
         return;
-    const dep::DeployPlan &p = m_plans.at(m_currentPlanIdx);
-    for (int i = 0; i < p.steps.size(); ++i) {
-        const dep::DeployStep &s = p.steps.at(i);
+    const QVector<dep::FlattenedStep> flat = dep::flattenPlanSteps(m_plans.at(m_currentPlanIdx));
+    for (const dep::FlattenedStep &fs : flat) {
         dep::StepExecutionRecord r;
-        r.stepIndex = i;
-        r.stepId = s.id;
-        r.stepName = s.name;
-        r.type = s.type;
-        r.state = s.enabled ? dep::StepRunState::Pending : dep::StepRunState::Skipped;
-        r.summary = s.enabled ? QStringLiteral("等待执行") : QStringLiteral("已禁用");
+        r.stepIndex = fs.flatIndex;
+        r.hierarchyNo = fs.hierarchyNo;
+        r.groupPath = fs.groupPath;
+        r.topGroupName = fs.topGroupName;
+        r.stepId = fs.step.id;
+        r.stepName = fs.step.name;
+        r.type = fs.step.type;
+        r.state = fs.effectiveEnabled ? dep::StepRunState::Pending : dep::StepRunState::Skipped;
+        r.summary = fs.effectiveEnabled ? QStringLiteral("等待执行") : QStringLiteral("已禁用");
         m_records.append(r);
     }
 }
@@ -312,7 +314,8 @@ void DeployExecutePage::runPreflight()
     const QStringList issues = dep::preflightCheck(p);
     appendLogLine(QStringLiteral("==== 执行前预检：%1 ====").arg(p.name));
     if (issues.isEmpty()) {
-        const QString okMsg = QStringLiteral("预检通过：全部 %1 个步骤路径与压缩包均有效。").arg(p.steps.size());
+        const QString okMsg = QStringLiteral("预检通过：全部 %1 个子步骤路径与压缩包均有效。")
+                                  .arg(dep::countPlanLeafSteps(p));
         appendLogLine(okMsg);
         m_services.logSuccess(okMsg);
         m_services.showStatus(StatusState::Success, okMsg);
@@ -354,11 +357,10 @@ void DeployExecutePage::startFullExecution()
     initPendingRecords();
     m_logView->clear();
     QVector<int> indices;
-    const int n = m_plans.at(m_currentPlanIdx).steps.size();
-    for (int i = 0; i < n; ++i)
+    for (int i = 0; i < m_records.size(); ++i)
         indices.append(i);
     if (indices.isEmpty()) {
-        m_services.showStatus(StatusState::Error, QStringLiteral("当前方案没有可执行的步骤"));
+        m_services.showStatus(StatusState::Error, QStringLiteral("当前方案没有可执行的子步骤"));
         return;
     }
     startStepsExecution(indices, QStringLiteral("全量部署执行中"));
@@ -373,7 +375,7 @@ void DeployExecutePage::startNextStep()
         m_services.showStatus(StatusState::Info, QStringLiteral("全部步骤均已执行完毕，可点击“重置”重新开始"));
         return;
     }
-    startStepsExecution({nextIdx}, QStringLiteral("单步执行 #%1").arg(nextIdx + 1));
+    startStepsExecution({nextIdx}, QStringLiteral("单步执行 #%1").arg(m_records.at(nextIdx).hierarchyNo));
 }
 
 void DeployExecutePage::startSelectedStep()
@@ -383,16 +385,17 @@ void DeployExecutePage::startSelectedStep()
     int idx = m_flowWidget->selectedStep();
     if (idx < 0)
         idx = m_recordTable->currentRow();
-    if (idx < 0 || idx >= m_plans.at(m_currentPlanIdx).steps.size()) {
+    if (idx < 0 || idx >= m_records.size()) {
         m_services.showStatus(StatusState::Error, QStringLiteral("请先在流程图或明细表中选中要执行的步骤"));
         return;
     }
-    startStepsExecution({idx}, QStringLiteral("执行选中步骤 #%1").arg(idx + 1));
+    startStepsExecution({idx}, QStringLiteral("执行选中步骤 #%1").arg(m_records.at(idx).hierarchyNo));
 }
 
 void DeployExecutePage::startStepsExecution(const QVector<int> &stepIndices, const QString &taskTitle)
 {
     const dep::DeployPlan plan = m_plans.at(m_currentPlanIdx);
+    const QVector<dep::FlattenedStep> flat = dep::flattenPlanSteps(plan);
     const bool stopOnError = m_stopOnErrorCheck->isChecked();
     const bool autoBackup = m_autoBackupCheck->isChecked();
     QString backupRoot;
@@ -407,7 +410,7 @@ void DeployExecutePage::startStepsExecution(const QVector<int> &stepIndices, con
 
     m_runner->start(
         taskTitle,
-        [this, plan, stepIndices, stopOnError, backupRoot](TaskControl &ctl, QString *errOut) -> bool {
+        [this, plan, flat, stepIndices, stopOnError, backupRoot](TaskControl &ctl, QString *errOut) -> bool {
             bool allOk = true;
             const int total = stepIndices.size();
             for (int k = 0; k < total; ++k) {
@@ -416,7 +419,9 @@ void DeployExecutePage::startStepsExecution(const QVector<int> &stepIndices, con
                     break;
                 }
                 const int idx = stepIndices.at(k);
-                const dep::DeployStep &step = plan.steps.at(idx);
+                if (idx < 0 || idx >= flat.size())
+                    continue;
+                const dep::FlattenedStep &fs = flat.at(idx);
                 const QString lastExtract = dep::findExtractDirBeforeStep(plan, idx);
 
                 QMetaObject::invokeMethod(this, [this, idx]() {
@@ -430,13 +435,14 @@ void DeployExecutePage::startStepsExecution(const QVector<int> &stepIndices, con
                 }, Qt::QueuedConnection);
 
                 dep::StepExecutionRecord rec = dep::executeStep(
-                    step, idx, lastExtract, backupRoot,
+                    fs.step, idx, lastExtract, backupRoot,
                     [&ctl]() { return ctl.isCancelRequested(); },
                     [this](const QString &line) {
                         QMetaObject::invokeMethod(this, [this, line]() {
                             appendLogLine(line);
                         }, Qt::QueuedConnection);
-                    });
+                    },
+                    fs.hierarchyNo, fs.groupPath, fs.topGroupName, fs.effectiveEnabled);
 
                 QMetaObject::invokeMethod(this, [this, idx, rec]() {
                     if (idx >= 0 && idx < m_records.size()) {
@@ -446,7 +452,7 @@ void DeployExecutePage::startStepsExecution(const QVector<int> &stepIndices, con
                 }, Qt::QueuedConnection);
 
                 ctl.reportProgress((k + 1) * 100 / qMax(1, total),
-                                   QStringLiteral("步骤 #%1 %2").arg(idx + 1).arg(dep::stepRunStateName(rec.state)));
+                                   QStringLiteral("步骤 #%1 %2").arg(fs.hierarchyNo, dep::stepRunStateName(rec.state)));
 
                 if (rec.state == dep::StepRunState::Failed || rec.state == dep::StepRunState::Canceled) {
                     allOk = false;
@@ -467,6 +473,7 @@ void DeployExecutePage::executeFullSyncForTest()
     if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
         return;
     const dep::DeployPlan &plan = m_plans.at(m_currentPlanIdx);
+    const QVector<dep::FlattenedStep> flat = dep::flattenPlanSteps(plan);
     initPendingRecords();
     m_logView->clear();
     QString backupRoot;
@@ -475,16 +482,18 @@ void DeployExecutePage::executeFullSyncForTest()
         m_lastBackupDir = backupRoot;
     }
 
-    for (int i = 0; i < plan.steps.size(); ++i) {
+    for (int i = 0; i < flat.size(); ++i) {
+        const dep::FlattenedStep &fs = flat.at(i);
         const QString lastExtract = dep::findExtractDirBeforeStep(plan, i);
         dep::StepExecutionRecord rec = dep::executeStep(
-            plan.steps.at(i), i, lastExtract, backupRoot, {},
-            [this](const QString &line) { appendLogLine(line); });
+            fs.step, i, lastExtract, backupRoot, {},
+            [this](const QString &line) { appendLogLine(line); },
+            fs.hierarchyNo, fs.groupPath, fs.topGroupName, fs.effectiveEnabled);
         m_records[i] = rec;
         if (rec.state == dep::StepRunState::Failed && m_stopOnErrorCheck->isChecked())
             break;
     }
-    m_flowWidget->setSelectedStep(plan.steps.isEmpty() ? -1 : plan.steps.size() - 1);
+    m_flowWidget->setSelectedStep(flat.isEmpty() ? -1 : flat.size() - 1);
     refreshUiFromRecords();
 }
 
@@ -527,8 +536,12 @@ void DeployExecutePage::refreshUiFromRecords()
             ++pendCnt;
         totalMs += r.elapsedMs;
 
-        m_recordTable->setItem(i, 0, makeCell(QString::number(i + 1), Qt::AlignCenter));
-        m_recordTable->setItem(i, 1, makeCell(r.stepName));
+        const QString no = r.hierarchyNo.isEmpty() ? QString::number(i + 1) : r.hierarchyNo;
+        m_recordTable->setItem(i, 0, makeCell(no, Qt::AlignCenter));
+        QTableWidgetItem *nameIt = makeCell(r.stepName);
+        if (!r.groupPath.isEmpty())
+            nameIt->setToolTip(QStringLiteral("所属大流程：%1").arg(r.groupPath));
+        m_recordTable->setItem(i, 1, nameIt);
         m_recordTable->setItem(i, 2, makeCell(dep::stepTypeName(r.type), Qt::AlignCenter));
 
         QTableWidgetItem *stIt = makeCell(dep::stepRunStateName(r.state), Qt::AlignCenter);

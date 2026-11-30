@@ -7,7 +7,7 @@
 
 namespace tw {
 
-// 可视化部署流程图控件（SCADA 工业风格节点卡片 + 有向连线 + 实时状态与起止时间展示）。
+// 可视化部署流程图控件（支持大流程分组框 + 子步骤节点卡片 + 有向连线 + 实时状态与起止时间）。
 class DeployFlowWidget : public QWidget
 {
     Q_OBJECT
@@ -17,23 +17,23 @@ public:
 
     void setPlanAndRecords(const dep::DeployPlan &plan,
                            const QVector<dep::StepExecutionRecord> &records);
-    void setSelectedStep(int index);
+    void setSelectedStep(int flatIndex);
     int selectedStep() const { return m_selectedIndex; }
 
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
 
 signals:
-    void stepClicked(int index);
+    void stepClicked(int flatIndex);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
 
 private:
-    QRect nodeRect(int index) const;
+    QRect nodeRect(int flatIndex) const;
 
-    dep::DeployPlan m_plan;
+    QVector<dep::FlattenedStep> m_flatSteps;
     QVector<dep::StepExecutionRecord> m_records;
     int m_selectedIndex = -1;
 };

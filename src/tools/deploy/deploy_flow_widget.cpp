@@ -9,11 +9,13 @@
 namespace tw {
 namespace {
 
-constexpr int kMarginX = 14;
-constexpr int kMarginY = 12;
+constexpr int kMarginX = 18;
+constexpr int kTopGroupHeaderH = 26;
+constexpr int kMarginY = 10;
+constexpr int kNodeY = kMarginY + kTopGroupHeaderH + 4;
 constexpr int kNodeW = 204;
 constexpr int kNodeH = 92;
-constexpr int kGapX = 34;
+constexpr int kGapX = 36;
 
 QColor stateAccentColor(dep::StepRunState st, const Theme &theme)
 {
@@ -46,7 +48,7 @@ QColor stateBgColor(dep::StepRunState st, const Theme &theme)
 DeployFlowWidget::DeployFlowWidget(QWidget *parent)
     : QWidget(parent)
 {
-    setMinimumHeight(kNodeH + kMarginY * 2 + 4);
+    setMinimumHeight(kNodeY + kNodeH + 16);
     setCursor(Qt::PointingHandCursor);
     setAccessibleName(QStringLiteral("部署执行可视化流程图"));
 }
@@ -54,33 +56,33 @@ DeployFlowWidget::DeployFlowWidget(QWidget *parent)
 void DeployFlowWidget::setPlanAndRecords(const dep::DeployPlan &plan,
                                          const QVector<dep::StepExecutionRecord> &records)
 {
-    m_plan = plan;
+    m_flatSteps = dep::flattenPlanSteps(plan);
     m_records = records;
-    if (m_selectedIndex >= m_plan.steps.size())
-        m_selectedIndex = m_plan.steps.isEmpty() ? -1 : 0;
+    if (m_selectedIndex >= m_flatSteps.size())
+        m_selectedIndex = m_flatSteps.isEmpty() ? -1 : 0;
     updateGeometry();
     update();
 }
 
-void DeployFlowWidget::setSelectedStep(int index)
+void DeployFlowWidget::setSelectedStep(int flatIndex)
 {
-    if (index < -1 || index >= m_plan.steps.size())
+    if (flatIndex < -1 || flatIndex >= m_flatSteps.size())
         return;
-    m_selectedIndex = index;
+    m_selectedIndex = flatIndex;
     update();
 }
 
-QRect DeployFlowWidget::nodeRect(int index) const
+QRect DeployFlowWidget::nodeRect(int flatIndex) const
 {
-    const int x = kMarginX + index * (kNodeW + kGapX);
-    return QRect(x, kMarginY, kNodeW, kNodeH);
+    const int x = kMarginX + flatIndex * (kNodeW + kGapX);
+    return QRect(x, kNodeY, kNodeW, kNodeH);
 }
 
 QSize DeployFlowWidget::sizeHint() const
 {
-    const int n = qMax(1, m_plan.steps.size());
+    const int n = qMax(1, m_flatSteps.size());
     const int w = kMarginX * 2 + n * kNodeW + (n - 1) * kGapX;
-    return QSize(qMax(480, w), kNodeH + kMarginY * 2 + 4);
+    return QSize(qMax(480, w), kNodeY + kNodeH + 16);
 }
 
 QSize DeployFlowWidget::minimumSizeHint() const
@@ -95,24 +97,63 @@ void DeployFlowWidget::paintEvent(QPaintEvent *)
     p.setRenderHint(QPainter::Antialiasing, true);
     p.fillRect(rect(), theme.panelAlt);
 
-    if (m_plan.steps.isEmpty()) {
+    if (m_flatSteps.isEmpty()) {
         p.setPen(theme.textMuted);
         p.drawText(rect(), Qt::AlignCenter,
-                   QStringLiteral("当前方案暂无步骤 — 请先在“流程配置”页新增流程或加载示例方案"));
+                   QStringLiteral("当前方案暂无可执行子流程 — 请在“流程配置”页新增大流程/子流程或载入示例方案"));
         return;
     }
 
-    const int n = m_plan.steps.size();
+    const int n = m_flatSteps.size();
+
+    // 1. 先绘制顶层大流程（Group）分组外框与阶段标题
+    int grpStart = 0;
+    while (grpStart < n) {
+        const QString &topName = m_flatSteps.at(grpStart).topGroupName;
+        int grpEnd = grpStart;
+        while (grpEnd + 1 < n && m_flatSteps.at(grpEnd + 1).topGroupName == topName)
+            ++grpEnd;
+
+        if (!topName.isEmpty()) {
+            const QRect firstR = nodeRect(grpStart);
+            const QRect lastR = nodeRect(grpEnd);
+            const QRect boxR(firstR.left() - 8, kMarginY,
+                             (lastR.right() - firstR.left()) + 16,
+                             (kNodeY + kNodeH + 8) - kMarginY);
+
+            QPainterPath boxPath;
+            boxPath.addRoundedRect(boxR, 7, 7);
+            p.fillPath(boxPath, QColor(0xff, 0xff, 0xff, 165));
+            p.setBrush(Qt::NoBrush);
+            QPen dashPen(theme.chromeSelectedBorder, 1.1, Qt::DashLine);
+            p.setPen(dashPen);
+            p.drawPath(boxPath);
+
+            QFont fGrp = font();
+            fGrp.setPixelSize(11);
+            fGrp.setBold(true);
+            p.setFont(fGrp);
+            p.setPen(theme.primary);
+            const QFontMetrics fmGrp(fGrp);
+            const QString grpTitle = fmGrp.elidedText(topName, Qt::ElideRight, boxR.width() - 16);
+            p.drawText(QRect(boxR.left() + 8, boxR.top() + 4, boxR.width() - 16, 20),
+                       Qt::AlignLeft | Qt::AlignVCenter, grpTitle);
+        }
+        grpStart = grpEnd + 1;
+    }
+
+    // 2. 绘制各子步骤卡片与有向箭头连线
     for (int i = 0; i < n; ++i) {
-        const dep::DeployStep &step = m_plan.steps.at(i);
-        dep::StepRunState state = step.enabled ? dep::StepRunState::Pending : dep::StepRunState::Skipped;
+        const dep::FlattenedStep &fs = m_flatSteps.at(i);
+        const dep::DeployStep &step = fs.step;
+        dep::StepRunState state = fs.effectiveEnabled ? dep::StepRunState::Pending : dep::StepRunState::Skipped;
         const dep::StepExecutionRecord *rec = (i < m_records.size()) ? &m_records.at(i) : nullptr;
         if (rec)
             state = rec->state;
 
         const QRect r = nodeRect(i);
 
-        // 先画到下一个节点的有向箭头连线
+        // 到下一个节点的有向箭头连线
         if (i + 1 < n) {
             const QRect nextR = nodeRect(i + 1);
             const int y = r.center().y();
@@ -147,15 +188,15 @@ void DeployFlowWidget::paintEvent(QPaintEvent *)
         barPath.addRoundedRect(QRectF(r.left() + 1, r.top() + 1, 5, r.height() - 2), 2, 2);
         p.fillPath(barPath, accent);
 
-        // 第一行：序号 + 类型标签 + 状态徽章
+        // 第一行：层级序号 + 类型标签 + 状态徽章
         QFont fSmall = font();
         fSmall.setPixelSize(11);
         fSmall.setBold(true);
         p.setFont(fSmall);
         p.setPen(theme.primary);
-        p.drawText(QRect(r.left() + 12, r.top() + 7, 118, 18),
+        p.drawText(QRect(r.left() + 12, r.top() + 7, 122, 18),
                    Qt::AlignLeft | Qt::AlignVCenter,
-                   QStringLiteral("#%1  %2").arg(i + 1).arg(dep::stepTypeName(step.type)));
+                   QStringLiteral("#%1  %2").arg(fs.hierarchyNo, dep::stepTypeName(step.type)));
 
         const QString stText = dep::stepRunStateName(state);
         const QRect pillR(r.right() - 62, r.top() + 6, 54, 18);
@@ -174,7 +215,7 @@ void DeployFlowWidget::paintEvent(QPaintEvent *)
         fTitle.setPixelSize(12);
         fTitle.setBold(true);
         p.setFont(fTitle);
-        p.setPen(step.enabled ? theme.text : theme.disabledText);
+        p.setPen(fs.effectiveEnabled ? theme.text : theme.disabledText);
         const QFontMetrics fmTitle(fTitle);
         const QString elidedName = fmTitle.elidedText(step.name, Qt::ElideRight, r.width() - 22);
         p.drawText(QRect(r.left() + 12, r.top() + 30, r.width() - 22, 20),
@@ -201,7 +242,7 @@ void DeployFlowWidget::paintEvent(QPaintEvent *)
                 statLine = QStringLiteral("%1ms · 失败").arg(rec->elapsedMs);
             else if (rec->state == dep::StepRunState::Running)
                 statLine = QStringLiteral("正在执行...");
-        } else if (!step.enabled) {
+        } else if (!fs.effectiveEnabled) {
             timeLine = QStringLiteral("已禁用");
         }
         p.drawText(QRect(r.left() + 12, r.top() + 54, r.width() - 22, 15),
@@ -215,7 +256,7 @@ void DeployFlowWidget::paintEvent(QPaintEvent *)
 
 void DeployFlowWidget::mousePressEvent(QMouseEvent *event)
 {
-    for (int i = 0; i < m_plan.steps.size(); ++i) {
+    for (int i = 0; i < m_flatSteps.size(); ++i) {
         if (nodeRect(i).contains(event->pos())) {
             m_selectedIndex = i;
             update();

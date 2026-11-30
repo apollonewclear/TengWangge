@@ -4,6 +4,30 @@
 
 ---
 
+## 2026-11-30 · 第十批改进（多层级大流程/子流程编排 + 麒麟中文输入法修复）
+
+**主题**：响应麒麟 ARM64 实测反馈，解决便携包无法切换中文输入法问题，并将「平台部署」流程配置升级为支持任意多层嵌套的「大流程 → 子流程」树形编排与分组流程图
+
+### 修改前备份
+- **本地 Git 备份分支**：`backup/pre-ime-multilevel-15dad4d`
+
+### 主要改动
+1. **麒麟中文输入法全链路修复**（`src/app/main.cpp`、`scripts/TengWangge.sh`）
+   - 定位根因：麒麟 3.5 默认使用 `fcitx`（插件位于 `/usr/lib64/qt5/pluginsks/platforminputcontexts/`），此前便携包 `plugins/platforminputcontexts/` 缺失 `libfcitxplatforminputcontextplugin.so` 且启动脚本覆盖了 `QT_PLUGIN_PATH`。
+   - `main.cpp` 与 `scripts/TengWangge.sh` 新增 `QT_IM_MODULE` 自动探测（`fcitx5 / fcitx / ibus`）及系统 Qt5 插件路径追加；双架构免源码包同步打入 `libfcitxplatforminputcontextplugin.so` 及 `libibusplatforminputcontextplugin.so`。
+2. **多层级嵌套部署流程（大流程包含小流程）**（`src/tools/deploy/deploy_engine.{h,cpp}`、`deploy_config_page.{h,cpp}`、`deploy_flow_widget.{h,cpp}`、`deploy_execute_page.cpp`、`deploy_verify_page.cpp`）
+   - `StepType` 新增 `Group`（流程组/大流程），`DeployStep` 新增递归 `children` 字段，支持两层及任意多层嵌套（100% 兼容旧版扁平 JSON 方案）。
+   - 引擎新增 `flattenPlanSteps()` 递归展平与层级编号（`1.1`、`2.1`、`2.2`、`3.1`），禁用父级大流程时自动跳过全部子步骤；演示方案升级为 3 大流程 / 4 子步骤结构。
+   - **流程配置页**升级为 `QTreeWidget` 树形编排，提供「新增大流程」「嵌套子组」「新增子流程」「上移/下移/删除」；选中流程组时底部属性卡片自动切换为精简组编辑模式。
+   - **可视化流程图**新增顶层大流程虚线分组外框与阶段标题，子步骤卡片与执行明细、结果校验明细均展示层级编号与所属大流程。
+
+### 麒麟实机验证结果（KylinSec OS 3.5 / GCC 10.3.1 / Qt 5.15.2）
+- `cmake --build --preset release`：`-Wall -Wextra -Wpedantic -Werror` 零警告通过。
+- `QT_QPA_PLATFORM=offscreen ctest --preset release`：`core_tests`、`core_layering`、`ui_tests` 全部 100% 通过。
+- 实机截图核验 `deploy-config.png`（树形 3 大流程/4 子步骤）、`deploy-execute.png`（分组框流程图）与 `deploy-verify.png`（`#2.1` 被 `#2.2` 覆盖推演），布局无溢出。
+
+---
+
 ## 2026-11-28 · 第九批改进（新增「平台部署」可配置化软件部署工具）
 
 **主题**：新增独立工具模块「平台部署」（`id = deploy`，分类：`部署运维`），支持部署流程可视化配置、全量/单步可视化流程图执行与日志监控、以及支持跨步骤同名文件覆盖推演的 MD5 全量/单步校验

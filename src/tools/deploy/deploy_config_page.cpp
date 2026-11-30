@@ -18,6 +18,8 @@
 #include <QSplitter>
 #include <QTableWidget>
 #include <QTableWidgetItem>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
 #include <QUuid>
 #include <QVBoxLayout>
 
@@ -29,6 +31,30 @@ QTableWidgetItem *makeCell(const QString &text, Qt::Alignment align = Qt::AlignL
     auto *it = new QTableWidgetItem(text);
     it->setTextAlignment(static_cast<int>(align));
     return it;
+}
+
+QVariant encodePath(const QVector<int> &path)
+{
+    QStringList parts;
+    parts.reserve(path.size());
+    for (int idx : path)
+        parts.append(QString::number(idx));
+    return parts.join(QLatin1Char(','));
+}
+
+QVector<int> decodePath(const QVariant &v)
+{
+    QVector<int> out;
+    const QString s = v.toString();
+    if (s.isEmpty())
+        return out;
+    for (const QString &part : s.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        bool ok = false;
+        const int idx = part.toInt(&ok);
+        if (ok)
+            out.append(idx);
+    }
+    return out;
 }
 
 } // namespace
@@ -55,7 +81,7 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     QPushButton *addPlanBtn = ui::makeActionButton(QStringLiteral("新建"), QStringLiteral("add"));
     QPushButton *delPlanBtn = ui::makeActionButton(QStringLiteral("删除"), QStringLiteral("delete"));
     QPushButton *sampleBtn = ui::makeActionButton(QStringLiteral("示例"), QStringLiteral("refresh"));
-    sampleBtn->setToolTip(QStringLiteral("一键生成 4 步可运行的平台升级演示方案（含同名文件覆盖场景）"));
+    sampleBtn->setToolTip(QStringLiteral("一键生成 3 大流程 / 4 子步骤的平台升级演示方案（含同名覆盖）"));
     planBtnRow->addWidget(addPlanBtn);
     planBtnRow->addWidget(delPlanBtn);
     planBtnRow->addWidget(sampleBtn);
@@ -85,7 +111,7 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     leftPane->setMinimumWidth(215);
     leftPane->setMaximumWidth(280);
 
-    // ---- 右侧：步骤编排表 + 流程属性编辑器 ----
+    // ---- 右侧：多层级树形流程编排 + 底部属性编辑卡片 ----
     auto *rightPane = new QWidget;
     auto *rightLayout = new QVBoxLayout(rightPane);
     rightLayout->setContentsMargins(4, 0, 0, 0);
@@ -101,7 +127,9 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     m_autoBackupCheck = new QCheckBox(QStringLiteral("覆盖前备份"));
     m_autoBackupCheck->setChecked(true);
     QPushButton *saveMetaBtn = ui::makeActionButton(QStringLiteral("保存方案"), QStringLiteral("save"));
-    metaRow->addWidget(ui::makeLabel(QStringLiteral("方案名:"), "fieldLabel"));
+    QLabel *planNameLbl = ui::makeLabel(QStringLiteral("方案名:"), "fieldLabel");
+    planNameLbl->setWordWrap(false);
+    metaRow->addWidget(planNameLbl);
     metaRow->addWidget(m_planNameEdit, 1);
     metaRow->addWidget(m_stopOnErrorCheck);
     metaRow->addWidget(m_autoBackupCheck);
@@ -110,60 +138,57 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
 
     auto *stepToolRow = new QHBoxLayout;
     stepToolRow->setContentsMargins(0, 0, 0, 0);
-    stepToolRow->setSpacing(6);
-    QPushButton *addStepBtn = ui::makeActionButton(QStringLiteral("新增流程"), QStringLiteral("add"));
+    stepToolRow->setSpacing(5);
+    QPushButton *addGroupBtn = ui::makeActionButton(QStringLiteral("新增大流程"), QStringLiteral("folder"));
+    addGroupBtn->setToolTip(QStringLiteral("新增顶层大流程（流程组），可在其下编排多个子流程或嵌套子组"));
+    QPushButton *addSubGroupBtn = new QPushButton(QStringLiteral("嵌套子组"));
+    addSubGroupBtn->setToolTip(QStringLiteral("在当前流程组下新增子流程组（支持多层嵌套）"));
+    QPushButton *addStepBtn = ui::makeActionButton(QStringLiteral("新增子流程"), QStringLiteral("add"));
+    addStepBtn->setToolTip(QStringLiteral("在当前选中的大流程/流程组内新增执行子步骤（解压/目录拷贝/文件拷贝）"));
     QPushButton *upStepBtn = new QPushButton(QStringLiteral("上移"));
     QPushButton *downStepBtn = new QPushButton(QStringLiteral("下移"));
-    QPushButton *delStepBtn = ui::makeActionButton(QStringLiteral("删除流程"), QStringLiteral("delete"));
-    stepToolRow->addWidget(ui::makeLabel(QStringLiteral("流程编排顺序"), "paneTitle"));
+    QPushButton *delStepBtn = ui::makeActionButton(QStringLiteral("删除"), QStringLiteral("delete"));
+    QLabel *treeTitle = ui::makeLabel(QStringLiteral("多级流程编排（大流程 → 子流程）"), "paneTitle");
+    treeTitle->setWordWrap(false);
+    stepToolRow->addWidget(treeTitle);
     stepToolRow->addStretch(1);
+    stepToolRow->addWidget(addGroupBtn);
+    stepToolRow->addWidget(addSubGroupBtn);
     stepToolRow->addWidget(addStepBtn);
     stepToolRow->addWidget(upStepBtn);
     stepToolRow->addWidget(downStepBtn);
     stepToolRow->addWidget(delStepBtn);
     rightLayout->addLayout(stepToolRow);
 
-    m_stepTable = new QTableWidget;
-    m_stepTable->setAccessibleName(QStringLiteral("部署流程步骤表"));
-    ui::configureDataTable(m_stepTable,
-                           {QStringLiteral("#"),
-                            QStringLiteral("启用"),
-                            QStringLiteral("流程类型"),
-                            QStringLiteral("流程名称"),
-                            QStringLiteral("源路径"),
-                            QStringLiteral("目标路径"),
-                            QStringLiteral("策略")});
-    m_stepTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
-    m_stepTable->setColumnWidth(0, 38);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
-    m_stepTable->setColumnWidth(1, 46);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
-    m_stepTable->setColumnWidth(2, 78);
-    m_stepTable->setColumnWidth(3, 155);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Fixed);
-    m_stepTable->setColumnWidth(6, 92);
-    rightLayout->addWidget(m_stepTable, 1);
+    m_stepTree = new QTreeWidget;
+    m_stepTree->setAccessibleName(QStringLiteral("多级部署流程编排树"));
+    m_stepTree->setHeaderLabels({QStringLiteral("层级 / 流程名称"),
+                                 QStringLiteral("启用"),
+                                 QStringLiteral("类型"),
+                                 QStringLiteral("源路径"),
+                                 QStringLiteral("目标路径"),
+                                 QStringLiteral("策略")});
+    m_stepTree->setAlternatingRowColors(true);
+    m_stepTree->setUniformRowHeights(true);
+    m_stepTree->setIndentation(18);
+    m_stepTree->header()->setSectionResizeMode(0, QHeaderView::Interactive);
+    m_stepTree->setColumnWidth(0, 235);
+    m_stepTree->header()->setSectionResizeMode(1, QHeaderView::Fixed);
+    m_stepTree->setColumnWidth(1, 46);
+    m_stepTree->header()->setSectionResizeMode(2, QHeaderView::Fixed);
+    m_stepTree->setColumnWidth(2, 74);
+    m_stepTree->header()->setSectionResizeMode(3, QHeaderView::Stretch);
+    m_stepTree->header()->setSectionResizeMode(4, QHeaderView::Stretch);
+    m_stepTree->header()->setSectionResizeMode(5, QHeaderView::Fixed);
+    m_stepTree->setColumnWidth(5, 92);
+    rightLayout->addWidget(m_stepTree, 1);
 
-    // ---- 底部步骤属性配置卡片 ----
+    // ---- 底部步骤/流程组属性配置卡片 ----
     QFrame *editorCard = ui::makeCard();
     auto *grid = new QGridLayout(editorCard);
     grid->setContentsMargins(10, 8, 10, 8);
     grid->setHorizontalSpacing(8);
     grid->setVerticalSpacing(6);
-
-    m_stepTypeCombo = new QComboBox;
-    m_stepTypeCombo->addItem(QStringLiteral("解压缩"), static_cast<int>(dep::StepType::ExtractArchive));
-    m_stepTypeCombo->addItem(QStringLiteral("目录拷贝"), static_cast<int>(dep::StepType::CopyDirectory));
-    m_stepTypeCombo->addItem(QStringLiteral("文件拷贝"), static_cast<int>(dep::StepType::CopyFile));
-
-    m_stepNameEdit = new QLineEdit;
-    m_stepNameEdit->setPlaceholderText(QStringLiteral("例如：解压总安装包 / 拷贝 dirA 到 var"));
-    m_stepEnabledCheck = new QCheckBox(QStringLiteral("启用"));
-    m_stepEnabledCheck->setChecked(true);
-    m_stepOverwriteCheck = new QCheckBox(QStringLiteral("允许覆盖"));
-    m_stepOverwriteCheck->setChecked(true);
 
     auto makeFieldLbl = [](const QString &text) {
         QLabel *l = ui::makeLabel(text, "fieldLabel");
@@ -171,17 +196,30 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
         return l;
     };
 
+    m_stepTypeCombo = new QComboBox;
+    m_stepTypeCombo->addItem(QStringLiteral("流程组（大流程）"), static_cast<int>(dep::StepType::Group));
+    m_stepTypeCombo->addItem(QStringLiteral("解压缩"), static_cast<int>(dep::StepType::ExtractArchive));
+    m_stepTypeCombo->addItem(QStringLiteral("目录拷贝"), static_cast<int>(dep::StepType::CopyDirectory));
+    m_stepTypeCombo->addItem(QStringLiteral("文件拷贝"), static_cast<int>(dep::StepType::CopyFile));
+
+    m_stepNameEdit = new QLineEdit;
+    m_stepNameEdit->setPlaceholderText(QStringLiteral("例如：大流程1：安装包解压 / 拷贝 dirA 到 var"));
+    m_stepEnabledCheck = new QCheckBox(QStringLiteral("启用"));
+    m_stepEnabledCheck->setChecked(true);
+    m_stepOverwriteCheck = new QCheckBox(QStringLiteral("允许覆盖"));
+    m_stepOverwriteCheck->setChecked(true);
+
     m_srcLabel = makeFieldLbl(QStringLiteral("压缩包路径:"));
     m_srcEdit = new QLineEdit;
     m_srcEdit->setPlaceholderText(QStringLiteral("选择或输入路径，支持 ${EXTRACT_DIR} 引用上一步解压目录"));
-    QPushButton *browseSrcBtn = ui::makeActionButton(QStringLiteral("浏览"), QStringLiteral("folder"));
+    m_browseSrcBtn = ui::makeActionButton(QStringLiteral("浏览"), QStringLiteral("folder"));
     m_insertVarBtn = new QPushButton(QStringLiteral("+ ${EXTRACT_DIR}"));
     m_insertVarBtn->setToolTip(QStringLiteral("在源路径开头插入最近一次解压目标目录变量"));
 
     m_dstLabel = makeFieldLbl(QStringLiteral("解压目标目录:"));
     m_dstEdit = new QLineEdit;
     m_dstEdit->setPlaceholderText(QStringLiteral("输入或选择目标路径，例如 /home/nusp/var/"));
-    QPushButton *browseDstBtn = ui::makeActionButton(QStringLiteral("浏览"), QStringLiteral("folder"));
+    m_browseDstBtn = ui::makeActionButton(QStringLiteral("浏览"), QStringLiteral("folder"));
 
     m_dirModeLabel = makeFieldLbl(QStringLiteral("拷贝方式:"));
     m_dirModeCombo = new QComboBox;
@@ -189,14 +227,14 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     m_dirModeCombo->addItem(QStringLiteral("连同源目录名一起拷贝"), static_cast<int>(dep::DirCopyMode::IncludeSelf));
 
     m_noteEdit = new QLineEdit;
-    m_noteEdit->setPlaceholderText(QStringLiteral("可选备注（如覆盖说明、版本信息）"));
+    m_noteEdit->setPlaceholderText(QStringLiteral("可选备注（如阶段说明、覆盖策略）"));
     m_previewLabel = ui::makeLabel(QStringLiteral("路径预览：—"), "code");
     m_previewLabel->setWordWrap(false);
     m_previewLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_previewLabel->setMinimumWidth(0);
-    QPushButton *saveStepBtn = ui::makeActionButton(QStringLiteral("保存流程"), QStringLiteral("save"));
+    QPushButton *saveStepBtn = ui::makeActionButton(QStringLiteral("保存节点"), QStringLiteral("save"));
 
-    grid->addWidget(makeFieldLbl(QStringLiteral("流程类型:")), 0, 0);
+    grid->addWidget(makeFieldLbl(QStringLiteral("节点类型:")), 0, 0);
     grid->addWidget(m_stepTypeCombo, 0, 1);
     grid->addWidget(makeFieldLbl(QStringLiteral("流程名称:")), 0, 2);
     grid->addWidget(m_stepNameEdit, 0, 3, 1, 2);
@@ -209,12 +247,12 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
 
     grid->addWidget(m_srcLabel, 1, 0);
     grid->addWidget(m_srcEdit, 1, 1, 1, 3);
-    grid->addWidget(browseSrcBtn, 1, 4);
+    grid->addWidget(m_browseSrcBtn, 1, 4);
     grid->addWidget(m_insertVarBtn, 1, 5);
 
     grid->addWidget(m_dstLabel, 2, 0);
     grid->addWidget(m_dstEdit, 2, 1, 1, 3);
-    grid->addWidget(browseDstBtn, 2, 4);
+    grid->addWidget(m_browseDstBtn, 2, 4);
     auto *modeBox = new QHBoxLayout;
     modeBox->setContentsMargins(0, 0, 0, 0);
     modeBox->setSpacing(4);
@@ -233,7 +271,7 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     splitter->addWidget(rightPane);
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);
-    splitter->setSizes({230, 900});
+    splitter->setSizes({225, 905});
     root->addWidget(splitter, 1);
 
     // ---- 信号连接 ----
@@ -244,13 +282,15 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     connect(exportBtn, &QPushButton::clicked, this, &DeployConfigPage::exportPlan);
     connect(saveMetaBtn, &QPushButton::clicked, this, &DeployConfigPage::savePlanMeta);
 
-    connect(addStepBtn, &QPushButton::clicked, this, &DeployConfigPage::addStep);
+    connect(addGroupBtn, &QPushButton::clicked, this, &DeployConfigPage::addTopGroup);
+    connect(addSubGroupBtn, &QPushButton::clicked, this, &DeployConfigPage::addChildGroup);
+    connect(addStepBtn, &QPushButton::clicked, this, &DeployConfigPage::addChildStep);
     connect(upStepBtn, &QPushButton::clicked, this, [this]() { moveStep(-1); });
     connect(downStepBtn, &QPushButton::clicked, this, [this]() { moveStep(1); });
     connect(delStepBtn, &QPushButton::clicked, this, &DeployConfigPage::deleteStep);
     connect(saveStepBtn, &QPushButton::clicked, this, &DeployConfigPage::saveCurrentStep);
-    connect(browseSrcBtn, &QPushButton::clicked, this, &DeployConfigPage::browseSource);
-    connect(browseDstBtn, &QPushButton::clicked, this, &DeployConfigPage::browseTarget);
+    connect(m_browseSrcBtn, &QPushButton::clicked, this, &DeployConfigPage::browseSource);
+    connect(m_browseDstBtn, &QPushButton::clicked, this, &DeployConfigPage::browseTarget);
     connect(m_insertVarBtn, &QPushButton::clicked, this, [this]() {
         const QString cur = m_srcEdit->text().trimmed();
         if (!cur.startsWith(QStringLiteral("${EXTRACT_DIR}")))
@@ -262,9 +302,9 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
         if (!m_loadingUi && row >= 0)
             selectPlan(row);
     });
-    connect(m_stepTable, &QTableWidget::currentCellChanged, this, [this](int row, int, int, int) {
-        if (!m_loadingUi && row >= 0)
-            loadStepIntoEditor(row);
+    connect(m_stepTree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *cur, QTreeWidgetItem *) {
+        if (!m_loadingUi && cur)
+            loadStepIntoEditor(pathFromItem(cur));
     });
     connect(m_stepTypeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
         updateEditorVisibility();
@@ -277,6 +317,56 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     connect(m_dstEdit, &QLineEdit::textChanged, this, [this](const QString &) { updatePreviewLabel(); });
 
     reloadPlans();
+}
+
+dep::DeployStep *DeployConfigPage::stepAtPath(const QVector<int> &path)
+{
+    if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size() || path.isEmpty())
+        return nullptr;
+    QVector<dep::DeployStep> *vec = &m_plans[m_currentPlanIdx].steps;
+    dep::DeployStep *cur = nullptr;
+    for (int i = 0; i < path.size(); ++i) {
+        const int idx = path.at(i);
+        if (idx < 0 || idx >= vec->size())
+            return nullptr;
+        cur = &(*vec)[idx];
+        vec = &cur->children;
+    }
+    return cur;
+}
+
+QVector<dep::DeployStep> *DeployConfigPage::parentVectorAtPath(const QVector<int> &path, int *outIndex)
+{
+    if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size() || path.isEmpty())
+        return nullptr;
+    QVector<dep::DeployStep> *vec = &m_plans[m_currentPlanIdx].steps;
+    for (int i = 0; i < path.size() - 1; ++i) {
+        const int idx = path.at(i);
+        if (idx < 0 || idx >= vec->size())
+            return nullptr;
+        vec = &(*vec)[idx].children;
+    }
+    const int lastIdx = path.last();
+    if (lastIdx < 0 || lastIdx >= vec->size())
+        return nullptr;
+    if (outIndex)
+        *outIndex = lastIdx;
+    return vec;
+}
+
+QVector<int> DeployConfigPage::pathFromItem(const QTreeWidgetItem *item) const
+{
+    return item ? decodePath(item->data(0, Qt::UserRole)) : QVector<int>{};
+}
+
+QTreeWidgetItem *DeployConfigPage::findItemByPath(const QVector<int> &path) const
+{
+    if (path.isEmpty())
+        return nullptr;
+    QTreeWidgetItem *cur = m_stepTree->topLevelItem(path.at(0));
+    for (int i = 1; i < path.size() && cur; ++i)
+        cur = cur->child(path.at(i));
+    return cur;
 }
 
 void DeployConfigPage::reloadPlans()
@@ -322,7 +412,7 @@ bool DeployConfigPage::loadSamplePlan()
 
     rebuildPlanTable();
     selectPlan(m_currentPlanIdx);
-    persistAndNotify(QStringLiteral("已载入 4 步平台升级演示方案（可直接切换到“执行监控”全量或单步运行）"));
+    persistAndNotify(QStringLiteral("已载入 3 大流程 / 4 子步骤的平台升级演示方案"));
     return true;
 }
 
@@ -335,7 +425,7 @@ void DeployConfigPage::rebuildPlanTable()
         m_planTable->insertRow(i);
         m_planTable->setRowHeight(i, 26);
         m_planTable->setItem(i, 0, makeCell(p.name));
-        m_planTable->setItem(i, 1, makeCell(QString::number(p.steps.size()), Qt::AlignCenter));
+        m_planTable->setItem(i, 1, makeCell(QString::number(dep::countPlanLeafSteps(p)), Qt::AlignCenter));
     }
     if (m_currentPlanIdx >= 0 && m_currentPlanIdx < m_planTable->rowCount())
         m_planTable->selectRow(m_currentPlanIdx);
@@ -346,7 +436,7 @@ void DeployConfigPage::selectPlan(int planIndex)
 {
     if (planIndex < 0 || planIndex >= m_plans.size()) {
         m_currentPlanIdx = -1;
-        m_currentStepIdx = -1;
+        m_currentStepPath.clear();
         return;
     }
     m_currentPlanIdx = planIndex;
@@ -358,35 +448,50 @@ void DeployConfigPage::selectPlan(int planIndex)
     m_planTable->selectRow(planIndex);
     m_loadingUi = false;
 
-    rebuildStepTable();
-    loadStepIntoEditor(p.steps.isEmpty() ? -1 : 0);
+    m_currentStepPath = p.steps.isEmpty() ? QVector<int>{} : QVector<int>{0};
+    rebuildStepTree();
+    loadStepIntoEditor(m_currentStepPath);
     emit plansChanged(m_plans, m_currentPlanIdx);
 }
 
-void DeployConfigPage::rebuildStepTable()
+void DeployConfigPage::populateTreeNodes(QTreeWidgetItem *parentItem,
+                                         const QVector<dep::DeployStep> &nodes,
+                                         const QVector<int> &parentPath,
+                                         const QString &prefixNo)
 {
     const Theme &theme = Theme::workbench();
-    m_loadingUi = true;
-    m_stepTable->setRowCount(0);
-    if (m_currentPlanIdx >= 0 && m_currentPlanIdx < m_plans.size()) {
-        const dep::DeployPlan &p = m_plans.at(m_currentPlanIdx);
-        for (int i = 0; i < p.steps.size(); ++i) {
-            const dep::DeployStep &s = p.steps.at(i);
-            m_stepTable->insertRow(i);
-            m_stepTable->setRowHeight(i, 26);
-            m_stepTable->setItem(i, 0, makeCell(QString::number(i + 1), Qt::AlignCenter));
+    for (int i = 0; i < nodes.size(); ++i) {
+        const dep::DeployStep &s = nodes.at(i);
+        QVector<int> myPath = parentPath;
+        myPath.append(i);
+        const QString myNo = prefixNo.isEmpty()
+            ? QString::number(i + 1)
+            : QStringLiteral("%1.%2").arg(prefixNo).arg(i + 1);
 
-            QTableWidgetItem *enIt = makeCell(s.enabled ? QStringLiteral("启用") : QStringLiteral("禁用"), Qt::AlignCenter);
-            enIt->setForeground(QBrush(s.enabled ? theme.statusSuccess : theme.disabledText));
-            m_stepTable->setItem(i, 1, enIt);
+        auto *item = parentItem ? new QTreeWidgetItem(parentItem) : new QTreeWidgetItem(m_stepTree);
+        item->setData(0, Qt::UserRole, encodePath(myPath));
+        item->setText(0, QStringLiteral("[%1] %2").arg(myNo, s.name));
+        item->setText(1, s.enabled ? QStringLiteral("启用") : QStringLiteral("禁用"));
+        item->setTextAlignment(1, Qt::AlignCenter);
+        item->setForeground(1, QBrush(s.enabled ? theme.statusSuccess : theme.disabledText));
 
-            QTableWidgetItem *typeIt = makeCell(dep::stepTypeName(s.type), Qt::AlignCenter);
-            typeIt->setForeground(QBrush(theme.primary));
-            m_stepTable->setItem(i, 2, typeIt);
-            m_stepTable->setItem(i, 3, makeCell(s.name));
-            m_stepTable->setItem(i, 4, makeCell(s.sourcePath));
-            m_stepTable->setItem(i, 5, makeCell(s.targetPath));
+        item->setText(2, dep::stepTypeName(s.type));
+        item->setTextAlignment(2, Qt::AlignCenter);
+        item->setForeground(2, QBrush(s.isGroup() ? theme.accent : theme.primary));
 
+        if (s.isGroup()) {
+            QFont boldF = item->font(0);
+            boldF.setBold(true);
+            item->setFont(0, boldF);
+            item->setForeground(0, QBrush(theme.primary));
+            item->setText(3, s.note.isEmpty() ? QStringLiteral("（流程组容器）") : s.note);
+            item->setText(4, QStringLiteral("含 %1 个可执行步骤").arg(s.leafCount()));
+            item->setText(5, QStringLiteral("大流程"));
+            item->setTextAlignment(5, Qt::AlignCenter);
+            populateTreeNodes(item, s.children, myPath, myNo);
+        } else {
+            item->setText(3, s.sourcePath);
+            item->setText(4, s.targetPath);
             QString policy;
             if (s.type == dep::StepType::CopyDirectory)
                 policy = dep::dirCopyModeName(s.dirCopyMode);
@@ -394,19 +499,30 @@ void DeployConfigPage::rebuildStepTable()
                 policy = s.overwrite ? QStringLiteral("覆盖写入") : QStringLiteral("跳过已有");
             else
                 policy = QStringLiteral("安全解压");
-            m_stepTable->setItem(i, 6, makeCell(policy, Qt::AlignCenter));
+            item->setText(5, policy);
+            item->setTextAlignment(5, Qt::AlignCenter);
         }
-        if (m_currentStepIdx >= 0 && m_currentStepIdx < m_stepTable->rowCount())
-            m_stepTable->selectRow(m_currentStepIdx);
+    }
+}
+
+void DeployConfigPage::rebuildStepTree()
+{
+    m_loadingUi = true;
+    m_stepTree->clear();
+    if (m_currentPlanIdx >= 0 && m_currentPlanIdx < m_plans.size()) {
+        populateTreeNodes(nullptr, m_plans.at(m_currentPlanIdx).steps, {}, QString());
+        m_stepTree->expandAll();
+        if (QTreeWidgetItem *sel = findItemByPath(m_currentStepPath))
+            m_stepTree->setCurrentItem(sel);
     }
     m_loadingUi = false;
 }
 
-void DeployConfigPage::loadStepIntoEditor(int stepIndex)
+void DeployConfigPage::loadStepIntoEditor(const QVector<int> &path)
 {
-    m_currentStepIdx = stepIndex;
-    if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size()
-        || stepIndex < 0 || stepIndex >= m_plans.at(m_currentPlanIdx).steps.size()) {
+    m_currentStepPath = path;
+    dep::DeployStep *s = stepAtPath(path);
+    if (!s) {
         m_stepNameEdit->clear();
         m_srcEdit->clear();
         m_dstEdit->clear();
@@ -416,21 +532,21 @@ void DeployConfigPage::loadStepIntoEditor(int stepIndex)
         return;
     }
 
-    const dep::DeployStep &s = m_plans.at(m_currentPlanIdx).steps.at(stepIndex);
     m_loadingUi = true;
-    const int tIdx = m_stepTypeCombo->findData(static_cast<int>(s.type));
+    const int tIdx = m_stepTypeCombo->findData(static_cast<int>(s->type));
     if (tIdx >= 0)
         m_stepTypeCombo->setCurrentIndex(tIdx);
-    m_stepNameEdit->setText(s.name);
-    m_stepEnabledCheck->setChecked(s.enabled);
-    m_stepOverwriteCheck->setChecked(s.overwrite);
-    m_srcEdit->setText(s.sourcePath);
-    m_dstEdit->setText(s.targetPath);
-    const int mIdx = m_dirModeCombo->findData(static_cast<int>(s.dirCopyMode));
+    m_stepNameEdit->setText(s->name);
+    m_stepEnabledCheck->setChecked(s->enabled);
+    m_stepOverwriteCheck->setChecked(s->overwrite);
+    m_srcEdit->setText(s->sourcePath);
+    m_dstEdit->setText(s->targetPath);
+    const int mIdx = m_dirModeCombo->findData(static_cast<int>(s->dirCopyMode));
     if (mIdx >= 0)
         m_dirModeCombo->setCurrentIndex(mIdx);
-    m_noteEdit->setText(s.note);
-    m_stepTable->selectRow(stepIndex);
+    m_noteEdit->setText(s->note);
+    if (QTreeWidgetItem *sel = findItemByPath(path))
+        m_stepTree->setCurrentItem(sel);
     m_loadingUi = false;
 
     updateEditorVisibility();
@@ -440,7 +556,21 @@ void DeployConfigPage::loadStepIntoEditor(int stepIndex)
 void DeployConfigPage::updateEditorVisibility()
 {
     const auto type = static_cast<dep::StepType>(m_stepTypeCombo->currentData().toInt());
-    if (type == dep::StepType::ExtractArchive) {
+    const bool isGrp = (type == dep::StepType::Group);
+
+    m_stepOverwriteCheck->setVisible(!isGrp);
+    m_srcLabel->setVisible(!isGrp);
+    m_srcEdit->setVisible(!isGrp);
+    m_browseSrcBtn->setVisible(!isGrp);
+    m_dstLabel->setVisible(!isGrp);
+    m_dstEdit->setVisible(!isGrp);
+    m_browseDstBtn->setVisible(!isGrp);
+
+    if (isGrp) {
+        m_insertVarBtn->setVisible(false);
+        m_dirModeLabel->setVisible(false);
+        m_dirModeCombo->setVisible(false);
+    } else if (type == dep::StepType::ExtractArchive) {
         m_srcLabel->setText(QStringLiteral("压缩包路径:"));
         m_dstLabel->setText(QStringLiteral("解压目标目录:"));
         m_insertVarBtn->setVisible(false);
@@ -464,6 +594,10 @@ void DeployConfigPage::updateEditorVisibility()
 void DeployConfigPage::updatePreviewLabel()
 {
     const auto type = static_cast<dep::StepType>(m_stepTypeCombo->currentData().toInt());
+    if (type == dep::StepType::Group) {
+        m_previewLabel->setText(QStringLiteral("大流程容器：可包含多个子流程或嵌套子组，禁用时将跳过全部子步骤"));
+        return;
+    }
     const QString src = m_srcEdit->text().trimmed();
     const QString dst = m_dstEdit->text().trimmed();
     if (src.isEmpty() || dst.isEmpty()) {
@@ -571,77 +705,148 @@ void DeployConfigPage::savePlanMeta()
     persistAndNotify(QStringLiteral("已保存方案配置：%1").arg(p.name));
 }
 
-void DeployConfigPage::addStep()
+void DeployConfigPage::addTopGroup()
 {
     if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
         return;
     dep::DeployPlan &p = m_plans[m_currentPlanIdx];
+    dep::DeployStep g;
+    g.id = QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
+    g.type = dep::StepType::Group;
+    g.name = QStringLiteral("大流程 %1").arg(p.steps.size() + 1);
+    g.enabled = true;
+    p.steps.append(g);
+    m_currentStepPath = {p.steps.size() - 1};
+    rebuildPlanTable();
+    rebuildStepTree();
+    loadStepIntoEditor(m_currentStepPath);
+    persistAndNotify(QStringLiteral("已新增大流程：%1").arg(g.name));
+}
+
+void DeployConfigPage::addChildGroup()
+{
+    if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
+        return;
+    dep::DeployStep *sel = stepAtPath(m_currentStepPath);
+    QVector<int> parentPath;
+    QVector<dep::DeployStep> *targetVec = nullptr;
+    if (sel && sel->isGroup()) {
+        parentPath = m_currentStepPath;
+        targetVec = &sel->children;
+    } else if (!m_currentStepPath.isEmpty()) {
+        int dummy = 0;
+        targetVec = parentVectorAtPath(m_currentStepPath, &dummy);
+        parentPath = m_currentStepPath.mid(0, m_currentStepPath.size() - 1);
+    } else {
+        targetVec = &m_plans[m_currentPlanIdx].steps;
+    }
+
+    dep::DeployStep g;
+    g.id = QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
+    g.type = dep::StepType::Group;
+    g.name = QStringLiteral("子流程组 %1").arg(targetVec->size() + 1);
+    g.enabled = true;
+    targetVec->append(g);
+    parentPath.append(targetVec->size() - 1);
+    m_currentStepPath = parentPath;
+    rebuildPlanTable();
+    rebuildStepTree();
+    loadStepIntoEditor(m_currentStepPath);
+    persistAndNotify(QStringLiteral("已新增嵌套子流程组：%1").arg(g.name));
+}
+
+void DeployConfigPage::addChildStep()
+{
+    if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
+        return;
+    dep::DeployStep *sel = stepAtPath(m_currentStepPath);
+    QVector<int> parentPath;
+    QVector<dep::DeployStep> *targetVec = nullptr;
+    if (sel && sel->isGroup()) {
+        parentPath = m_currentStepPath;
+        targetVec = &sel->children;
+    } else if (!m_currentStepPath.isEmpty()) {
+        int dummy = 0;
+        targetVec = parentVectorAtPath(m_currentStepPath, &dummy);
+        parentPath = m_currentStepPath.mid(0, m_currentStepPath.size() - 1);
+    } else {
+        targetVec = &m_plans[m_currentPlanIdx].steps;
+    }
+
     dep::DeployStep s;
     s.id = QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
-    s.type = p.steps.isEmpty() ? dep::StepType::ExtractArchive : dep::StepType::CopyDirectory;
-    s.name = QStringLiteral("流程 %1 - %2").arg(p.steps.size() + 1).arg(dep::stepTypeName(s.type));
+    s.type = targetVec->isEmpty() ? dep::StepType::ExtractArchive : dep::StepType::CopyDirectory;
+    s.name = QStringLiteral("子流程 %1 - %2").arg(targetVec->size() + 1).arg(dep::stepTypeName(s.type));
     s.enabled = true;
     s.overwrite = true;
-    p.steps.append(s);
-    m_currentStepIdx = p.steps.size() - 1;
+    targetVec->append(s);
+    parentPath.append(targetVec->size() - 1);
+    m_currentStepPath = parentPath;
     rebuildPlanTable();
-    rebuildStepTable();
-    loadStepIntoEditor(m_currentStepIdx);
-    persistAndNotify(QStringLiteral("已新增流程 #%1，请在下方编辑后点击“保存流程”").arg(m_currentStepIdx + 1));
+    rebuildStepTree();
+    loadStepIntoEditor(m_currentStepPath);
+    persistAndNotify(QStringLiteral("已新增子流程：%1，请在下方编辑后保存").arg(s.name));
 }
 
 void DeployConfigPage::saveCurrentStep()
 {
     if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
         return;
-    dep::DeployPlan &p = m_plans[m_currentPlanIdx];
-    if (m_currentStepIdx < 0 || m_currentStepIdx >= p.steps.size()) {
-        addStep();
+    dep::DeployStep *s = stepAtPath(m_currentStepPath);
+    if (!s) {
+        addChildStep();
+        s = stepAtPath(m_currentStepPath);
+        if (!s)
+            return;
     }
-    dep::DeployStep &s = p.steps[m_currentStepIdx];
-    s.type = static_cast<dep::StepType>(m_stepTypeCombo->currentData().toInt());
+    s->type = static_cast<dep::StepType>(m_stepTypeCombo->currentData().toInt());
     const QString name = m_stepNameEdit->text().trimmed();
-    s.name = name.isEmpty() ? dep::stepTypeName(s.type) : name;
-    s.enabled = m_stepEnabledCheck->isChecked();
-    s.overwrite = m_stepOverwriteCheck->isChecked();
-    s.sourcePath = m_srcEdit->text().trimmed();
-    s.targetPath = m_dstEdit->text().trimmed();
-    s.dirCopyMode = static_cast<dep::DirCopyMode>(m_dirModeCombo->currentData().toInt());
-    s.note = m_noteEdit->text().trimmed();
+    s->name = name.isEmpty() ? dep::stepTypeName(s->type) : name;
+    s->enabled = m_stepEnabledCheck->isChecked();
+    s->overwrite = m_stepOverwriteCheck->isChecked();
+    s->sourcePath = s->isGroup() ? QString() : m_srcEdit->text().trimmed();
+    s->targetPath = s->isGroup() ? QString() : m_dstEdit->text().trimmed();
+    s->dirCopyMode = static_cast<dep::DirCopyMode>(m_dirModeCombo->currentData().toInt());
+    s->note = m_noteEdit->text().trimmed();
 
-    rebuildStepTable();
-    persistAndNotify(QStringLiteral("已保存流程 #%1：%2").arg(m_currentStepIdx + 1).arg(s.name));
+    rebuildPlanTable();
+    rebuildStepTree();
+    persistAndNotify(QStringLiteral("已保存节点：%1").arg(s->name));
 }
 
 void DeployConfigPage::moveStep(int delta)
 {
-    if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
+    int idx = -1;
+    QVector<dep::DeployStep> *vec = parentVectorAtPath(m_currentStepPath, &idx);
+    if (!vec)
         return;
-    dep::DeployPlan &p = m_plans[m_currentPlanIdx];
-    const int target = m_currentStepIdx + delta;
-    if (m_currentStepIdx < 0 || target < 0 || target >= p.steps.size())
+    const int target = idx + delta;
+    if (target < 0 || target >= vec->size())
         return;
-    std::swap(p.steps[m_currentStepIdx], p.steps[target]);
-    m_currentStepIdx = target;
-    rebuildStepTable();
-    loadStepIntoEditor(m_currentStepIdx);
-    persistAndNotify(QStringLiteral("已调整流程顺序至 #%1").arg(m_currentStepIdx + 1));
+    std::swap((*vec)[idx], (*vec)[target]);
+    m_currentStepPath.last() = target;
+    rebuildStepTree();
+    loadStepIntoEditor(m_currentStepPath);
+    persistAndNotify(QStringLiteral("已调整流程同级顺序"));
 }
 
 void DeployConfigPage::deleteStep()
 {
-    if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
+    int idx = -1;
+    QVector<dep::DeployStep> *vec = parentVectorAtPath(m_currentStepPath, &idx);
+    if (!vec)
         return;
-    dep::DeployPlan &p = m_plans[m_currentPlanIdx];
-    if (m_currentStepIdx < 0 || m_currentStepIdx >= p.steps.size())
-        return;
-    const QString removed = p.steps.at(m_currentStepIdx).name;
-    p.steps.removeAt(m_currentStepIdx);
-    m_currentStepIdx = p.steps.isEmpty() ? -1 : qBound(0, m_currentStepIdx, p.steps.size() - 1);
+    const QString removed = vec->at(idx).name;
+    vec->removeAt(idx);
+    if (vec->isEmpty()) {
+        m_currentStepPath.removeLast();
+    } else {
+        m_currentStepPath.last() = qBound(0, idx, vec->size() - 1);
+    }
     rebuildPlanTable();
-    rebuildStepTable();
-    loadStepIntoEditor(m_currentStepIdx);
-    persistAndNotify(QStringLiteral("已删除流程：%1").arg(removed));
+    rebuildStepTree();
+    loadStepIntoEditor(m_currentStepPath);
+    persistAndNotify(QStringLiteral("已删除节点：%1").arg(removed));
 }
 
 void DeployConfigPage::browseSource()

@@ -1521,20 +1521,29 @@ void UiTests::deploy_engineExecuteAndOverrideVerify()
     dep::DeployPlan plan;
     QString err;
     QVERIFY2(dep::createSampleDeployPlan(dir.path(), &plan, &err), qPrintable(err));
-    QCOMPARE(plan.steps.size(), 4);
+    QCOMPARE(plan.steps.size(), 3); // 3 个顶层大流程（流程组）
+    const QVector<dep::FlattenedStep> flat = dep::flattenPlanSteps(plan);
+    QCOMPARE(flat.size(), 4);       // 展平后 4 个可执行子步骤
+    QCOMPARE(flat.at(0).hierarchyNo, QStringLiteral("1.1"));
+    QCOMPARE(flat.at(1).hierarchyNo, QStringLiteral("2.1"));
+    QCOMPARE(flat.at(2).hierarchyNo, QStringLiteral("2.2"));
+    QCOMPARE(flat.at(3).hierarchyNo, QStringLiteral("3.1"));
 
-    // 1. 执行前预检应无告警，且方案 JSON 持久化往返一致
+    // 1. 执行前预检应无告警，且多层树形 JSON 持久化往返一致
     QVERIFY(dep::preflightCheck(plan).isEmpty());
     QVERIFY2(dep::saveDeployPlans(dir.path(), {plan}, &err), qPrintable(err));
     const QVector<dep::DeployPlan> loaded = dep::loadDeployPlans(dir.path());
     QCOMPARE(loaded.size(), 1);
-    QCOMPARE(loaded.first().steps.size(), 4);
+    QCOMPARE(loaded.first().steps.size(), 3);
+    QCOMPARE(dep::countPlanLeafSteps(loaded.first()), 4);
 
-    // 2. 按顺序执行全部 4 个步骤（含覆盖前自动备份）
+    // 2. 按顺序执行全部 4 个子步骤（含覆盖前自动备份）
     const QString backupDir = dir.filePath(QStringLiteral("bak"));
-    for (int i = 0; i < plan.steps.size(); ++i) {
-        const QString lastExtract = dep::findExtractDirBeforeStep(plan, i);
-        const dep::StepExecutionRecord rec = dep::executeStep(plan.steps.at(i), i, lastExtract, backupDir);
+    for (const dep::FlattenedStep &fs : flat) {
+        const QString lastExtract = dep::findExtractDirBeforeStep(plan, fs.flatIndex);
+        const dep::StepExecutionRecord rec = dep::executeStep(
+            fs.step, fs.flatIndex, lastExtract, backupDir, {}, {},
+            fs.hierarchyNo, fs.groupPath, fs.topGroupName, fs.effectiveEnabled);
         QCOMPARE(rec.state, dep::StepRunState::Success);
     }
 

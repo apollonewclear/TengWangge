@@ -11,14 +11,15 @@ namespace tw {
 namespace dep {
 
 // ============================================================================
-// 1. 部署流程配置模型（支持未来按枚举平滑扩展新流程类型）
+// 1. 部署流程配置模型（支持任意多层嵌套：大流程/流程组 -> 子流程组 / 执行步骤）
 // ============================================================================
 
 enum class StepType
 {
     ExtractArchive = 0, // 解压缩（.tar.gz / .tgz / .tar / .tar.bz2 / .tar.xz / .zip）
     CopyDirectory = 1,  // 目录拷贝（支持合并内容 / 连同源目录名拷贝）
-    CopyFile = 2        // 单文件拷贝
+    CopyFile = 2,       // 单文件拷贝
+    Group = 3           // 流程组 / 大流程（容器节点，可包含任意层子步骤或子流程组）
 };
 
 enum class DirCopyMode
@@ -48,6 +49,10 @@ struct DeployStep
     DirCopyMode dirCopyMode = DirCopyMode::MergeContents;
     bool overwrite = true;
     QString note;
+    QVector<DeployStep> children; // 仅 type == StepType::Group 时有效，支持多层嵌套
+
+    bool isGroup() const { return type == StepType::Group; }
+    int leafCount() const;
 };
 
 struct DeployPlan
@@ -60,9 +65,23 @@ struct DeployPlan
     QVector<DeployStep> steps;
 };
 
+// 展平后的可执行子步骤（保留层级编号与所属大流程路径，供执行、流程图与校验统一使用）。
+struct FlattenedStep
+{
+    int flatIndex = 0;      // 0-based 全局执行序号
+    QString hierarchyNo;    // 层级编号，如 "1.1"、"2.1"、"2.2"
+    QString groupPath;      // 所属大流程名称路径，如 "阶段1：解压准备" 或 "大流程A / 子组B"
+    QString topGroupName;   // 顶层大流程名称（用于流程图分组框）
+    DeployStep step;        // 叶子步骤快照
+    bool effectiveEnabled = true; // 自身及所有祖先流程组均启用时为 true
+};
+
 struct StepExecutionRecord
 {
     int stepIndex = -1;
+    QString hierarchyNo;
+    QString groupPath;
+    QString topGroupName;
     QString stepId;
     QString stepName;
     StepType type = StepType::ExtractArchive;
@@ -93,9 +112,12 @@ struct VerifyItem
 {
     QString targetPath;
     QString sourcePath;
-    int sourceStepIndex = -1;       // 0-based
+    int sourceStepIndex = -1;       // 0-based flatIndex
+    QString sourceHierarchyNo;      // 如 "2.1"
+    QString sourceGroupPath;
     QString sourceStepName;
-    int overriddenByStepIndex = -1; // 0-based，仅 Overridden 状态有效
+    int overriddenByStepIndex = -1; // 0-based flatIndex，仅 Overridden 状态有效
+    QString overriddenByHierarchyNo;
     QString expectedDigest;         // 32 位 MD5、"symlink:<target>" 或 "(解压存在)"
     QString actualDigest;
     qint64 expectedSize = 0;
@@ -108,6 +130,7 @@ struct VerifyResult
 {
     bool isFullVerify = true;
     int targetStepIndex = -1;
+    QString targetHierarchyNo;
     QDateTime timestamp;
     qint64 elapsedMs = 0;
     QVector<VerifyItem> items;
@@ -119,7 +142,7 @@ struct VerifyResult
 };
 
 // ============================================================================
-// 3. 辅助文案、变量解析与持久化
+// 3. 辅助文案、层级展平、变量解析与持久化
 // ============================================================================
 
 QString stepTypeName(StepType type);
@@ -127,11 +150,15 @@ QString stepRunStateName(StepRunState state);
 QString dirCopyModeName(DirCopyMode mode);
 QString verifyStatusName(VerifyItemStatus status);
 
+// 将多层树形方案展平为有序可执行叶子步骤列表。
+QVector<FlattenedStep> flattenPlanSteps(const DeployPlan &plan);
+int countPlanLeafSteps(const DeployPlan &plan);
+
 // 解析 ${EXTRACT_DIR} 变量。
 QString resolveStepPath(const QString &rawPath, const QString &lastExtractDir);
-// 计算执行到 targetStepIndex 之前最近一次解压步骤的目标目录。
-QString findExtractDirBeforeStep(const DeployPlan &plan, int targetStepIndex);
-// 根据源路径、目标路径与拷贝模式计算实际落盘的目标文件路径（单文件或目录拷贝预览）。
+// 计算执行到 flatStepIndex 之前最近一次解压步骤的目标目录。
+QString findExtractDirBeforeStep(const DeployPlan &plan, int flatStepIndex);
+// 根据源路径、目标路径计算单文件拷贝实际落盘路径。
 QString resolveFileCopyTarget(const QString &srcFile, const QString &dstPath);
 
 // 方案列表持久化（<dataDir>/deploy/plans.json，权限 0600）。
@@ -145,36 +172,31 @@ bool importPlanFromFile(const QString &filePath, DeployPlan *outPlan, QString *e
 // 4. 校验摘要、安全解压、拷贝与执行引擎
 // ============================================================================
 
-// 计算文件 32 位小写 MD5（软链接返回 "symlink:<target>"）。
 QString computeDigestOrLink(const QString &path, qint64 *outSize = nullptr, bool *ok = nullptr);
-
-// 列出压缩包内普通文件/软链接相对路径，并拦截 ../ 路径穿越。
 bool listArchiveEntries(const QString &archivePath, QStringList *entries, QString *error = nullptr);
-
-// 执行前预检，返回问题清单（空列表表示通过）。
 QStringList preflightCheck(const DeployPlan &plan);
 
-// 执行单个步骤（自动处理 ${EXTRACT_DIR}、保留权限与软链接、可选备份）。
 StepExecutionRecord executeStep(
     const DeployStep &step,
-    int stepIndex,
+    int flatStepIndex,
     const QString &lastExtractDir,
     const QString &backupRoot,
     const std::function<bool()> &isCanceled = {},
-    const std::function<void(const QString &line)> &onLog = {});
+    const std::function<void(const QString &line)> &onLog = {},
+    const QString &hierarchyNo = QString(),
+    const QString &groupPath = QString(),
+    const QString &topGroupName = QString(),
+    bool effectiveEnabled = true);
 
-// 全量校验（按步骤顺序推演跨步骤覆盖，仅校验最终胜出文件 MD5，旧版本标 Overridden）。
 VerifyResult verifyFullPlan(const DeployPlan &plan,
                             const std::function<bool()> &isCanceled = {});
 
-// 单步校验（核对指定步骤的源 -> 目标，若后续步骤存在同名覆盖则给出明确提示）。
-VerifyResult verifySingleStep(const DeployPlan &plan, int stepIndex,
+VerifyResult verifySingleStep(const DeployPlan &plan, int flatStepIndex,
                               const std::function<bool()> &isCanceled = {});
 
-// 导出文本格式校验报告。
 QString formatVerifyReport(const DeployPlan &plan, const VerifyResult &result);
 
-// 在隔离数据目录创建完整的 4 步可运行演示方案（含真实 a.tar.gz 与同名覆盖场景）。
+// 在隔离数据目录创建完整的 3 大流程 / 4 子步骤可运行演示方案（含同名覆盖场景）。
 bool createSampleDeployPlan(const QString &dataDir, DeployPlan *outPlan, QString *error = nullptr);
 
 } // namespace dep
