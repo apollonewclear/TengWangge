@@ -33,10 +33,10 @@
   - `inspectArchiveLayout()` 增加按 `(规范路径, 文件大小, 修改时间)` 的线程安全内存缓存，反复点选秒开；新增 `isSafeCleanableDir()` 拦截 `/`、`/usr`、`/home/<user>` 等系统路径防止误删。
   - 新增 `ArchiveTreeDialog`（`src/tools/deploy/archive_tree_dialog.{h,cpp}`）：支持几千个文件大包按目录折叠、统计各目录文件数、实时关键字过滤；「预检包内容」弹窗浏览全部目录/文件，「从解压选择」在目录拷贝模式仅列目录节点、文件拷贝模式列目录+文件。
   - 「解压缩」步骤在「预检包内容」后新增 **「解压」**（后台异步立即解压到目标目录）与 **「删除解压」**（带安全校验与二次确认递归清理）；后续拷贝步骤点「浏览」时自动定位到已解压的目标目录。
-- **双架构免源码包已刷新**（修复 `TengWangge.sh` 严格隔离 `QT_PLUGIN_PATH="${APP_DIR}/plugins"` 避免混载宿主机 `pluginsks` 引发双 Qt5Core 崩溃，均内置 `fcitx` / `ibus` 输入法插件，详见 [docs/DEPLOYMENT.md](DEPLOYMENT.md)）：
-  - `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `31a472a004c5643594a23d950c27efe35cd1bc7f7fd668ee298ef781d30d6aaa`）
-  - `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `c472f458e26acdae1b7733ecda1e05f23cc3a11d9aa506958b74f26d31fa0b5c`）
-  - `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `2c6ccd48de6bcc777970e363219567b6b051da2d16e0a8fe10b051b8fcac5d6c`）
+- **双架构免源码包已同步刷新**（新增 `bin/qt.conf` 锁定内置插件前缀，并在 `TengWangge.sh` 中清理宿主机 `QT_QPA_PLATFORMTHEME` / `QT_STYLE_OVERRIDE` / `QT_QPA_GENERIC_PLUGINS` / `QT_PLUGIN_PATH`，彻底杜绝回落宿主机 `/usr/lib64/qt5/plugins*` 引发 `QObject::startTimer` / `no screens available` 崩溃；双架构均内置 `fcitx` / `ibus` 输入法插件，详见 [docs/DEPLOYMENT.md](DEPLOYMENT.md)）：
+  - `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `19db559d926e74d015d919ea15be34799fe5eaea32fc9fac3faec37e0c17736f`）
+  - `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `7b94963b30e42efcb7017932b777b951fd06f73e4115193b10fc5bbd237b73c6`）
+  - `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `15dacef5aa32e4b5ddf54b27814e3232f897a3b214a96b80c4abdcf66d6ee958`）
 
 ---
 

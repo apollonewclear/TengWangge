@@ -84,10 +84,14 @@ cd TengWangge-0.1.0-kylin-<arch>
 
 ---
 
-## 5. 当前发布记录（v0.1.0，基于 commit `b8a297d` + 启动脚本插件隔离修复）
+## 5. 发布规范与当前发布记录（v0.1.0，基于 commit `7d2d219` + `bin/qt.conf` 插件彻底隔离）
+
+> **强制发布规范**：每次代码改动完成后，必须同步刷新并校验 **`x86_64`（全量 + 轻量）与 `ARM64`（全量）双架构免源码部署包**，同步更新本表 SHA-256 与 [docs/CHANGELOG.md](CHANGELOG.md)。
+
+- **插件与主题彻底隔离**：`x86_64` 全量包与 `ARM64` 全量包均在 `bin/qt.conf` 中显式锁定 `Prefix = .. / Plugins = plugins / Libraries = lib`，并在 `TengWangge.sh` 启用内置 Qt5 时清理宿主机 `QT_QPA_PLATFORMTHEME` / `QT_STYLE_OVERRIDE` / `QT_QPA_GENERIC_PLUGINS` / `QT_PLUGIN_PATH`，杜绝回落加载宿主机 `/usr/lib64/qt5/plugins*` 引发 `QObject::startTimer` / `no screens available` 崩溃。
 
 | 产物 | 架构 | SHA-256 | 验证状态 |
 | --- | --- | --- | --- |
-| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `31a472a004c5643594a23d950c27efe35cd1bc7f7fd668ee298ef781d30d6aaa` | KylinSec 3.5 双模式 + 内置 `fcitx`/`ibus` 插件隔离通过 |
-| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `c472f458e26acdae1b7733ecda1e05f23cc3a11d9aa506958b74f26d31fa0b5c` | KylinSec 3.5 系统 Qt5 实测通过 |
-| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `2c6ccd48de6bcc777970e363219567b6b051da2d16e0a8fe10b051b8fcac5d6c` | openEuler 22.03 ARM64 全量测试 + 内置 `fcitx`/`ibus` 插件严格隔离通过 |
+| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `19db559d926e74d015d919ea15be34799fe5eaea32fc9fac3faec37e0c17736f` | KylinSec 3.5 双模式 + `bin/qt.conf` 与 `fcitx`/`ibus` 插件隔离通过 |
+| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `7b94963b30e42efcb7017932b777b951fd06f73e4115193b10fc5bbd237b73c6` | KylinSec 3.5 系统 Qt5 实测通过 |
+| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `15dacef5aa32e4b5ddf54b27814e3232f897a3b214a96b80c4abdcf66d6ee958` | openEuler 22.03 ARM64 全量测试 + `bin/qt.conf` 零宿主机插件泄漏校验通过 |
