@@ -643,6 +643,45 @@ bool listArchiveEntries(const QString &archivePath, QStringList *entries, QStrin
     return true;
 }
 
+ArchiveInspectResult inspectArchiveLayout(const QString &archivePath)
+{
+    ArchiveInspectResult res;
+    QStringList entries;
+    if (!listArchiveEntries(archivePath, &entries, &res.error))
+        return res;
+
+    res.ok = true;
+    res.fileCount = entries.size();
+    res.allFiles = entries;
+
+    QSet<QString> topDirs;
+    QSet<QString> subDirs;
+    QSet<QString> topFiles;
+    for (const QString &rel : entries) {
+        const QStringList parts = rel.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+        if (parts.isEmpty())
+            continue;
+        if (parts.size() == 1) {
+            topFiles.insert(parts.at(0));
+        } else {
+            topDirs.insert(parts.at(0));
+            QString acc;
+            for (int i = 0; i < parts.size() - 1; ++i) {
+                acc = acc.isEmpty() ? parts.at(i) : (acc + QLatin1Char('/') + parts.at(i));
+                subDirs.insert(acc);
+            }
+        }
+    }
+
+    res.topLevelDirs = topDirs.values();
+    res.allSubDirs = subDirs.values();
+    res.topLevelFiles = topFiles.values();
+    std::sort(res.topLevelDirs.begin(), res.topLevelDirs.end());
+    std::sort(res.allSubDirs.begin(), res.allSubDirs.end());
+    std::sort(res.topLevelFiles.begin(), res.topLevelFiles.end());
+    return res;
+}
+
 QStringList preflightCheck(const DeployPlan &plan)
 {
     QStringList issues;

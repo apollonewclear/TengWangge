@@ -1529,6 +1529,14 @@ void UiTests::deploy_engineExecuteAndOverrideVerify()
     QCOMPARE(flat.at(2).hierarchyNo, QStringLiteral("2.2"));
     QCOMPARE(flat.at(3).hierarchyNo, QStringLiteral("3.1"));
 
+    // 0. 压缩包结构预检：识别解压后的顶层目录名、子目录与顶层文件名
+    const dep::ArchiveInspectResult arcInfo = dep::inspectArchiveLayout(flat.at(0).step.sourcePath);
+    QVERIFY2(arcInfo.ok, qPrintable(arcInfo.error));
+    QCOMPARE(arcInfo.fileCount, 5);
+    QCOMPARE(arcInfo.topLevelDirs, (QStringList{QStringLiteral("dirA"), QStringLiteral("dirB")}));
+    QVERIFY(arcInfo.allSubDirs.contains(QStringLiteral("dirA/bin")));
+    QCOMPARE(arcInfo.topLevelFiles, (QStringList{QStringLiteral("fileA.ini")}));
+
     // 1. 执行前预检应无告警，且多层树形 JSON 持久化往返一致
     QVERIFY(dep::preflightCheck(plan).isEmpty());
     QVERIFY2(dep::saveDeployPlans(dir.path(), {plan}, &err), qPrintable(err));

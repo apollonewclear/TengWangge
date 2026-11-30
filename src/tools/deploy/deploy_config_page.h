@@ -63,6 +63,8 @@ private:
     void deleteStep();
     void browseSource();
     void browseTarget();
+    void inspectCurrentArchive(bool showStatus);
+    void showExtractedSourceMenu();
     void persistAndNotify(const QString &statusMsg);
 
     ToolServices m_services;
@@ -70,6 +72,8 @@ private:
     int m_currentPlanIdx = -1;
     QVector<int> m_currentStepPath;
     bool m_loadingUi = false;
+    QString m_cachedInspectPath;
+    dep::ArchiveInspectResult m_cachedInspect;
 
     QTableWidget *m_planTable = nullptr;
     QLineEdit *m_planNameEdit = nullptr;
@@ -84,6 +88,7 @@ private:
     QLabel *m_srcLabel = nullptr;
     QLineEdit *m_srcEdit = nullptr;
     QPushButton *m_browseSrcBtn = nullptr;
+    QPushButton *m_inspectArchiveBtn = nullptr;
     QPushButton *m_insertVarBtn = nullptr;
     QLabel *m_dstLabel = nullptr;
     QLineEdit *m_dstEdit = nullptr;

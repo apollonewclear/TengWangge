@@ -14,6 +14,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPushButton>
 #include <QSplitter>
 #include <QTableWidget>
@@ -213,8 +214,10 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     m_srcEdit = new QLineEdit;
     m_srcEdit->setPlaceholderText(QStringLiteral("选择或输入路径，支持 ${EXTRACT_DIR} 引用上一步解压目录"));
     m_browseSrcBtn = ui::makeActionButton(QStringLiteral("浏览"), QStringLiteral("folder"));
-    m_insertVarBtn = new QPushButton(QStringLiteral("+ ${EXTRACT_DIR}"));
-    m_insertVarBtn->setToolTip(QStringLiteral("在源路径开头插入最近一次解压目标目录变量"));
+    m_inspectArchiveBtn = ui::makeActionButton(QStringLiteral("预检包内容"), QStringLiteral("info"));
+    m_inspectArchiveBtn->setToolTip(QStringLiteral("预检压缩包内将解压出的目录名与文件列表（不执行实际解压）"));
+    m_insertVarBtn = new QPushButton(QStringLiteral("从解压选择 ▾"));
+    m_insertVarBtn->setToolTip(QStringLiteral("从前置“解压缩”步骤解压出的目录或文件中直接选择源路径"));
 
     m_dstLabel = makeFieldLbl(QStringLiteral("解压目标目录:"));
     m_dstEdit = new QLineEdit;
@@ -248,7 +251,12 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     grid->addWidget(m_srcLabel, 1, 0);
     grid->addWidget(m_srcEdit, 1, 1, 1, 3);
     grid->addWidget(m_browseSrcBtn, 1, 4);
-    grid->addWidget(m_insertVarBtn, 1, 5);
+    auto *srcExtraBox = new QHBoxLayout;
+    srcExtraBox->setContentsMargins(0, 0, 0, 0);
+    srcExtraBox->setSpacing(4);
+    srcExtraBox->addWidget(m_inspectArchiveBtn);
+    srcExtraBox->addWidget(m_insertVarBtn);
+    grid->addLayout(srcExtraBox, 1, 5);
 
     grid->addWidget(m_dstLabel, 2, 0);
     grid->addWidget(m_dstEdit, 2, 1, 1, 3);
@@ -291,12 +299,8 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     connect(saveStepBtn, &QPushButton::clicked, this, &DeployConfigPage::saveCurrentStep);
     connect(m_browseSrcBtn, &QPushButton::clicked, this, &DeployConfigPage::browseSource);
     connect(m_browseDstBtn, &QPushButton::clicked, this, &DeployConfigPage::browseTarget);
-    connect(m_insertVarBtn, &QPushButton::clicked, this, [this]() {
-        const QString cur = m_srcEdit->text().trimmed();
-        if (!cur.startsWith(QStringLiteral("${EXTRACT_DIR}")))
-            m_srcEdit->setText(QStringLiteral("${EXTRACT_DIR}/") + cur);
-        m_srcEdit->setFocus();
-    });
+    connect(m_inspectArchiveBtn, &QPushButton::clicked, this, [this]() { inspectCurrentArchive(true); });
+    connect(m_insertVarBtn, &QPushButton::clicked, this, &DeployConfigPage::showExtractedSourceMenu);
 
     connect(m_planTable, &QTableWidget::currentCellChanged, this, [this](int row, int, int, int) {
         if (!m_loadingUi && row >= 0)
@@ -550,7 +554,12 @@ void DeployConfigPage::loadStepIntoEditor(const QVector<int> &path)
     m_loadingUi = false;
 
     updateEditorVisibility();
-    updatePreviewLabel();
+    if (s->type == dep::StepType::ExtractArchive && !s->sourcePath.trimmed().isEmpty()
+        && QFileInfo::exists(s->sourcePath.trimmed())) {
+        inspectCurrentArchive(false);
+    } else {
+        updatePreviewLabel();
+    }
 }
 
 void DeployConfigPage::updateEditorVisibility()
@@ -567,24 +576,28 @@ void DeployConfigPage::updateEditorVisibility()
     m_browseDstBtn->setVisible(!isGrp);
 
     if (isGrp) {
+        m_inspectArchiveBtn->setVisible(false);
         m_insertVarBtn->setVisible(false);
         m_dirModeLabel->setVisible(false);
         m_dirModeCombo->setVisible(false);
     } else if (type == dep::StepType::ExtractArchive) {
         m_srcLabel->setText(QStringLiteral("压缩包路径:"));
         m_dstLabel->setText(QStringLiteral("解压目标目录:"));
+        m_inspectArchiveBtn->setVisible(true);
         m_insertVarBtn->setVisible(false);
         m_dirModeLabel->setVisible(false);
         m_dirModeCombo->setVisible(false);
     } else if (type == dep::StepType::CopyDirectory) {
         m_srcLabel->setText(QStringLiteral("源目录路径:"));
         m_dstLabel->setText(QStringLiteral("目标目录:"));
+        m_inspectArchiveBtn->setVisible(false);
         m_insertVarBtn->setVisible(true);
         m_dirModeLabel->setVisible(true);
         m_dirModeCombo->setVisible(true);
     } else {
         m_srcLabel->setText(QStringLiteral("源文件路径:"));
         m_dstLabel->setText(QStringLiteral("目标目录/文件:"));
+        m_inspectArchiveBtn->setVisible(false);
         m_insertVarBtn->setVisible(true);
         m_dirModeLabel->setVisible(false);
         m_dirModeCombo->setVisible(false);
@@ -596,16 +609,46 @@ void DeployConfigPage::updatePreviewLabel()
     const auto type = static_cast<dep::StepType>(m_stepTypeCombo->currentData().toInt());
     if (type == dep::StepType::Group) {
         m_previewLabel->setText(QStringLiteral("大流程容器：可包含多个子流程或嵌套子组，禁用时将跳过全部子步骤"));
+        m_previewLabel->setToolTip(QString());
         return;
     }
     const QString src = m_srcEdit->text().trimmed();
     const QString dst = m_dstEdit->text().trimmed();
     if (src.isEmpty() || dst.isEmpty()) {
         m_previewLabel->setText(QStringLiteral("落盘预览：请填写源路径与目标路径"));
+        m_previewLabel->setToolTip(QString());
         return;
     }
     if (type == dep::StepType::ExtractArchive) {
-        m_previewLabel->setText(QStringLiteral("预览：%1 → %2/").arg(QFileInfo(src).fileName(), dst));
+        if (m_cachedInspect.ok && m_cachedInspectPath == src) {
+            QStringList summaryParts;
+            if (!m_cachedInspect.topLevelDirs.isEmpty())
+                summaryParts.append(QStringLiteral("目录[%1]").arg(m_cachedInspect.topLevelDirs.join(QStringLiteral(", "))));
+            if (!m_cachedInspect.topLevelFiles.isEmpty())
+                summaryParts.append(QStringLiteral("文件[%1]").arg(m_cachedInspect.topLevelFiles.join(QStringLiteral(", "))));
+            const QString contentDesc = summaryParts.isEmpty()
+                ? QStringLiteral("空包")
+                : summaryParts.join(QStringLiteral(" "));
+            m_previewLabel->setText(QStringLiteral("解压预检(%1文件): %2 → %3/")
+                                        .arg(m_cachedInspect.fileCount)
+                                        .arg(contentDesc, dst));
+            QStringList tipLines;
+            tipLines.append(QStringLiteral("压缩包：%1（共 %2 个文件）").arg(src).arg(m_cachedInspect.fileCount));
+            tipLines.append(QStringLiteral("解压目标：%1").arg(dst));
+            if (!m_cachedInspect.allSubDirs.isEmpty())
+                tipLines.append(QStringLiteral("解压目录：%1").arg(m_cachedInspect.allSubDirs.join(QStringLiteral(", "))));
+            const int showN = qMin(25, m_cachedInspect.allFiles.size());
+            tipLines.append(QStringLiteral("解压文件清单："));
+            for (int i = 0; i < showN; ++i)
+                tipLines.append(QStringLiteral("  • %1").arg(m_cachedInspect.allFiles.at(i)));
+            if (m_cachedInspect.allFiles.size() > showN)
+                tipLines.append(QStringLiteral("  ... 另有 %1 个文件").arg(m_cachedInspect.allFiles.size() - showN));
+            m_previewLabel->setToolTip(tipLines.join(QLatin1Char('\n')));
+        } else {
+            m_previewLabel->setText(QStringLiteral("预览：%1 → %2/（可点击“预检包内容”查看解压目录与文件名）")
+                                        .arg(QFileInfo(src).fileName(), dst));
+            m_previewLabel->setToolTip(QString());
+        }
     } else if (type == dep::StepType::CopyDirectory) {
         const auto mode = static_cast<dep::DirCopyMode>(m_dirModeCombo->currentData().toInt());
         const QString dirName = QFileInfo(src).fileName();
@@ -613,9 +656,11 @@ void DeployConfigPage::updatePreviewLabel()
             m_previewLabel->setText(QStringLiteral("预览：%1/* → %2/%1/*").arg(dirName, dst));
         else
             m_previewLabel->setText(QStringLiteral("预览：%1/* → %2/*").arg(dirName, dst));
+        m_previewLabel->setToolTip(m_previewLabel->text());
     } else {
         m_previewLabel->setText(QStringLiteral("预览：%1 → %2")
                                     .arg(QFileInfo(src).fileName(), dep::resolveFileCopyTarget(src, dst)));
+        m_previewLabel->setToolTip(m_previewLabel->text());
     }
 }
 
@@ -864,11 +909,110 @@ void DeployConfigPage::browseSource()
     }
     if (!picked.isEmpty()) {
         m_srcEdit->setText(picked);
-        if (type == dep::StepType::ExtractArchive && m_dstEdit->text().trimmed().isEmpty()) {
-            const QFileInfo fi(picked);
-            m_dstEdit->setText(fi.dir().filePath(fi.completeBaseName() + QStringLiteral("_extracted")));
+        if (type == dep::StepType::ExtractArchive) {
+            if (m_dstEdit->text().trimmed().isEmpty()) {
+                const QFileInfo fi(picked);
+                m_dstEdit->setText(fi.dir().filePath(fi.completeBaseName() + QStringLiteral("_extracted")));
+            }
+            inspectCurrentArchive(true);
         }
     }
+}
+
+void DeployConfigPage::inspectCurrentArchive(bool showStatus)
+{
+    const QString src = m_srcEdit->text().trimmed();
+    if (src.isEmpty()) {
+        if (showStatus)
+            m_services.showStatus(StatusState::Error, QStringLiteral("请先填写或选择压缩包路径"));
+        return;
+    }
+    m_cachedInspectPath = src;
+    m_cachedInspect = dep::inspectArchiveLayout(src);
+    updatePreviewLabel();
+    if (showStatus) {
+        if (m_cachedInspect.ok) {
+            m_services.showStatus(
+                StatusState::Success,
+                QStringLiteral("压缩包预检成功：共 %1 个文件，顶层目录 %2 个（%3）")
+                    .arg(m_cachedInspect.fileCount)
+                    .arg(m_cachedInspect.topLevelDirs.size())
+                    .arg(m_cachedInspect.topLevelDirs.isEmpty()
+                             ? QStringLiteral("无")
+                             : m_cachedInspect.topLevelDirs.join(QStringLiteral(", "))));
+        } else {
+            m_services.showStatus(StatusState::Error, m_cachedInspect.error);
+        }
+    }
+}
+
+void DeployConfigPage::showExtractedSourceMenu()
+{
+    if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
+        return;
+
+    const auto curType = static_cast<dep::StepType>(m_stepTypeCombo->currentData().toInt());
+    const bool pickDir = (curType == dep::StepType::CopyDirectory);
+    const QVector<dep::FlattenedStep> flat = dep::flattenPlanSteps(m_plans.at(m_currentPlanIdx));
+
+    QVector<dep::FlattenedStep> extractSteps;
+    for (const dep::FlattenedStep &fs : flat) {
+        if (fs.step.type == dep::StepType::ExtractArchive)
+            extractSteps.append(fs);
+    }
+
+    QMenu menu(this);
+    if (extractSteps.isEmpty()) {
+        QAction *none = menu.addAction(QStringLiteral("当前方案尚无“解压缩”流程，请先配置解压步骤"));
+        none->setEnabled(false);
+        menu.exec(m_insertVarBtn->mapToGlobal(QPoint(0, m_insertVarBtn->height())));
+        return;
+    }
+
+    for (int i = 0; i < extractSteps.size(); ++i) {
+        const dep::FlattenedStep &es = extractSteps.at(i);
+        const bool isLastExtract = (i == extractSteps.size() - 1);
+        const QString baseVar = isLastExtract
+            ? QStringLiteral("${EXTRACT_DIR}")
+            : es.step.targetPath.trimmed();
+
+        QAction *hdr = menu.addAction(QStringLiteral("── 来自 #%1 %2 ──").arg(es.hierarchyNo, es.step.name));
+        hdr->setEnabled(false);
+
+        if (pickDir && !baseVar.isEmpty()) {
+            QAction *rootAct = menu.addAction(QStringLiteral("%1  （解压根目录）").arg(baseVar));
+            connect(rootAct, &QAction::triggered, this, [this, baseVar]() {
+                m_srcEdit->setText(baseVar);
+                m_srcEdit->setFocus();
+            });
+        }
+
+        const dep::ArchiveInspectResult info = dep::inspectArchiveLayout(es.step.sourcePath.trimmed());
+        if (info.ok) {
+            const QStringList &candidates = pickDir ? info.allSubDirs : info.allFiles;
+            const int limit = qMin(40, candidates.size());
+            for (int k = 0; k < limit; ++k) {
+                const QString rel = candidates.at(k);
+                const QString fullExpr = baseVar.isEmpty()
+                    ? rel
+                    : (baseVar + QLatin1Char('/') + rel);
+                QAction *act = menu.addAction(fullExpr);
+                connect(act, &QAction::triggered, this, [this, fullExpr]() {
+                    m_srcEdit->setText(fullExpr);
+                    m_srcEdit->setFocus();
+                });
+            }
+            if (candidates.size() > limit) {
+                QAction *more = menu.addAction(QStringLiteral("... 另有 %1 项未展开").arg(candidates.size() - limit));
+                more->setEnabled(false);
+            }
+        } else {
+            QAction *warn = menu.addAction(QStringLiteral("（未能预检包内容：%1）").arg(info.error));
+            warn->setEnabled(false);
+        }
+    }
+
+    menu.exec(m_insertVarBtn->mapToGlobal(QPoint(0, m_insertVarBtn->height())));
 }
 
 void DeployConfigPage::browseTarget()

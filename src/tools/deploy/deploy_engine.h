@@ -172,8 +172,20 @@ bool importPlanFromFile(const QString &filePath, DeployPlan *outPlan, QString *e
 // 4. 校验摘要、安全解压、拷贝与执行引擎
 // ============================================================================
 
+struct ArchiveInspectResult
+{
+    bool ok = false;
+    int fileCount = 0;
+    QStringList topLevelDirs;
+    QStringList allSubDirs;
+    QStringList topLevelFiles;
+    QStringList allFiles;
+    QString error;
+};
+
 QString computeDigestOrLink(const QString &path, qint64 *outSize = nullptr, bool *ok = nullptr);
 bool listArchiveEntries(const QString &archivePath, QStringList *entries, QString *error = nullptr);
+ArchiveInspectResult inspectArchiveLayout(const QString &archivePath);
 QStringList preflightCheck(const DeployPlan &plan);
 
 StepExecutionRecord executeStep(
