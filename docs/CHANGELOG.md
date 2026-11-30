@@ -25,6 +25,10 @@
 - `cmake --build --preset release`：`-Wall -Wextra -Wpedantic -Werror` 零警告通过。
 - `QT_QPA_PLATFORM=offscreen ctest --preset release`：`core_tests`、`core_layering`、`ui_tests` 全部 100% 通过。
 - 实机截图核验 `deploy-config.png`（树形 3 大流程/4 子步骤）、`deploy-execute.png`（分组框流程图）与 `deploy-verify.png`（`#2.1` 被 `#2.2` 覆盖推演），布局无溢出。
+- **双架构免源码包已刷新**（基于 commit `7874be5`，均内置 `fcitx` / `ibus` 输入法插件与新启动脚本，详见 [docs/DEPLOYMENT.md](DEPLOYMENT.md)）：
+  - `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `0fdfed563a19b241f4108ea1647273cffbfdd422648553784c57c79ef8f45029`）
+  - `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `e37a0b4d6680128b9ef7193b3c9825240de1729eb7d5b818864cb27622262b3b`）
+  - `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `c8e11df00721320491c72c6ec2db29db1f5f90e30093b12e81181b8aac5dfd10`）
 
 ---
 

@@ -84,10 +84,10 @@ cd TengWangge-0.1.0-kylin-<arch>
 
 ---
 
-## 5. 当前发布记录（v0.1.0，基于 commit `43e3502`）
+## 5. 当前发布记录（v0.1.0，基于 commit `7874be5`）
 
 | 产物 | 架构 | SHA-256 | 验证状态 |
 | --- | --- | --- | --- |
-| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `bad1fbd37ad7c902cac00a4e4172898ae14a31d9b843d0df520ca8709c9f06e0` | KylinSec 3.5 双模式 `--tool deploy` 实测通过 |
-| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `f9b24a5b146b288629c41d6757edd01f3e25ec7098e59a86dfb8aeac41b288fd` | KylinSec 3.5 系统 Qt5 实测通过 |
-| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `f03852776a1353e60d8f38e94b727566d387a0d11bd00ec6dd8d37a4ceff61ae` | openEuler 22.03 ARM64 全量测试 + 0 缺库 `--tool deploy` 启动通过 |
+| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `0fdfed563a19b241f4108ea1647273cffbfdd422648553784c57c79ef8f45029` | KylinSec 3.5 双模式 + 内置 `fcitx`/`ibus` 输入法插件实测通过 |
+| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `e37a0b4d6680128b9ef7193b3c9825240de1729eb7d5b818864cb27622262b3b` | KylinSec 3.5 系统 Qt5 实测通过 |
+| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `c8e11df00721320491c72c6ec2db29db1f5f90e30093b12e81181b8aac5dfd10` | openEuler 22.03 ARM64 全量测试 + 内置 `fcitx`/`ibus` 插件 0 缺库验证通过 |
