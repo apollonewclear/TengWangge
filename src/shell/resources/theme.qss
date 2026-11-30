@@ -340,19 +340,22 @@ QFrame[role="tableRowAlt"] {
     background: @panelAlt@; border: none; border-bottom: 1px solid @borderSoft@;
 }
 
-QTableWidget, QTreeWidget {
+QTableView, QTreeView, QTableWidget, QTreeWidget {
     background: @panel@;
     border: 1px solid @border@;
     gridline-color: @borderSoft@;
     selection-background-color: @primary@;
     selection-color: @panel@;
+    font-size: 12px;
     outline: none;
 }
-QTreeWidget::item { height: 24px; padding: 1px 4px; }
-QTreeWidget::item:selected, QTableWidget::item:selected {
+QTreeView::item, QTreeWidget::item { height: 24px; padding: 1px 4px; font-size: 12px; }
+QTableView::item, QTableWidget::item { font-size: 12px; }
+QTreeView::item:selected, QTreeWidget::item:selected,
+QTableView::item:selected, QTableWidget::item:selected {
     background: @primary@; color: @panel@;
 }
-QTreeWidget::item:hover:!selected { background: @chromeHover@; }
+QTreeView::item:hover:!selected, QTreeWidget::item:hover:!selected { background: @chromeHover@; }
 QHeaderView::section {
     background: @panelAlt@; color: @text@; font-weight: 500;
     border: none; border-right: 1px solid @borderSoft@; border-bottom: 1px solid @border@;

@@ -25,13 +25,14 @@
 #include "tools/compare/text_compare_page.h"
 #include "tools/compare/three_way_merge_page.h"
 #include "tools/deploy/archive_tree_dialog.h"
+#include "shell/frozen_views.h"
+#include "shell/page_chrome.h"
 #include "tools/deploy/deploy_config_page.h"
 #include "tools/deploy/deploy_engine.h"
 #include "tools/deploy/deploy_execute_page.h"
 #include "tools/deploy/deploy_flow_widget.h"
 #include "tools/deploy/deploy_tool.h"
 #include "tools/deploy/deploy_verify_page.h"
-#include "tools/deploy/frozen_column_tree.h"
 #include "tools/task_demo/task_demo_tool.h"
 
 #include <QApplication>
@@ -291,6 +292,7 @@ private slots:
     void deploy_engineExecuteAndOverrideVerify();
     void deploy_largeArchivePipeNoDeadlock();
     void deploy_rollbackErrorPolicyAndHighDensityUi();
+    void deploy_attributeCopyFrozenTableAndSampleRevert();
     void deploy_uiWorkflowAndScreenshots();
 };
 
@@ -1795,6 +1797,93 @@ void UiTests::deploy_rollbackErrorPolicyAndHighDensityUi()
     QCOMPARE(tree.frozenColumnCount(), 2);
     for (int c = 0; c < 4; ++c)
         QCOMPARE(tree.header()->sectionResizeMode(c), QHeaderView::Interactive);
+}
+
+void UiTests::deploy_attributeCopyFrozenTableAndSampleRevert()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    // 1. POSIX 全属性拷贝验证（权限位 + 修改时间 mtime 精确保留）
+    const QString srcFile = dir.filePath(QStringLiteral("attr_src.sh"));
+    const QString dstDir = dir.filePath(QStringLiteral("attr_dst"));
+    QVERIFY(QDir().mkpath(dstDir));
+    {
+        QFile f(srcFile);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("#!/bin/sh\necho hi\n");
+        f.close();
+        QFile::setPermissions(srcFile,
+                              QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner
+                                  | QFileDevice::ReadGroup | QFileDevice::ExeGroup);
+        // 设置特定历史修改时间 2024-05-01 12:34:56 UTC
+        QVERIFY(f.open(QIODevice::ReadWrite));
+        f.setFileTime(QDateTime::fromSecsSinceEpoch(1714566896, Qt::UTC), QFileDevice::FileModificationTime);
+        f.close();
+    }
+    const QFileInfo srcFi(srcFile);
+
+    dep::DeployStep copyStep;
+    copyStep.id = QStringLiteral("attr1");
+    copyStep.name = QStringLiteral("属性拷贝测试");
+    copyStep.type = dep::StepType::CopyFile;
+    copyStep.sourcePath = srcFile;
+    copyStep.targetPath = dstDir + QLatin1Char('/');
+    const dep::StepExecutionRecord rec = dep::executeStep(copyStep, 0, QString(), QString());
+    QCOMPARE(rec.state, dep::StepRunState::Success);
+
+    const QFileInfo dstFi(QDir(dstDir).filePath(QStringLiteral("attr_src.sh")));
+    QVERIFY(dstFi.exists());
+    QVERIFY(dstFi.isExecutable());
+    QCOMPARE(dstFi.lastModified().toSecsSinceEpoch(), srcFi.lastModified().toSecsSinceEpoch());
+
+    // 2. FrozenColumnTableWidget 全列可调宽 + 冻结列验证
+    FrozenColumnTableWidget ft(2);
+    ui::configureDataTable(&ft, {QStringLiteral("C0"), QStringLiteral("C1"), QStringLiteral("C2"), QStringLiteral("C3")});
+    ft.syncFrozenColumns();
+    QCOMPARE(ft.frozenColumnCount(), 2);
+    for (int c = 0; c < 4; ++c)
+        QCOMPARE(ft.horizontalHeader()->sectionResizeMode(c), QHeaderView::Interactive);
+
+    // 3. 全模块“示例”与“示例回退”验证
+    PlatformServices platform(DataPaths(dir.path() + QStringLiteral("/pdata")));
+    ToolServices cmpSvc(&platform, QStringLiteral("compare"));
+    ToolServices depSvc(&platform, QStringLiteral("deploy"));
+
+    TextComparePage textPage(cmpSvc);
+    textPage.setTexts(QStringLiteral("orig_L"), QStringLiteral("orig_R"));
+    textPage.loadSample();
+    QVERIFY(textPage.leftText().contains(QStringLiteral("nuspV2-wk1")));
+    textPage.revertSample();
+    QCOMPARE(textPage.leftText(), QStringLiteral("orig_L"));
+    QCOMPARE(textPage.rightText(), QStringLiteral("orig_R"));
+
+    IniComparePage iniPage(cmpSvc);
+    iniPage.setContents(QStringLiteral("[A]\nk=1\n"), QStringLiteral("[A]\nk=2\n"));
+    iniPage.loadSample();
+    QVERIFY(iniPage.leftDocument().serialize().contains(QStringLiteral("sca_obj")));
+    iniPage.revertSample();
+    QVERIFY(iniPage.leftDocument().serialize().contains(QStringLiteral("k=1")));
+
+    ThreeWayMergePage mergePage(cmpSvc);
+    mergePage.setInputs(QStringLiteral("b0"), QStringLiteral("l0"), QStringLiteral("r0"));
+    mergePage.loadSample();
+    QVERIFY(mergePage.mergedText().contains(QStringLiteral("Global")));
+    mergePage.revertSample();
+    QVERIFY(!mergePage.mergedText().contains(QStringLiteral("Global")));
+
+    FolderComparePage folderPage(cmpSvc);
+    folderPage.loadSample();
+    QVERIFY(!folderPage.result().entries.isEmpty());
+    folderPage.revertSample();
+    QVERIFY(folderPage.result().entries.isEmpty());
+
+    DeployConfigPage deployCfg(depSvc);
+    const int beforePlans = deployCfg.plans().size();
+    QVERIFY(deployCfg.loadSamplePlan());
+    QCOMPARE(deployCfg.plans().size(), beforePlans + 1);
+    QVERIFY(deployCfg.revertSamplePlan());
+    QCOMPARE(deployCfg.plans().size(), beforePlans);
 }
 
 void UiTests::deploy_uiWorkflowAndScreenshots()

@@ -1,9 +1,9 @@
 #include "tools/deploy/deploy_config_page.h"
 
+#include "shell/frozen_views.h"
 #include "shell/page_chrome.h"
 #include "shell/theme.h"
 #include "tools/deploy/archive_tree_dialog.h"
-#include "tools/deploy/frozen_column_tree.h"
 
 #include <QBrush>
 #include <QCheckBox>
@@ -85,22 +85,30 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     planBtnRow->setSpacing(4);
     QPushButton *addPlanBtn = ui::makeActionButton(QStringLiteral("新建"), QStringLiteral("add"));
     QPushButton *delPlanBtn = ui::makeActionButton(QStringLiteral("删除"), QStringLiteral("delete"));
+    planBtnRow->addWidget(addPlanBtn, 1);
+    planBtnRow->addWidget(delPlanBtn, 1);
+
+    auto *sampleBtnRow = new QHBoxLayout;
+    sampleBtnRow->setContentsMargins(0, 0, 0, 0);
+    sampleBtnRow->setSpacing(4);
     QPushButton *sampleBtn = ui::makeActionButton(QStringLiteral("示例"), QStringLiteral("refresh"));
     sampleBtn->setToolTip(QStringLiteral("一键生成 3 大流程 / 4 子步骤的平台升级演示方案（含同名覆盖）"));
-    planBtnRow->addWidget(addPlanBtn);
-    planBtnRow->addWidget(delPlanBtn);
-    planBtnRow->addWidget(sampleBtn);
-    planBtnRow->addStretch(1);
+    m_revertSampleBtn = ui::makeActionButton(QStringLiteral("示例回退"), QStringLiteral("copy_left"));
+    m_revertSampleBtn->setToolTip(QStringLiteral("移除演示方案与示例临时目录，恢复载入示例前的方案"));
+    m_revertSampleBtn->setEnabled(false);
+    sampleBtnRow->addWidget(sampleBtn, 1);
+    sampleBtnRow->addWidget(m_revertSampleBtn, 1);
 
     leftLayout->addWidget(ui::makeLabel(QStringLiteral("部署方案列表"), "paneTitle"));
     leftLayout->addLayout(planBtnRow);
+    leftLayout->addLayout(sampleBtnRow);
 
-    m_planTable = new QTableWidget;
+    m_planTable = new FrozenColumnTableWidget(1);
     m_planTable->setAccessibleName(QStringLiteral("部署方案列表"));
     ui::configureDataTable(m_planTable, {QStringLiteral("方案名称"), QStringLiteral("步骤")});
-    m_planTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_planTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
-    m_planTable->setColumnWidth(1, 50);
+    m_planTable->setColumnWidth(0, 155);
+    m_planTable->setColumnWidth(1, 52);
+    m_planTable->syncFrozenColumns();
     leftLayout->addWidget(m_planTable, 1);
 
     auto *ioRow = new QHBoxLayout;
@@ -302,6 +310,7 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     connect(addPlanBtn, &QPushButton::clicked, this, &DeployConfigPage::addPlan);
     connect(delPlanBtn, &QPushButton::clicked, this, &DeployConfigPage::deletePlan);
     connect(sampleBtn, &QPushButton::clicked, this, [this]() { loadSamplePlan(); });
+    connect(m_revertSampleBtn, &QPushButton::clicked, this, [this]() { revertSamplePlan(); });
     connect(importBtn, &QPushButton::clicked, this, &DeployConfigPage::importPlan);
     connect(exportBtn, &QPushButton::clicked, this, &DeployConfigPage::exportPlan);
     connect(saveMetaBtn, &QPushButton::clicked, this, &DeployConfigPage::savePlanMeta);
@@ -485,6 +494,11 @@ void DeployConfigPage::reloadPlans()
 
 bool DeployConfigPage::loadSamplePlan()
 {
+    if (!m_sampleLoaded && m_currentPlanIdx >= 0 && m_currentPlanIdx < m_plans.size()
+        && m_plans.at(m_currentPlanIdx).id != QLatin1String("sample-plan")) {
+        m_preSamplePlanId = m_plans.at(m_currentPlanIdx).id;
+    }
+
     dep::DeployPlan sample;
     QString err;
     if (!dep::createSampleDeployPlan(m_services.dataDir(), &sample, &err)) {
@@ -508,9 +522,59 @@ bool DeployConfigPage::loadSamplePlan()
         m_currentPlanIdx = m_plans.size() - 1;
     }
 
+    m_sampleLoaded = true;
+    if (m_revertSampleBtn)
+        m_revertSampleBtn->setEnabled(true);
     rebuildPlanTable();
     selectPlan(m_currentPlanIdx);
     persistAndNotify(QStringLiteral("已载入 3 大流程 / 4 子步骤的平台升级演示方案"));
+    return true;
+}
+
+bool DeployConfigPage::revertSamplePlan()
+{
+    int sampleIdx = -1;
+    for (int i = 0; i < m_plans.size(); ++i) {
+        if (m_plans.at(i).id == QLatin1String("sample-plan")) {
+            sampleIdx = i;
+            break;
+        }
+    }
+    if (sampleIdx >= 0)
+        m_plans.removeAt(sampleIdx);
+
+    if (!m_services.dataDir().isEmpty()) {
+        const QString sampleDir = QDir(m_services.dataDir()).filePath(QStringLiteral("sample_deploy"));
+        if (QDir(sampleDir).exists())
+            QDir(sampleDir).removeRecursively();
+    }
+
+    if (m_plans.isEmpty()) {
+        dep::DeployPlan p;
+        p.id = QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
+        p.name = QStringLiteral("默认平台部署方案");
+        p.stopOnError = true;
+        p.autoBackup = true;
+        m_plans.append(p);
+    }
+
+    int restoreIdx = 0;
+    if (!m_preSamplePlanId.isEmpty()) {
+        for (int i = 0; i < m_plans.size(); ++i) {
+            if (m_plans.at(i).id == m_preSamplePlanId) {
+                restoreIdx = i;
+                break;
+            }
+        }
+    }
+    m_preSamplePlanId.clear();
+    m_sampleLoaded = false;
+    if (m_revertSampleBtn)
+        m_revertSampleBtn->setEnabled(false);
+
+    rebuildPlanTable();
+    selectPlan(restoreIdx);
+    persistAndNotify(QStringLiteral("已回退演示方案并清理示例临时目录"));
     return true;
 }
 

@@ -1,5 +1,6 @@
 #include "tools/compare/three_way_merge_page.h"
 
+#include "shell/frozen_views.h"
 #include "shell/page_chrome.h"
 #include "shell/theme.h"
 
@@ -137,6 +138,9 @@ ThreeWayMergePage::ThreeWayMergePage(const ToolServices &services, QWidget *pare
     m_autoBackup = new QCheckBox(QStringLiteral("保存前 .bak"));
     m_autoBackup->setChecked(true);
     QPushButton *sampleBtn = ui::makeActionButton(QStringLiteral("示例"), QStringLiteral("add"));
+    m_revertSampleBtn = ui::makeActionButton(QStringLiteral("示例回退"), QStringLiteral("copy_left"));
+    m_revertSampleBtn->setToolTip(QStringLiteral("回退三方合并示例，恢复载入前文本"));
+    m_revertSampleBtn->setEnabled(false);
 
     actionRow->addWidget(prevBtn);
     actionRow->addWidget(nextBtn);
@@ -151,6 +155,7 @@ ThreeWayMergePage::ThreeWayMergePage(const ToolServices &services, QWidget *pare
     actionRow->addWidget(m_autoBackup);
     actionRow->addStretch(1);
     actionRow->addWidget(sampleBtn);
+    actionRow->addWidget(m_revertSampleBtn);
     root->addLayout(actionRow);
 
     // ---- 汇总统计条（变更块与冲突解决进度）----
@@ -210,13 +215,13 @@ ThreeWayMergePage::ThreeWayMergePage(const ToolServices &services, QWidget *pare
     chunkLayout->setContentsMargins(0, 0, 4, 0);
     chunkLayout->setSpacing(2);
     chunkLayout->addWidget(ui::makeLabel(QStringLiteral("变更与冲突块"), "paneTitle"));
-    m_chunkTable = new QTableWidget;
+    m_chunkTable = new FrozenColumnTableWidget(1);
     m_chunkTable->setAccessibleName(QStringLiteral("三方合并冲突块列表"));
     ui::configureDataTable(m_chunkTable, {QStringLiteral("#"), QStringLiteral("类型"), QStringLiteral("决议")});
-    m_chunkTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
-    m_chunkTable->setColumnWidth(0, 38);
-    m_chunkTable->setColumnWidth(1, 86);
-    m_chunkTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    m_chunkTable->setColumnWidth(0, 42);
+    m_chunkTable->setColumnWidth(1, 90);
+    m_chunkTable->setColumnWidth(2, 110);
+    m_chunkTable->syncFrozenColumns();
     chunkLayout->addWidget(m_chunkTable, 1);
     chunkBox->setMinimumWidth(205);
     chunkBox->setMaximumWidth(280);
@@ -283,6 +288,7 @@ ThreeWayMergePage::ThreeWayMergePage(const ToolServices &services, QWidget *pare
         resolveAllConflicts(cmp::MergeResolution::UseRight);
     });
     connect(sampleBtn, &QPushButton::clicked, this, &ThreeWayMergePage::loadSample);
+    connect(m_revertSampleBtn, &QPushButton::clicked, this, &ThreeWayMergePage::revertSample);
 
     connect(m_chunkTable, &QTableWidget::currentCellChanged, this, [this](int row, int, int, int) {
         if (row >= 0 && m_chunkTable->item(row, 0))
@@ -335,6 +341,11 @@ void ThreeWayMergePage::setInputs(const QString &baseText, const QString &leftTe
 
 void ThreeWayMergePage::loadSample()
 {
+    if (!m_sampleLoaded) {
+        m_preSampleBase = m_baseView->toPlainText();
+        m_preSampleLeft = m_leftView->toPlainText();
+        m_preSampleRight = m_rightView->toPlainText();
+    }
     const QString base = QStringLiteral(
         "[Global]\n"
         "sync_interval = 5\n"
@@ -354,7 +365,22 @@ void ThreeWayMergePage::loadSample()
         "enable_check = 1\n"
         "log_level = WARN\n");
     setInputs(base, left, right);
+    m_sampleLoaded = true;
+    if (m_revertSampleBtn)
+        m_revertSampleBtn->setEnabled(true);
     m_services.showStatus(StatusState::Info, QStringLiteral("已载入三方合并示例（含自动合并与冲突块）"));
+}
+
+void ThreeWayMergePage::revertSample()
+{
+    setInputs(m_preSampleBase, m_preSampleLeft, m_preSampleRight);
+    m_preSampleBase.clear();
+    m_preSampleLeft.clear();
+    m_preSampleRight.clear();
+    m_sampleLoaded = false;
+    if (m_revertSampleBtn)
+        m_revertSampleBtn->setEnabled(false);
+    m_services.showStatus(StatusState::Info, QStringLiteral("已回退三方合并示例，恢复载入前文本"));
 }
 
 void ThreeWayMergePage::runMerge()

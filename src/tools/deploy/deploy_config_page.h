@@ -19,6 +19,7 @@ class QTreeWidgetItem;
 
 namespace tw {
 
+class FrozenColumnTableWidget;
 class FrozenColumnTreeWidget;
 
 // 部署流程可视化配置页（支持两层及任意多层嵌套：大流程/流程组 -> 子流程组 / 子步骤）：
@@ -32,6 +33,7 @@ public:
 
     void reloadPlans();
     bool loadSamplePlan();
+    bool revertSamplePlan();
     void abort();
     const QVector<dep::DeployPlan> &plans() const { return m_plans; }
     int currentPlanIndex() const { return m_currentPlanIdx; }
@@ -104,7 +106,10 @@ private:
     QString m_cachedInspectPath;
     dep::ArchiveInspectResult m_cachedInspect;
 
-    QTableWidget *m_planTable = nullptr;
+    QString m_preSamplePlanId;
+    bool m_sampleLoaded = false;
+    QPushButton *m_revertSampleBtn = nullptr;
+    FrozenColumnTableWidget *m_planTable = nullptr;
     QLineEdit *m_planNameEdit = nullptr;
     QCheckBox *m_stopOnErrorCheck = nullptr;
     QCheckBox *m_autoBackupCheck = nullptr;

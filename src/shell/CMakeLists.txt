@@ -1,6 +1,8 @@
 add_library(tengwangge_shell STATIC
     elided_label.cpp
     elided_label.h
+    frozen_views.cpp
+    frozen_views.h
     i_tool.h
     icon_factory.cpp
     icon_factory.h

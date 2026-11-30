@@ -1,5 +1,6 @@
 #include "tools/compare/text_compare_page.h"
 
+#include "shell/frozen_views.h"
 #include "shell/page_chrome.h"
 #include "shell/theme.h"
 
@@ -336,6 +337,9 @@ TextComparePage::TextComparePage(const ToolServices &services, QWidget *parent)
     m_findEdit->setAccessibleName(QStringLiteral("文内查找输入框"));
 
     QPushButton *sampleBtn = ui::makeActionButton(QStringLiteral("示例"), QStringLiteral("add"));
+    m_revertSampleBtn = ui::makeActionButton(QStringLiteral("示例回退"), QStringLiteral("copy_left"));
+    m_revertSampleBtn->setToolTip(QStringLiteral("回退文本对比示例，恢复载入示例前的文档内容"));
+    m_revertSampleBtn->setEnabled(false);
     QPushButton *exportBtn = ui::makeActionButton(QStringLiteral("导出"), QStringLiteral("export"));
 
     actionRow->addWidget(m_modeAllBtn);
@@ -351,6 +355,7 @@ TextComparePage::TextComparePage(const ToolServices &services, QWidget *parent)
     actionRow->addStretch(1);
     actionRow->addWidget(m_findEdit);
     actionRow->addWidget(sampleBtn);
+    actionRow->addWidget(m_revertSampleBtn);
     actionRow->addWidget(exportBtn);
     root->addLayout(actionRow);
 
@@ -435,7 +440,7 @@ TextComparePage::TextComparePage(const ToolServices &services, QWidget *parent)
     sideLayout->addWidget(editorSplit, 1);
     sideLayout->addWidget(m_overviewBar);
 
-    m_diffTable = new QTableWidget;
+    m_diffTable = new FrozenColumnTableWidget(2);
     m_diffTable->setAccessibleName(QStringLiteral("文本仅差异列表"));
     ui::configureDataTable(m_diffTable,
                            {QStringLiteral("块"),
@@ -444,16 +449,13 @@ TextComparePage::TextComparePage(const ToolServices &services, QWidget *parent)
                             QStringLiteral("右行"),
                             QStringLiteral("右侧内容"),
                             QStringLiteral("差异类型")});
-    m_diffTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
-    m_diffTable->setColumnWidth(0, 44);
-    m_diffTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
-    m_diffTable->setColumnWidth(1, 52);
-    m_diffTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
-    m_diffTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
-    m_diffTable->setColumnWidth(3, 52);
-    m_diffTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
-    m_diffTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Fixed);
-    m_diffTable->setColumnWidth(5, 76);
+    m_diffTable->setColumnWidth(0, 48);
+    m_diffTable->setColumnWidth(1, 56);
+    m_diffTable->setColumnWidth(2, 340);
+    m_diffTable->setColumnWidth(3, 56);
+    m_diffTable->setColumnWidth(4, 340);
+    m_diffTable->setColumnWidth(5, 82);
+    m_diffTable->syncFrozenColumns();
 
     m_viewStack->addWidget(sideBySideWidget);
     m_viewStack->addWidget(m_diffTable);
@@ -507,6 +509,7 @@ TextComparePage::TextComparePage(const ToolServices &services, QWidget *parent)
         findInEditors(m_findEdit->text());
     });
     connect(sampleBtn, &QPushButton::clicked, this, &TextComparePage::loadSample);
+    connect(m_revertSampleBtn, &QPushButton::clicked, this, &TextComparePage::revertSample);
     connect(exportBtn, &QPushButton::clicked, this, &TextComparePage::exportReport);
 
     // 同步滚动条
@@ -654,6 +657,12 @@ void TextComparePage::setTexts(const QString &leftText, const QString &rightText
 
 void TextComparePage::loadSample()
 {
+    if (!m_sampleLoaded) {
+        m_preSampleLeftPath = m_leftPath->text();
+        m_preSampleRightPath = m_rightPath->text();
+        m_preSampleLeftText = m_leftEditor->toPlainText();
+        m_preSampleRightText = m_rightEditor->toPlainText();
+    }
     const QString leftSample = QStringLiteral(
         "# 服务器 A 运行参数\n"
         "node_name = nuspV2-wk1\n"
@@ -674,7 +683,25 @@ void TextComparePage::loadSample()
     m_leftDetectedEnc = cmp::TextEncoding::Utf8;
     m_rightDetectedEnc = cmp::TextEncoding::Utf8;
     setTexts(leftSample, rightSample, QStringLiteral("sample_left.conf"), QStringLiteral("sample_right.conf"));
+    m_sampleLoaded = true;
+    if (m_revertSampleBtn)
+        m_revertSampleBtn->setEnabled(true);
     m_services.showStatus(StatusState::Info, QStringLiteral("已载入文本对比示例（F7/F8 跳差异，Alt+←/→ 块复制，Ctrl+F 查找）"));
+}
+
+void TextComparePage::revertSample()
+{
+    m_leftPath->setText(m_preSampleLeftPath);
+    m_rightPath->setText(m_preSampleRightPath);
+    setTexts(m_preSampleLeftText, m_preSampleRightText);
+    m_preSampleLeftPath.clear();
+    m_preSampleRightPath.clear();
+    m_preSampleLeftText.clear();
+    m_preSampleRightText.clear();
+    m_sampleLoaded = false;
+    if (m_revertSampleBtn)
+        m_revertSampleBtn->setEnabled(false);
+    m_services.showStatus(StatusState::Info, QStringLiteral("已回退文本对比示例，恢复载入前内容"));
 }
 
 QString TextComparePage::leftText() const

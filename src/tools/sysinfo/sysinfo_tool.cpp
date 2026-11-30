@@ -1,5 +1,6 @@
 #include "tools/sysinfo/sysinfo_tool.h"
 
+#include "shell/frozen_views.h"
 #include "shell/page_chrome.h"
 #include "shell/theme.h"
 
@@ -124,12 +125,12 @@ QVector<ToolPage> SysInfoTool::createPages()
     leftLayout->setSpacing(4);
     leftLayout->addWidget(ui::makeLabel(QStringLiteral("环境参数分类"), "paneTitle"));
 
-    auto *catTable = new QTableWidget;
+    auto *catTable = new FrozenColumnTableWidget(1);
     catTable->setAccessibleName(QStringLiteral("参数分类表"));
     ui::configureDataTable(catTable, {QStringLiteral("类型名"), QStringLiteral("数量")});
-    catTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    catTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
+    catTable->setColumnWidth(0, 130);
     catTable->setColumnWidth(1, 56);
+    catTable->syncFrozenColumns();
 
     const QList<QPair<QString, int>> categories = {
         {QStringLiteral("全部环境参数"), 10},
@@ -177,7 +178,7 @@ QVector<ToolPage> SysInfoTool::createPages()
     actionBar->addWidget(searchEdit);
     rightLayout->addLayout(actionBar);
 
-    auto *dataTable = new QTableWidget;
+    auto *dataTable = new FrozenColumnTableWidget(2);
     dataTable->setAccessibleName(QStringLiteral("本机环境明细表"));
     ui::configureDataTable(dataTable,
                            {QStringLiteral("序号"),
@@ -186,13 +187,13 @@ QVector<ToolPage> SysInfoTool::createPages()
                             QStringLiteral("所属分类"),
                             QStringLiteral("有效标志"),
                             QStringLiteral("当前环境值")});
-    dataTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
     dataTable->setColumnWidth(0, 52);
     dataTable->setColumnWidth(1, 130);
     dataTable->setColumnWidth(2, 135);
     dataTable->setColumnWidth(3, 125);
-    dataTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
     dataTable->setColumnWidth(4, 72);
+    dataTable->setColumnWidth(5, 340);
+    dataTable->syncFrozenColumns();
     rightLayout->addWidget(dataTable, 1);
 
     splitter->addWidget(leftPane);

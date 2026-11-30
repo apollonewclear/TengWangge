@@ -16,6 +16,8 @@ class QTableWidget;
 
 namespace tw {
 
+class FrozenColumnTableWidget;
+
 // 部署结果校验页：
 // 支持全量校验（自动处理跨步骤同名文件覆盖 Last-Writer-Wins 推演）与单步校验，
 // 展示通过/不一致/缺失/已覆盖 KPI 汇总与逐文件 32 位 MD5 明细，支持导出校验报告。
@@ -75,7 +77,7 @@ private:
     QLabel *m_statOverridden = nullptr;
     QLabel *m_statElapsed = nullptr;
 
-    QTableWidget *m_table = nullptr;
+    FrozenColumnTableWidget *m_table = nullptr;
 };
 
 } // namespace tw

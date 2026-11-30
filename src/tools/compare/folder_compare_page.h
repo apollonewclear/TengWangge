@@ -2,6 +2,7 @@
 
 #include "core/platform_services.h"
 #include "core/task_runner.h"
+#include "shell/frozen_views.h"
 #include "tools/compare/compare_engine.h"
 
 #include <QMutex>
@@ -39,6 +40,7 @@ public:
     void setTreeViewMode(bool treeMode);
     bool isTreeViewMode() const { return m_treeMode; }
     void loadSample();
+    void revertSample();
 
     void startCompare();
     void compareSyncForTest();
@@ -114,8 +116,12 @@ private:
     QProgressBar *m_progressBar = nullptr;
 
     QStackedWidget *m_viewStack = nullptr;
-    QTableWidget *m_table = nullptr;
-    QTreeWidget *m_tree = nullptr;
+    QString m_preSampleLeftDir;
+    QString m_preSampleRightDir;
+    bool m_sampleLoaded = false;
+    QPushButton *m_revertSampleBtn = nullptr;
+    FrozenColumnTableWidget *m_table = nullptr;
+    FrozenColumnTreeWidget *m_tree = nullptr;
 };
 
 } // namespace tw

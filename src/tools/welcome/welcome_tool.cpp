@@ -1,6 +1,7 @@
 #include "tools/welcome/welcome_tool.h"
 
 #include "core/app_info.h"
+#include "shell/frozen_views.h"
 #include "shell/page_chrome.h"
 #include "shell/theme.h"
 
@@ -122,7 +123,7 @@ QWidget *makeOverviewPage(const ToolServices &services, const QString &dataDir, 
     actionBar->addWidget(searchEdit);
     rightLayout->addLayout(actionBar);
 
-    auto *table = new QTableWidget;
+    auto *table = new FrozenColumnTableWidget(2);
     table->setAccessibleName(QStringLiteral("平台对象清单表"));
     ui::configureDataTable(table,
                            {QStringLiteral("序号"),
@@ -131,13 +132,13 @@ QWidget *makeOverviewPage(const ToolServices &services, const QString &dataDir, 
                             QStringLiteral("英文标识"),
                             QStringLiteral("有效标志"),
                             QStringLiteral("当前配置 / 机制说明")});
-    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
     table->setColumnWidth(0, 52);
     table->setColumnWidth(1, 126);
     table->setColumnWidth(2, 120);
     table->setColumnWidth(3, 125);
-    table->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
     table->setColumnWidth(4, 72);
+    table->setColumnWidth(5, 360);
+    table->syncFrozenColumns();
     rightLayout->addWidget(table, 1);
 
     splitter->addWidget(leftPane);
@@ -284,7 +285,7 @@ QWidget *makeKeysPage()
     topRow->addWidget(searchEdit);
     layout->addLayout(topRow);
 
-    auto *table = new QTableWidget;
+    auto *table = new FrozenColumnTableWidget(2);
     table->setAccessibleName(QStringLiteral("快捷键清单表"));
     ui::configureDataTable(table,
                            {QStringLiteral("序号"),
@@ -293,13 +294,13 @@ QWidget *makeKeysPage()
                             QStringLiteral("作用范围"),
                             QStringLiteral("锁定态策略"),
                             QStringLiteral("功能说明")});
-    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
     table->setColumnWidth(0, 52);
     table->setColumnWidth(1, 120);
     table->setColumnWidth(2, 175);
     table->setColumnWidth(3, 115);
-    table->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
     table->setColumnWidth(4, 96);
+    table->setColumnWidth(5, 340);
+    table->syncFrozenColumns();
     layout->addWidget(table, 1);
 
     struct KeyRow

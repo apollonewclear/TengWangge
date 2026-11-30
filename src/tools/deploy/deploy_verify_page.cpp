@@ -1,5 +1,6 @@
 #include "tools/deploy/deploy_verify_page.h"
 
+#include "shell/frozen_views.h"
 #include "shell/page_chrome.h"
 #include "shell/theme.h"
 
@@ -129,7 +130,7 @@ DeployVerifyPage::DeployVerifyPage(const ToolServices &services, QWidget *parent
     root->addWidget(summaryBar);
 
     // ---- 逐文件 MD5 校验明细表 ----
-    m_table = new QTableWidget;
+    m_table = new FrozenColumnTableWidget(2);
     m_table->setAccessibleName(QStringLiteral("部署校验结果明细表"));
     ui::configureDataTable(m_table,
                            {QStringLiteral("#"),
@@ -139,17 +140,14 @@ DeployVerifyPage::DeployVerifyPage(const ToolServices &services, QWidget *parent
                             QStringLiteral("实际 MD5"),
                             QStringLiteral("校验结论"),
                             QStringLiteral("详细说明")});
-    m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
-    m_table->setColumnWidth(0, 38);
+    m_table->setColumnWidth(0, 42);
     m_table->setColumnWidth(1, 165);
-    m_table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
-    m_table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
-    m_table->setColumnWidth(3, 108);
-    m_table->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
-    m_table->setColumnWidth(4, 108);
-    m_table->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Fixed);
-    m_table->setColumnWidth(5, 82);
-    m_table->setColumnWidth(6, 220);
+    m_table->setColumnWidth(2, 260);
+    m_table->setColumnWidth(3, 112);
+    m_table->setColumnWidth(4, 112);
+    m_table->setColumnWidth(5, 86);
+    m_table->setColumnWidth(6, 240);
+    m_table->syncFrozenColumns();
     root->addWidget(m_table, 1);
 
     // ---- 信号连接 ----

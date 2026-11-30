@@ -133,11 +133,17 @@ void configureDataTable(QTableWidget *table, const QStringList &headers)
     table->setSelectionMode(QAbstractItemView::SingleSelection);
     table->setAlternatingRowColors(false);
     table->setShowGrid(true);
+    table->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    table->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    table->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    table->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     table->verticalHeader()->setVisible(false);
     table->verticalHeader()->setDefaultSectionSize(28);
     table->horizontalHeader()->setHighlightSections(false);
-    table->horizontalHeader()->setStretchLastSection(true);
+    table->horizontalHeader()->setStretchLastSection(false);
     table->horizontalHeader()->setDefaultAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+    for (int c = 0; c < headers.size(); ++c)
+        table->horizontalHeader()->setSectionResizeMode(c, QHeaderView::Interactive);
 }
 
 QFrame *makeTableRow(const QStringList &columns, const QList<int> &widths,

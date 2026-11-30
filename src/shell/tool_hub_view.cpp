@@ -129,8 +129,7 @@ ToolHubView::ToolHubView(QWidget *parent)
     m_catTable = new QTableWidget;
     m_catTable->setAccessibleName(QStringLiteral("工具中心分类表"));
     ui::configureDataTable(m_catTable, {QStringLiteral("分类名称"), QStringLiteral("数量")});
-    m_catTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_catTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
+    m_catTable->setColumnWidth(0, 145);
     m_catTable->setColumnWidth(1, 56);
     leftLayout->addWidget(m_catTable, 1);
     leftPane->setMinimumWidth(185);

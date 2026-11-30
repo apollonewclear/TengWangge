@@ -1,5 +1,6 @@
 #include "tools/deploy/deploy_execute_page.h"
 
+#include "shell/frozen_views.h"
 #include "shell/page_chrome.h"
 #include "shell/theme.h"
 #include "tools/deploy/deploy_flow_widget.h"
@@ -184,7 +185,7 @@ DeployExecutePage::DeployExecutePage(const ToolServices &services, QWidget *pare
     tableLayout->setSpacing(3);
     tableLayout->addWidget(ui::makeLabel(QStringLiteral("步骤执行明细（起止时间 / 状态 / 耗时）"), "paneTitle"));
 
-    m_recordTable = new QTableWidget;
+    m_recordTable = new FrozenColumnTableWidget(2);
     m_recordTable->setAccessibleName(QStringLiteral("部署执行步骤明细表"));
     ui::configureDataTable(m_recordTable,
                            {QStringLiteral("#"),
@@ -196,22 +197,16 @@ DeployExecutePage::DeployExecutePage(const ToolServices &services, QWidget *pare
                             QStringLiteral("耗时"),
                             QStringLiteral("文件数"),
                             QStringLiteral("执行摘要")});
-    m_recordTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
-    m_recordTable->setColumnWidth(0, 44);
-    m_recordTable->setColumnWidth(1, 145);
-    m_recordTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
-    m_recordTable->setColumnWidth(2, 68);
-    m_recordTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
-    m_recordTable->setColumnWidth(3, 60);
-    m_recordTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
-    m_recordTable->setColumnWidth(4, 72);
-    m_recordTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Fixed);
-    m_recordTable->setColumnWidth(5, 72);
-    m_recordTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Fixed);
-    m_recordTable->setColumnWidth(6, 58);
-    m_recordTable->horizontalHeader()->setSectionResizeMode(7, QHeaderView::Fixed);
-    m_recordTable->setColumnWidth(7, 52);
-    m_recordTable->horizontalHeader()->setSectionResizeMode(8, QHeaderView::Stretch);
+    m_recordTable->setColumnWidth(0, 46);
+    m_recordTable->setColumnWidth(1, 150);
+    m_recordTable->setColumnWidth(2, 72);
+    m_recordTable->setColumnWidth(3, 64);
+    m_recordTable->setColumnWidth(4, 76);
+    m_recordTable->setColumnWidth(5, 76);
+    m_recordTable->setColumnWidth(6, 62);
+    m_recordTable->setColumnWidth(7, 56);
+    m_recordTable->setColumnWidth(8, 220);
+    m_recordTable->syncFrozenColumns();
     tableLayout->addWidget(m_recordTable, 1);
 
     auto *logBox = new QWidget;

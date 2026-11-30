@@ -21,6 +21,7 @@ namespace tw {
 
 class DiffCodeEditor;
 class DiffOverviewBar;
+class FrozenColumnTableWidget;
 
 // 文本比较页（参考 Beyond Compare）：
 // 左右并排可编辑视图（行号栏、行级/字符级高亮、同步滚动）+ 中央差异缩略条 +
@@ -36,6 +37,7 @@ public:
     void setTexts(const QString &leftText, const QString &rightText,
                   const QString &leftLabel = QString(), const QString &rightLabel = QString());
     void loadSample();
+    void revertSample();
 
     void setEncoding(cmp::TextEncoding encoding);
     cmp::TextEncoding selectedEncoding() const;
@@ -120,7 +122,13 @@ private:
     DiffCodeEditor *m_leftEditor = nullptr;
     DiffCodeEditor *m_rightEditor = nullptr;
     DiffOverviewBar *m_overviewBar = nullptr;
-    QTableWidget *m_diffTable = nullptr;
+    QString m_preSampleLeftPath;
+    QString m_preSampleRightPath;
+    QString m_preSampleLeftText;
+    QString m_preSampleRightText;
+    bool m_sampleLoaded = false;
+    QPushButton *m_revertSampleBtn = nullptr;
+    FrozenColumnTableWidget *m_diffTable = nullptr;
     QTimer *m_recompareTimer = nullptr;
 };
 

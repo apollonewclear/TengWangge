@@ -15,6 +15,8 @@ class QTreeWidgetItem;
 
 namespace tw {
 
+class FrozenColumnTreeWidget;
+
 // 可搜索的压缩包目录树浏览 / 选择弹窗：
 // 适配几千个文件的大型安装包，支持按目录折叠展开、目录内文件数统计与实时关键字检索。
 class ArchiveTreeDialog : public QDialog
@@ -57,7 +59,7 @@ private:
     QComboBox *m_sourceCombo = nullptr;
     QLineEdit *m_searchEdit = nullptr;
     QLabel *m_summaryLabel = nullptr;
-    QTreeWidget *m_tree = nullptr;
+    FrozenColumnTreeWidget *m_tree = nullptr;
     QLabel *m_selectedLabel = nullptr;
     QPushButton *m_okBtn = nullptr;
     QTimer *m_filterTimer = nullptr;

@@ -4,6 +4,31 @@
 
 ---
 
+## 2026-11-30 · 第十二批改进（POSIX 全属性拷贝、全平台冻结列可调树表、字体统一与全功能示例回退）
+
+**主题**：全面拉齐文件拷贝属性保留、全平台所有表格/树表交互体验以及所有功能页面的「示例 / 示例回退」闭环
+
+### 修改前备份
+- **本地 Git 备份分支**：`backup/pre-batch12-cfa0c64`
+
+### 主要改动
+1. **POSIX 全属性保留拷贝**（`deploy_engine.cpp`、`compare_engine.cpp`）
+   - 新增 `copyPosixAttributes()`，基于 `lstat()` + `chmod(07777)` + `utimensat(..., AT_SYMLINK_NOFOLLOW)`（纳秒级 `atime`/`mtime`，兼容软链接）+ 尽力 `lchown()`（非 root 自动静默忽略 `EPERM`）。
+   - 覆盖 `CopyFile`、`CopyDirectory`（目录权限与 `mtime` 按自底向上逆序还原，防止写文件冲掉目录时间戳）、`backupExistingTarget`、`rollbackStep` 与目录比对同步拷贝。
+2. **修复冻结列字体不一致**（`src/shell/resources/theme.qss`、`src/shell/frozen_views.cpp`）
+   - 将 QSS 规则由 `QTableWidget, QTreeWidget` 扩展至 `QTableView, QTreeView, QTableWidget, QTreeWidget` 并统一 `font-size: 12px` 与行高，同时同步冻结覆盖视图字体，彻底消除 `层级 / 流程名称` 与其余列字号差异。
+3. **全平台列表统一升级（全列自由调宽 + 滚动条 + 冻结列/表头）**（新增 `src/shell/frozen_views.{h,cpp}`、`page_chrome.cpp` 及全部工具页）
+   - 将 `FrozenColumnTreeWidget` 提升至平台层并新增 `FrozenColumnTableWidget`，全平台所有表格/树表（部署配置/执行/校验/压缩包树、目录/文本/INI/三方合并比对、本机信息、任务演示、概览与工具中心）全部启用全列 `Interactive` 自由拖拽调宽、像素级横纵滚动条及左侧关键列冻结。
+4. **全功能补齐「示例」与「示例回退」**（`deploy_config_page`、`folder_compare_page`、`text_compare_page`、`ini_compare_page`、`three_way_merge_page`）
+   - 所有 5 个带「示例」的交互页面均新增载入前状态快照与 **「示例回退」** 按钮，一键恢复载入示例前的方案/路径/文本并清理示例临时目录。
+
+### 双架构免源码部署包（全量 CTest + SHA-256 校验通过）
+- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `33807f8d7e6528baa240128cf70d19d50b455cdafe3cbbe947018afb3ee2a965`）
+- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `e344aeea5fac3bd4c73863475ca3dcfb78fba05776c471f6eaba9098360ade11`）
+- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `d9ccad7e1a5e80385f2d93e071f8acfb6ebefb4a1af2a8e9c418fcc1c29d5b25`）
+
+---
+
 ## 2026-11-30 · 第十一批改进（平台部署大规模编排、冻结列树表、事务级回退与单步遇错策略）
 
 **主题**：针对几十上百流程的实际生产部署场景，全面升级「平台部署」配置页与执行页的易用性与事务安全性

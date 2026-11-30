@@ -1,5 +1,6 @@
 #include "tools/compare/folder_compare_page.h"
 
+#include "shell/frozen_views.h"
 #include "shell/page_chrome.h"
 #include "shell/theme.h"
 
@@ -150,6 +151,9 @@ FolderComparePage::FolderComparePage(const ToolServices &services, QWidget *pare
     QPushButton *openTextBtn = ui::makeActionButton(QStringLiteral("文本对比"), QStringLiteral("compare"));
     QPushButton *openIniBtn = ui::makeActionButton(QStringLiteral("INI 对比"), QStringLiteral("info"));
     QPushButton *sampleBtn = ui::makeActionButton(QStringLiteral("示例"), QStringLiteral("add"));
+    m_revertSampleBtn = ui::makeActionButton(QStringLiteral("示例回退"), QStringLiteral("copy_left"));
+    m_revertSampleBtn->setToolTip(QStringLiteral("回退文件夹比较示例并清理示例临时目录，恢复载入前路径"));
+    m_revertSampleBtn->setEnabled(false);
     QPushButton *exportBtn = ui::makeActionButton(QStringLiteral("导出"), QStringLiteral("export"));
 
     m_autoBackup = new QCheckBox(QStringLiteral(".bak"));
@@ -183,6 +187,7 @@ FolderComparePage::FolderComparePage(const ToolServices &services, QWidget *pare
     actionRow->addWidget(m_autoBackup);
     actionRow->addStretch(1);
     actionRow->addWidget(sampleBtn);
+    actionRow->addWidget(m_revertSampleBtn);
     actionRow->addWidget(exportBtn);
     root->addLayout(actionRow);
 
@@ -234,7 +239,7 @@ FolderComparePage::FolderComparePage(const ToolServices &services, QWidget *pare
     // ---- 列表视图 + 树形视图栈 ----
     m_viewStack = new QStackedWidget;
 
-    m_table = new QTableWidget;
+    m_table = new FrozenColumnTableWidget(2);
     m_table->setAccessibleName(QStringLiteral("文件夹比较明细表"));
     ui::configureDataTable(m_table,
                            {QStringLiteral("序号"),
@@ -247,25 +252,18 @@ FolderComparePage::FolderComparePage(const ToolServices &services, QWidget *pare
                             QStringLiteral("右侧修改时间"),
                             QStringLiteral("右侧 MD5")});
     m_table->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    m_table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
-    m_table->setColumnWidth(0, 44);
-    m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-    m_table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
-    m_table->setColumnWidth(2, 76);
-    m_table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
-    m_table->setColumnWidth(3, 132);
-    m_table->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
-    m_table->setColumnWidth(4, 102);
-    m_table->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Fixed);
-    m_table->setColumnWidth(5, 76);
-    m_table->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Fixed);
-    m_table->setColumnWidth(6, 76);
-    m_table->horizontalHeader()->setSectionResizeMode(7, QHeaderView::Fixed);
-    m_table->setColumnWidth(7, 132);
-    m_table->horizontalHeader()->setSectionResizeMode(8, QHeaderView::Fixed);
-    m_table->setColumnWidth(8, 102);
+    m_table->setColumnWidth(0, 46);
+    m_table->setColumnWidth(1, 230);
+    m_table->setColumnWidth(2, 80);
+    m_table->setColumnWidth(3, 138);
+    m_table->setColumnWidth(4, 108);
+    m_table->setColumnWidth(5, 80);
+    m_table->setColumnWidth(6, 80);
+    m_table->setColumnWidth(7, 138);
+    m_table->setColumnWidth(8, 108);
+    m_table->syncFrozenColumns();
 
-    m_tree = new QTreeWidget;
+    m_tree = new FrozenColumnTreeWidget(1);
     m_tree->setAccessibleName(QStringLiteral("文件夹比较树形视图"));
     m_tree->setHeaderLabels({QStringLiteral("目录 / 文件名"),
                              QStringLiteral("左侧大小"),
@@ -276,17 +274,13 @@ FolderComparePage::FolderComparePage(const ToolServices &services, QWidget *pare
     m_tree->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_tree->setUniformRowHeights(true);
     m_tree->setIndentation(18);
-    m_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_tree->header()->setSectionResizeMode(1, QHeaderView::Fixed);
-    m_tree->setColumnWidth(1, 84);
-    m_tree->header()->setSectionResizeMode(2, QHeaderView::Fixed);
-    m_tree->setColumnWidth(2, 138);
-    m_tree->header()->setSectionResizeMode(3, QHeaderView::Fixed);
+    m_tree->setColumnWidth(0, 260);
+    m_tree->setColumnWidth(1, 88);
+    m_tree->setColumnWidth(2, 142);
     m_tree->setColumnWidth(3, 96);
-    m_tree->header()->setSectionResizeMode(4, QHeaderView::Fixed);
-    m_tree->setColumnWidth(4, 84);
-    m_tree->header()->setSectionResizeMode(5, QHeaderView::Fixed);
-    m_tree->setColumnWidth(5, 138);
+    m_tree->setColumnWidth(4, 88);
+    m_tree->setColumnWidth(5, 142);
+    m_tree->syncFrozenColumns();
 
     m_viewStack->addWidget(m_table);
     m_viewStack->addWidget(m_tree);
@@ -313,6 +307,7 @@ FolderComparePage::FolderComparePage(const ToolServices &services, QWidget *pare
     connect(openTextBtn, &QPushButton::clicked, this, [this]() { openSelectedInCompare(false); });
     connect(openIniBtn, &QPushButton::clicked, this, [this]() { openSelectedInCompare(true); });
     connect(sampleBtn, &QPushButton::clicked, this, &FolderComparePage::loadSample);
+    connect(m_revertSampleBtn, &QPushButton::clicked, this, &FolderComparePage::revertSample);
     connect(exportBtn, &QPushButton::clicked, this, &FolderComparePage::exportReport);
     connect(m_searchEdit, &QLineEdit::textChanged, this, [this](const QString &) { rebuildViews(); });
 
@@ -382,6 +377,11 @@ void FolderComparePage::setTreeViewMode(bool treeMode)
 
 void FolderComparePage::loadSample()
 {
+    if (!m_sampleLoaded) {
+        m_preSampleLeftDir = m_leftDir->text();
+        m_preSampleRightDir = m_rightDir->text();
+    }
+
     const QString base = m_services.dataDir().isEmpty()
         ? QDir::temp().filePath(QStringLiteral("tengwangge_sample_folder"))
         : QDir(m_services.dataDir()).filePath(QStringLiteral("sample_folder_compare"));
@@ -416,11 +416,39 @@ void FolderComparePage::loadSample()
 
     setDirectories(leftDir, rightDir);
     compareSyncForTest();
+    m_sampleLoaded = true;
+    if (m_revertSampleBtn)
+        m_revertSampleBtn->setEnabled(true);
     m_services.showStatus(StatusState::Info,
                           QStringLiteral("已载入文件夹比较示例（共 %1 项，MD5 一致 %2，MD5 不同 %3）")
                               .arg(m_result.entries.size())
                               .arg(m_result.md5SameCount)
                               .arg(m_result.md5DiffCount));
+}
+
+void FolderComparePage::revertSample()
+{
+    const QString base = m_services.dataDir().isEmpty()
+        ? QDir::temp().filePath(QStringLiteral("tengwangge_sample_folder"))
+        : QDir(m_services.dataDir()).filePath(QStringLiteral("sample_folder_compare"));
+    if (QDir(base).exists())
+        QDir(base).removeRecursively();
+
+    setDirectories(m_preSampleLeftDir, m_preSampleRightDir);
+    m_preSampleLeftDir.clear();
+    m_preSampleRightDir.clear();
+    m_sampleLoaded = false;
+    if (m_revertSampleBtn)
+        m_revertSampleBtn->setEnabled(false);
+
+    if (!m_leftDir->text().trimmed().isEmpty() && !m_rightDir->text().trimmed().isEmpty()
+        && QDir(m_leftDir->text().trimmed()).exists() && QDir(m_rightDir->text().trimmed()).exists()) {
+        compareSyncForTest();
+    } else {
+        m_result = cmp::FolderCompareResult{};
+        rebuildViews();
+    }
+    m_services.showStatus(StatusState::Info, QStringLiteral("已回退文件夹比较示例并清理示例目录"));
 }
 
 bool FolderComparePage::isRunning() const

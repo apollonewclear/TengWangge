@@ -18,9 +18,49 @@
 #include <QTextStream>
 #include <QUuid>
 
+#ifdef Q_OS_UNIX
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 namespace tw {
 namespace dep {
 namespace {
+
+// 完整保留文件/目录/软链接属性：POSIX 权限位（含 +x/setuid/setgid/sticky）、纳秒级 atime/mtime 及尽力保留 uid/gid。
+void copyPosixAttributes(const QString &srcPath, const QString &dstPath)
+{
+#ifdef Q_OS_UNIX
+    const QByteArray srcB = QFile::encodeName(srcPath);
+    const QByteArray dstB = QFile::encodeName(dstPath);
+    struct stat st;
+    if (::lstat(srcB.constData(), &st) != 0)
+        return;
+
+    // 非 root 用户可能无权改属主，忽略返回值（尽力保留）
+    if (::lchown(dstB.constData(), st.st_uid, st.st_gid) != 0) {
+        // best-effort
+    }
+
+    if (!S_ISLNK(st.st_mode))
+        ::chmod(dstB.constData(), st.st_mode & 07777);
+
+    struct timespec times[2];
+#ifdef Q_OS_DARWIN
+    times[0] = st.st_atimespec;
+    times[1] = st.st_mtimespec;
+#else
+    times[0] = st.st_atim;
+    times[1] = st.st_mtim;
+#endif
+    ::utimensat(AT_FDCWD, dstB.constData(), times, AT_SYMLINK_NOFOLLOW);
+#else
+    const QFileInfo fi(srcPath);
+    if (!fi.isSymLink())
+        QFile::setPermissions(dstPath, fi.permissions());
+#endif
+}
 
 bool isZipArchive(const QString &path)
 {
@@ -141,6 +181,7 @@ bool backupExistingTarget(const QString &targetPath, const QString &backupRoot,
                 *error = QStringLiteral("备份软链接失败：%1").arg(targetPath);
             return false;
         }
+        copyPosixAttributes(targetPath, backupPath);
         if (outBackupPath)
             *outBackupPath = backupPath;
         return true;
@@ -151,6 +192,7 @@ bool backupExistingTarget(const QString &targetPath, const QString &backupRoot,
         return false;
     }
     QFile::setPermissions(backupPath, dstInfo.permissions());
+    copyPosixAttributes(targetPath, backupPath);
     if (outBackupPath)
         *outBackupPath = backupPath;
     return true;
@@ -195,6 +237,7 @@ bool copySingleFilePreservingMeta(const QString &srcPath, const QString &dstPath
                 *error = QStringLiteral("创建软链接失败：%1 -> %2").arg(dstPath, srcInfo.symLinkTarget());
             return false;
         }
+        copyPosixAttributes(srcPath, dstPath);
         if (rollbackEntries)
             rollbackEntries->append(FileRollbackEntry{dstPath, existedBefore, backupPath});
         return true;
@@ -206,6 +249,7 @@ bool copySingleFilePreservingMeta(const QString &srcPath, const QString &dstPath
         return false;
     }
     QFile::setPermissions(dstPath, srcInfo.permissions());
+    copyPosixAttributes(srcPath, dstPath);
     if (rollbackEntries)
         rollbackEntries->append(FileRollbackEntry{dstPath, existedBefore, backupPath});
     return true;
@@ -1035,6 +1079,18 @@ StepExecutionRecord executeStep(
         rec.rollbackRootDir = QFileInfo(effectiveDstRoot).absoluteFilePath();
         const QDir srcRoot(src);
         const QDir dstRoot(effectiveDstRoot);
+        QVector<QPair<QString, QString>> dirPairs;
+        dirPairs.append({src, effectiveDstRoot});
+        {
+            QDirIterator dirIt(src, QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+            while (dirIt.hasNext()) {
+                dirIt.next();
+                const QString relDir = QDir::cleanPath(srcRoot.relativeFilePath(dirIt.filePath()));
+                const QString targetDir = dstRoot.filePath(relDir);
+                QDir().mkpath(targetDir);
+                dirPairs.append({dirIt.filePath(), targetDir});
+            }
+        }
         QDirIterator it(src, QDir::Files | QDir::System | QDir::NoDotAndDotDot,
                         QDirIterator::Subdirectories);
         int count = 0;
@@ -1068,6 +1124,9 @@ StepExecutionRecord executeStep(
             }
             ++count;
         }
+        // 文件全部拷贝完毕后按自底向上逆序还原目录权限与时间戳，避免写文件冲掉目录 mtime
+        for (int di = dirPairs.size() - 1; di >= 0; --di)
+            copyPosixAttributes(dirPairs.at(di).first, dirPairs.at(di).second);
         rec.state = StepRunState::Success;
         rec.filesProcessed = count;
         rec.summary = QStringLiteral("目录拷贝完成，共 %1 个文件（%2）")
@@ -1154,10 +1213,14 @@ bool rollbackStep(StepExecutionRecord *record,
             bool ok = false;
             if (bakFi.isSymLink()) {
                 ok = QFile::link(bakFi.symLinkTarget(), e.targetPath);
+                if (ok)
+                    copyPosixAttributes(e.backupPath, e.targetPath);
             } else {
                 ok = QFile::copy(e.backupPath, e.targetPath);
-                if (ok)
+                if (ok) {
                     QFile::setPermissions(e.targetPath, bakFi.permissions());
+                    copyPosixAttributes(e.backupPath, e.targetPath);
+                }
             }
             if (ok) {
                 ++restoredCount;

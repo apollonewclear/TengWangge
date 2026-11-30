@@ -18,6 +18,7 @@ class QTableWidget;
 namespace tw {
 
 class DeployFlowWidget;
+class FrozenColumnTableWidget;
 
 // 部署可视化执行页：
 // 支持全量执行、按序单步推进、指定单步重跑、执行前预检、覆盖前自动备份与实时流程图/执行日志。
@@ -93,7 +94,7 @@ private:
     QProgressBar *m_progressBar = nullptr;
 
     DeployFlowWidget *m_flowWidget = nullptr;
-    QTableWidget *m_recordTable = nullptr;
+    FrozenColumnTableWidget *m_recordTable = nullptr;
     QPlainTextEdit *m_logView = nullptr;
 };
 

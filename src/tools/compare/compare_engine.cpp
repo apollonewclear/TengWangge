@@ -18,9 +18,42 @@
 
 #include <algorithm>
 
+#ifdef Q_OS_UNIX
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 namespace tw {
 namespace cmp {
 namespace {
+
+void copyPosixAttributes(const QString &srcPath, const QString &dstPath)
+{
+#ifdef Q_OS_UNIX
+    const QByteArray srcB = QFile::encodeName(srcPath);
+    const QByteArray dstB = QFile::encodeName(dstPath);
+    struct stat st;
+    if (::lstat(srcB.constData(), &st) != 0)
+        return;
+    if (::lchown(dstB.constData(), st.st_uid, st.st_gid) != 0) {
+        // best-effort
+    }
+    if (!S_ISLNK(st.st_mode))
+        ::chmod(dstB.constData(), st.st_mode & 07777);
+    struct timespec times[2];
+#ifdef Q_OS_DARWIN
+    times[0] = st.st_atimespec;
+    times[1] = st.st_mtimespec;
+#else
+    times[0] = st.st_atim;
+    times[1] = st.st_mtim;
+#endif
+    ::utimensat(AT_FDCWD, dstB.constData(), times, AT_SYMLINK_NOFOLLOW);
+#else
+    QFile::setPermissions(dstPath, QFileInfo(srcPath).permissions());
+#endif
+}
 
 QString normalizeLine(const QString &line, const TextDiffOptions &opt)
 {
@@ -1471,6 +1504,7 @@ bool copyFileWithBackup(const QString &srcPath, const QString &dstPath, bool cre
             *error = QStringLiteral("复制文件失败：%1 -> %2").arg(srcPath, dstPath);
         return false;
     }
+    copyPosixAttributes(srcPath, dstPath);
     return true;
 }
 

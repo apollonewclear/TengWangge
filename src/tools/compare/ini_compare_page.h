@@ -17,6 +17,8 @@ class QTableWidget;
 
 namespace tw {
 
+class FrozenColumnTableWidget;
+
 // INI / 配置文件按节键比较页（适配 sca_model_conf.ini 等多服务器配置核对）：
 // 左侧 [Section] 统计表 + 五圆点分割条 + 右侧节键差异明细表 + 多选批量同步 + 编码探测切换 + 历史与拖放。
 class IniComparePage : public QWidget
@@ -30,6 +32,7 @@ public:
     void setContents(const QString &leftIniText, const QString &rightIniText,
                      const QString &leftLabel = QString(), const QString &rightLabel = QString());
     void loadSample();
+    void revertSample();
 
     void setEncoding(cmp::TextEncoding encoding);
     cmp::TextEncoding selectedEncoding() const;
@@ -98,8 +101,15 @@ private:
     QLabel *m_statRight = nullptr;
     QLabel *m_statMd5 = nullptr;
 
-    QTableWidget *m_sectionTable = nullptr;
-    QTableWidget *m_entryTable = nullptr;
+    QString m_preSampleLeftPath;
+    QString m_preSampleRightPath;
+    QString m_preSampleLeftIni;
+    QString m_preSampleRightIni;
+    bool m_sampleLoaded = false;
+    QPushButton *m_revertSampleBtn = nullptr;
+
+    FrozenColumnTableWidget *m_sectionTable = nullptr;
+    FrozenColumnTableWidget *m_entryTable = nullptr;
     QLabel *m_rightTitle = nullptr;
 };
 

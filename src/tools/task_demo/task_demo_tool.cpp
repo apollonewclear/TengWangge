@@ -1,5 +1,6 @@
 #include "tools/task_demo/task_demo_tool.h"
 
+#include "shell/frozen_views.h"
 #include "shell/page_chrome.h"
 #include "shell/theme.h"
 
@@ -62,7 +63,7 @@ QWidget *makeAboutPage()
 
     layout->addWidget(ui::makeLabel(QStringLiteral("长任务参考模块接入规范（不含真实业务数据）"), "paneTitle"));
 
-    auto *table = new QTableWidget;
+    auto *table = new FrozenColumnTableWidget(2);
     table->setAccessibleName(QStringLiteral("模块机制说明表"));
     ui::configureDataTable(table,
                            {QStringLiteral("序号"),
@@ -70,11 +71,12 @@ QWidget *makeAboutPage()
                             QStringLiteral("能力名称"),
                             QStringLiteral("对应核心类"),
                             QStringLiteral("接入约束与行为说明")});
-    table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
     table->setColumnWidth(0, 52);
     table->setColumnWidth(1, 130);
     table->setColumnWidth(2, 145);
     table->setColumnWidth(3, 150);
+    table->setColumnWidth(4, 340);
+    table->syncFrozenColumns();
 
     const QList<QStringList> rows = {
         {QStringLiteral("task.runner"), QStringLiteral("独立工作线程执行"), QStringLiteral("tw::TaskRunner"),
@@ -183,7 +185,8 @@ TaskDemoPage::TaskDemoPage(const ToolServices &services, int stepIntervalMs, QWi
     m_bar->setAccessibleName(QStringLiteral("任务进度"));
     rightLayout->addWidget(m_bar);
 
-    m_stepTable = new QTableWidget;
+    auto *stepTable = new FrozenColumnTableWidget(2);
+    m_stepTable = stepTable;
     m_stepTable->setAccessibleName(QStringLiteral("任务步骤明细表"));
     ui::configureDataTable(m_stepTable,
                            {QStringLiteral("序号"),
@@ -192,16 +195,13 @@ TaskDemoPage::TaskDemoPage(const ToolServices &services, int stepIntervalMs, QWi
                             QStringLiteral("所属阶段"),
                             QStringLiteral("目标进度"),
                             QStringLiteral("当前状态")});
-    m_stepTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
     m_stepTable->setColumnWidth(0, 52);
     m_stepTable->setColumnWidth(1, 105);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
+    m_stepTable->setColumnWidth(2, 260);
     m_stepTable->setColumnWidth(3, 100);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
     m_stepTable->setColumnWidth(4, 84);
-    m_stepTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Fixed);
     m_stepTable->setColumnWidth(5, 96);
+    stepTable->syncFrozenColumns();
 
     const QVector<StepDef> steps = demoSteps();
     m_stepTable->setRowCount(steps.size());

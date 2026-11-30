@@ -14,6 +14,8 @@ class QTableWidget;
 
 namespace tw {
 
+class FrozenColumnTableWidget;
+
 // 三方合并页（参考 Beyond Compare 3-Way Merge）：
 // 顶部三栏（左侧 / 基线 / 右侧）+ 底部左侧变更与冲突清单 + 右侧可直接编辑的合并输出区。
 class ThreeWayMergePage : public QWidget
@@ -27,6 +29,7 @@ public:
                    const QString &rightPath, const QString &outputPath = QString());
     void setInputs(const QString &baseText, const QString &leftText, const QString &rightText);
     void loadSample();
+    void revertSample();
 
     void runMerge();
     void jumpToConflict(int chunkIndex);
@@ -67,10 +70,16 @@ private:
     QLabel *m_statUnresolved = nullptr;
     QLabel *m_statOutLines = nullptr;
 
+    QString m_preSampleBase;
+    QString m_preSampleLeft;
+    QString m_preSampleRight;
+    bool m_sampleLoaded = false;
+    QPushButton *m_revertSampleBtn = nullptr;
+
     QPlainTextEdit *m_leftView = nullptr;
     QPlainTextEdit *m_baseView = nullptr;
     QPlainTextEdit *m_rightView = nullptr;
-    QTableWidget *m_chunkTable = nullptr;
+    FrozenColumnTableWidget *m_chunkTable = nullptr;
     QPlainTextEdit *m_outputEdit = nullptr;
 };
 

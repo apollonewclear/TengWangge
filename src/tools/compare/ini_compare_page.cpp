@@ -1,5 +1,6 @@
 #include "tools/compare/ini_compare_page.h"
 
+#include "shell/frozen_views.h"
 #include "shell/page_chrome.h"
 #include "shell/theme.h"
 
@@ -118,6 +119,9 @@ IniComparePage::IniComparePage(const ToolServices &services, QWidget *parent)
     m_autoBackup->setChecked(true);
 
     QPushButton *sampleBtn = ui::makeActionButton(QStringLiteral("示例"), QStringLiteral("add"));
+    m_revertSampleBtn = ui::makeActionButton(QStringLiteral("示例回退"), QStringLiteral("copy_left"));
+    m_revertSampleBtn->setToolTip(QStringLiteral("回退 INI 对比示例，恢复载入前配置"));
+    m_revertSampleBtn->setEnabled(false);
     QPushButton *exportBtn = ui::makeActionButton(QStringLiteral("导出"), QStringLiteral("export"));
 
     m_searchEdit = new QLineEdit;
@@ -138,6 +142,7 @@ IniComparePage::IniComparePage(const ToolServices &services, QWidget *parent)
     actionRow->addWidget(m_autoBackup);
     actionRow->addStretch(1);
     actionRow->addWidget(sampleBtn);
+    actionRow->addWidget(m_revertSampleBtn);
     actionRow->addWidget(exportBtn);
     actionRow->addWidget(m_searchEdit);
     root->addLayout(actionRow);
@@ -181,12 +186,12 @@ IniComparePage::IniComparePage(const ToolServices &services, QWidget *parent)
     leftLayout->setSpacing(4);
     leftLayout->addWidget(ui::makeLabel(QStringLiteral("配置节 [Section]"), "paneTitle"));
 
-    m_sectionTable = new QTableWidget;
+    m_sectionTable = new FrozenColumnTableWidget(1);
     m_sectionTable->setAccessibleName(QStringLiteral("INI 配置节列表"));
     ui::configureDataTable(m_sectionTable, {QStringLiteral("节名称"), QStringLiteral("差异/总计")});
-    m_sectionTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_sectionTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
-    m_sectionTable->setColumnWidth(1, 74);
+    m_sectionTable->setColumnWidth(0, 130);
+    m_sectionTable->setColumnWidth(1, 76);
+    m_sectionTable->syncFrozenColumns();
     leftLayout->addWidget(m_sectionTable, 1);
     leftPane->setMinimumWidth(195);
     leftPane->setMaximumWidth(270);
@@ -198,7 +203,7 @@ IniComparePage::IniComparePage(const ToolServices &services, QWidget *parent)
     m_rightTitle = ui::makeLabel(QStringLiteral("全部配置节 — 键照明细"), "paneTitle");
     rightLayout->addWidget(m_rightTitle);
 
-    m_entryTable = new QTableWidget;
+    m_entryTable = new FrozenColumnTableWidget(2);
     m_entryTable->setAccessibleName(QStringLiteral("INI 键值差异表"));
     ui::configureDataTable(m_entryTable,
                            {QStringLiteral("序号"),
@@ -208,14 +213,13 @@ IniComparePage::IniComparePage(const ToolServices &services, QWidget *parent)
                             QStringLiteral("右侧值"),
                             QStringLiteral("状态")});
     m_entryTable->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    m_entryTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
     m_entryTable->setColumnWidth(0, 48);
-    m_entryTable->setColumnWidth(1, 130);
-    m_entryTable->setColumnWidth(2, 155);
-    m_entryTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
-    m_entryTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
-    m_entryTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Fixed);
-    m_entryTable->setColumnWidth(5, 76);
+    m_entryTable->setColumnWidth(1, 135);
+    m_entryTable->setColumnWidth(2, 160);
+    m_entryTable->setColumnWidth(3, 210);
+    m_entryTable->setColumnWidth(4, 210);
+    m_entryTable->setColumnWidth(5, 82);
+    m_entryTable->syncFrozenColumns();
     rightLayout->addWidget(m_entryTable, 1);
 
     splitter->addWidget(leftPane);
@@ -250,6 +254,7 @@ IniComparePage::IniComparePage(const ToolServices &services, QWidget *parent)
     connect(editBtn, &QPushButton::clicked, this, &IniComparePage::editSelectedEntry);
     connect(m_ignoreCase, &QCheckBox::toggled, this, [this](bool) { recompare(); });
     connect(sampleBtn, &QPushButton::clicked, this, &IniComparePage::loadSample);
+    connect(m_revertSampleBtn, &QPushButton::clicked, this, &IniComparePage::revertSample);
     connect(exportBtn, &QPushButton::clicked, this, &IniComparePage::exportReport);
     connect(m_searchEdit, &QLineEdit::textChanged, this, [this](const QString &) { rebuildEntryTable(); });
 
@@ -341,6 +346,12 @@ void IniComparePage::setContents(const QString &leftIniText, const QString &righ
 
 void IniComparePage::loadSample()
 {
+    if (!m_sampleLoaded) {
+        m_preSampleLeftPath = m_leftPath->text();
+        m_preSampleRightPath = m_rightPath->text();
+        m_preSampleLeftIni = m_leftDoc.serialize();
+        m_preSampleRightIni = m_rightDoc.serialize();
+    }
     const QString leftIni = QStringLiteral(
         "# 主机 1 模型段配置 (sca_model_conf.ini)\n"
         "[Global]\n"
@@ -371,7 +382,25 @@ void IniComparePage::loadSample()
         "table_no = 402\n");
     setContents(leftIni, rightIni, QStringLiteral("wk1/sca_model_conf.ini"),
                 QStringLiteral("wk2/sca_model_conf.ini"));
+    m_sampleLoaded = true;
+    if (m_revertSampleBtn)
+        m_revertSampleBtn->setEnabled(true);
     m_services.showStatus(StatusState::Info, QStringLiteral("已载入 sca_model_conf.ini 多机配置核对示例"));
+}
+
+void IniComparePage::revertSample()
+{
+    m_leftPath->setText(m_preSampleLeftPath);
+    m_rightPath->setText(m_preSampleRightPath);
+    setContents(m_preSampleLeftIni, m_preSampleRightIni);
+    m_preSampleLeftPath.clear();
+    m_preSampleRightPath.clear();
+    m_preSampleLeftIni.clear();
+    m_preSampleRightIni.clear();
+    m_sampleLoaded = false;
+    if (m_revertSampleBtn)
+        m_revertSampleBtn->setEnabled(false);
+    m_services.showStatus(StatusState::Info, QStringLiteral("已回退 INI 对比示例，恢复载入前配置"));
 }
 
 void IniComparePage::recompare()

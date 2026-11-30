@@ -1,5 +1,6 @@
 #include "tools/deploy/archive_tree_dialog.h"
 
+#include "shell/frozen_views.h"
 #include "shell/page_chrome.h"
 #include "shell/theme.h"
 
@@ -83,16 +84,15 @@ ArchiveTreeDialog::ArchiveTreeDialog(Mode mode, const QVector<Source> &sources, 
     root->addWidget(m_summaryLabel);
 
     // ---- 目录树 ----
-    m_tree = new QTreeWidget;
+    m_tree = new FrozenColumnTreeWidget(1);
     m_tree->setHeaderLabels({QStringLiteral("目录 / 文件名"), QStringLiteral("类型"), QStringLiteral("内含文件数")});
     m_tree->setAlternatingRowColors(true);
     m_tree->setUniformRowHeights(true);
     m_tree->setIndentation(18);
-    m_tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_tree->header()->setSectionResizeMode(1, QHeaderView::Fixed);
-    m_tree->setColumnWidth(1, 68);
-    m_tree->header()->setSectionResizeMode(2, QHeaderView::Fixed);
-    m_tree->setColumnWidth(2, 86);
+    m_tree->setColumnWidth(0, 420);
+    m_tree->setColumnWidth(1, 74);
+    m_tree->setColumnWidth(2, 92);
+    m_tree->syncFrozenColumns();
     root->addWidget(m_tree, 1);
 
     // ---- 底部选中预览与确定/取消 ----
