@@ -19,7 +19,8 @@ enum class StepType
     ExtractArchive = 0, // 解压缩（.tar.gz / .tgz / .tar / .tar.bz2 / .tar.xz / .zip）
     CopyDirectory = 1,  // 目录拷贝（支持合并内容 / 连同源目录名拷贝）
     CopyFile = 2,       // 单文件拷贝
-    Group = 3           // 流程组 / 大流程（容器节点，可包含任意层子步骤或子流程组）
+    Group = 3,          // 流程组 / 大流程（容器节点，可包含任意层子步骤或子流程组）
+    MoveDirectory = 4   // 目录迁移（mv，支持同盘原子迁移与跨分区属性保留迁移）
 };
 
 enum class DirCopyMode
@@ -56,6 +57,8 @@ struct DeployStep
     DirCopyMode dirCopyMode = DirCopyMode::IncludeSelf;
     StepErrorPolicy errorPolicy = StepErrorPolicy::StopOnError;
     bool overwrite = true;
+    QString runAsUser;     // 指定执行用户（空或等于当前系统用户时免密直接执行，如 "root"）
+    QString runAsPassword; // 仅内存会话态保存，绝不持久化写入 plans.json 或日志
     QString note;
     QVector<DeployStep> children; // 仅 type == StepType::Group 时有效，支持多层嵌套
 
@@ -111,10 +114,14 @@ struct StepExecutionRecord
     QStringList logs;
     QString rollbackRootDir;
     QVector<FileRollbackEntry> rollbackEntries;
+    QString movedFromPath; // 仅 MoveDirectory 原子迁移回退使用
+    QString movedToPath;
+    QString runAsUser;
+    QString runAsPassword;
 
     bool canRollback() const
     {
-        return !rollbackEntries.isEmpty()
+        return (!rollbackEntries.isEmpty() || (!movedFromPath.isEmpty() && !movedToPath.isEmpty()))
             && (state == StepRunState::Success || state == StepRunState::Failed || state == StepRunState::Canceled);
     }
 };
@@ -174,6 +181,13 @@ QString stepRunStateName(StepRunState state);
 QString dirCopyModeName(DirCopyMode mode);
 QString errorPolicyName(StepErrorPolicy policy);
 QString verifyStatusName(VerifyItemStatus status);
+
+// 获取当前系统登录用户名（如 nusp），以及判断指定用户是否为当前免密用户。
+QString currentSystemUser();
+bool isCurrentSystemUser(const QString &user);
+
+// 深度克隆节点（含大流程下全部嵌套子节点），为所有克隆节点重新分配唯一 id。
+DeployStep cloneStepWithNewIds(const DeployStep &step, bool appendCopySuffix = true);
 
 // 将多层树形方案展平为有序可执行叶子步骤列表。
 QVector<FlattenedStep> flattenPlanSteps(const DeployPlan &plan);

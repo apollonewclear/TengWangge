@@ -293,6 +293,7 @@ private slots:
     void deploy_largeArchivePipeNoDeadlock();
     void deploy_rollbackErrorPolicyAndHighDensityUi();
     void deploy_attributeCopyFrozenTableAndSampleRevert();
+    void deploy_copyPasteMoveDirAndRunAsSecurity();
     void deploy_uiWorkflowAndScreenshots();
 };
 
@@ -1884,6 +1885,82 @@ void UiTests::deploy_attributeCopyFrozenTableAndSampleRevert()
     QCOMPARE(deployCfg.plans().size(), beforePlans + 1);
     QVERIFY(deployCfg.revertSamplePlan());
     QCOMPARE(deployCfg.plans().size(), beforePlans);
+}
+
+void UiTests::deploy_copyPasteMoveDirAndRunAsSecurity()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    // 1. 大流程与子流程复制粘贴（含递归重新分配唯一 id）
+    PlatformServices platform(DataPaths(dir.path() + QStringLiteral("/pdata")));
+    DeployConfigPage cfg(ToolServices(&platform, QStringLiteral("deploy")));
+    QVERIFY(cfg.loadSamplePlan());
+    const int beforeTopGroups = cfg.plans().at(cfg.currentPlanIndex()).steps.size();
+    const int beforeLeaves = dep::countPlanLeafSteps(cfg.plans().at(cfg.currentPlanIndex()));
+    QVERIFY(cfg.copySelectedStep());
+    QVERIFY(cfg.pasteStep());
+    const dep::DeployPlan &afterPlan = cfg.plans().at(cfg.currentPlanIndex());
+    QCOMPARE(afterPlan.steps.size(), beforeTopGroups + 1);
+    QVERIFY(dep::countPlanLeafSteps(afterPlan) > beforeLeaves);
+    QVERIFY(afterPlan.steps.at(0).id != afterPlan.steps.at(1).id);
+    QVERIFY(afterPlan.steps.at(1).name.contains(QStringLiteral("副本")));
+
+    // 2. 目录迁移 (MoveDirectory / mv) 与原子回退
+    const QString mvSrc = dir.filePath(QStringLiteral("mv_origin/pkg_a"));
+    const QString mvDstParent = dir.filePath(QStringLiteral("mv_target"));
+    QVERIFY(QDir().mkpath(mvSrc) && QDir().mkpath(mvDstParent));
+    {
+        QFile f(QDir(mvSrc).filePath(QStringLiteral("data.txt")));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("moved_payload");
+        f.close();
+    }
+    dep::DeployStep mvStep;
+    mvStep.id = QStringLiteral("mv1");
+    mvStep.name = QStringLiteral("迁移目录 pkg_a");
+    mvStep.type = dep::StepType::MoveDirectory;
+    mvStep.dirCopyMode = dep::DirCopyMode::IncludeSelf;
+    mvStep.sourcePath = mvSrc;
+    mvStep.targetPath = mvDstParent;
+
+    dep::StepExecutionRecord mvRec = dep::executeStep(mvStep, 0, QString(), QString());
+    QCOMPARE(mvRec.state, dep::StepRunState::Success);
+    const QString movedDir = QDir(mvDstParent).filePath(QStringLiteral("pkg_a"));
+    QVERIFY(!QDir(mvSrc).exists());
+    QVERIFY(QFileInfo::exists(QDir(movedDir).filePath(QStringLiteral("data.txt"))));
+    QVERIFY(mvRec.canRollback());
+
+    // 回退迁移：目录精准移回原路径
+    QVERIFY(dep::rollbackStep(&mvRec));
+    QCOMPARE(mvRec.state, dep::StepRunState::RolledBack);
+    QVERIFY(QFileInfo::exists(QDir(mvSrc).filePath(QStringLiteral("data.txt"))));
+    QVERIFY(!QDir(movedDir).exists());
+
+    // 3. 指定用户持久化与密码绝不落盘安全校验
+    dep::DeployPlan secPlan;
+    secPlan.id = QStringLiteral("sec-1");
+    secPlan.name = QStringLiteral("安全持久化测试");
+    dep::DeployStep rootStep;
+    rootStep.id = QStringLiteral("r1");
+    rootStep.name = QStringLiteral("以 root 拷贝");
+    rootStep.type = dep::StepType::CopyFile;
+    rootStep.runAsUser = QStringLiteral("root");
+    rootStep.runAsPassword = QStringLiteral("TopSecret_NeverWriteToDisk!");
+    secPlan.steps = {rootStep};
+
+    const QString secDataDir = dir.filePath(QStringLiteral("sec_data"));
+    QVERIFY(dep::saveDeployPlans(secDataDir, {secPlan}));
+    QFile jsonFile(QDir(secDataDir).filePath(QStringLiteral("deploy/plans.json")));
+    QVERIFY(jsonFile.open(QIODevice::ReadOnly));
+    const QByteArray rawJson = jsonFile.readAll();
+    QVERIFY(rawJson.contains("\"runAsUser\": \"root\""));
+    QVERIFY(!rawJson.contains("TopSecret_NeverWriteToDisk"));
+
+    const QVector<dep::DeployPlan> reloaded = dep::loadDeployPlans(secDataDir);
+    QCOMPARE(reloaded.size(), 1);
+    QCOMPARE(reloaded.at(0).steps.at(0).runAsUser, QStringLiteral("root"));
+    QVERIFY(reloaded.at(0).steps.at(0).runAsPassword.isEmpty());
 }
 
 void UiTests::deploy_uiWorkflowAndScreenshots()

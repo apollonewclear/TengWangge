@@ -14,6 +14,7 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QLabel>
 #include <QMessageBox>
 #include <QMetaObject>
@@ -549,7 +550,41 @@ void DeployExecutePage::startSelectedStep()
 void DeployExecutePage::startStepsExecution(const QVector<int> &stepIndices, const QString &taskTitle)
 {
     const dep::DeployPlan plan = m_plans.at(m_currentPlanIdx);
-    const QVector<dep::FlattenedStep> flat = dep::flattenPlanSteps(plan);
+    QVector<dep::FlattenedStep> flat = dep::flattenPlanSteps(plan);
+
+    // 校验指定非当前用户的步骤密码：优先取配置页内存密码或会话缓存，缺失时弹窗防窥输入（绝不落盘）
+    for (int idx : stepIndices) {
+        if (idx < 0 || idx >= flat.size())
+            continue;
+        dep::FlattenedStep &fs = flat[idx];
+        if (!fs.effectiveEnabled)
+            continue;
+        const QString u = fs.step.runAsUser.trimmed();
+        if (dep::isCurrentSystemUser(u))
+            continue;
+        if (!fs.step.runAsPassword.isEmpty()) {
+            m_sessionUserPasswords.insert(u, fs.step.runAsPassword);
+        } else if (m_sessionUserPasswords.contains(u)) {
+            fs.step.runAsPassword = m_sessionUserPasswords.value(u);
+        } else {
+            bool ok = false;
+            const QString pwd = QInputDialog::getText(
+                this,
+                QStringLiteral("输入执行用户密码"),
+                QStringLiteral("步骤 #%1 (%2) 指定以用户 “%3” 执行。\n请输入密码（防窥显示，仅本会话内存保存）：")
+                    .arg(fs.hierarchyNo, fs.step.name, u),
+                QLineEdit::Password,
+                QString(),
+                &ok);
+            if (!ok || pwd.isEmpty()) {
+                m_services.showStatus(StatusState::Info, QStringLiteral("已取消执行：未提供用户 %1 的密码").arg(u));
+                return;
+            }
+            m_sessionUserPasswords.insert(u, pwd);
+            fs.step.runAsPassword = pwd;
+        }
+    }
+
     const bool stopOnError = m_stopOnErrorCheck->isChecked();
     const bool autoBackup = m_autoBackupCheck->isChecked();
     QString backupRoot;

@@ -19,6 +19,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QShortcut>
 #include <QSplitter>
 #include <QTableWidget>
 #include <QTableWidgetItem>
@@ -160,6 +161,11 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     addStepBtn->setToolTip(QStringLiteral("在当前选中的大流程/流程组内新增执行子步骤（解压/目录拷贝/文件拷贝）"));
     QPushButton *upStepBtn = new QPushButton(QStringLiteral("上移"));
     QPushButton *downStepBtn = new QPushButton(QStringLiteral("下移"));
+    QPushButton *copyStepBtn = new QPushButton(QStringLiteral("复制"));
+    copyStepBtn->setToolTip(QStringLiteral("复制当前选中的大流程（含全部子流程）或子步骤 (Ctrl+C)"));
+    m_pasteStepBtn = new QPushButton(QStringLiteral("粘贴"));
+    m_pasteStepBtn->setToolTip(QStringLiteral("粘贴已复制的大流程或子步骤 (Ctrl+V)"));
+    m_pasteStepBtn->setEnabled(false);
     QPushButton *delStepBtn = ui::makeActionButton(QStringLiteral("删除"), QStringLiteral("delete"));
     QLabel *treeTitle = ui::makeLabel(QStringLiteral("多级流程编排（大流程 → 子流程）"), "paneTitle");
     treeTitle->setWordWrap(false);
@@ -168,6 +174,8 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     stepToolRow->addWidget(addGroupBtn);
     stepToolRow->addWidget(addSubGroupBtn);
     stepToolRow->addWidget(addStepBtn);
+    stepToolRow->addWidget(copyStepBtn);
+    stepToolRow->addWidget(m_pasteStepBtn);
     stepToolRow->addWidget(upStepBtn);
     stepToolRow->addWidget(downStepBtn);
     stepToolRow->addWidget(delStepBtn);
@@ -212,6 +220,7 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     m_stepTypeCombo->addItem(QStringLiteral("流程组（大流程）"), static_cast<int>(dep::StepType::Group));
     m_stepTypeCombo->addItem(QStringLiteral("解压缩"), static_cast<int>(dep::StepType::ExtractArchive));
     m_stepTypeCombo->addItem(QStringLiteral("目录拷贝"), static_cast<int>(dep::StepType::CopyDirectory));
+    m_stepTypeCombo->addItem(QStringLiteral("目录迁移 (mv)"), static_cast<int>(dep::StepType::MoveDirectory));
     m_stepTypeCombo->addItem(QStringLiteral("文件拷贝"), static_cast<int>(dep::StepType::CopyFile));
 
     m_stepNameEdit = new QLineEdit;
@@ -248,6 +257,21 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     m_dirModeCombo = new QComboBox;
     m_dirModeCombo->addItem(QStringLiteral("连同源目录名一起拷贝"), static_cast<int>(dep::DirCopyMode::IncludeSelf));
     m_dirModeCombo->addItem(QStringLiteral("合并目录内容到目标"), static_cast<int>(dep::DirCopyMode::MergeContents));
+
+    m_runAsUserLabel = makeFieldLbl(QStringLiteral("执行用户:"));
+    m_runAsUserCombo = new QComboBox;
+    m_runAsUserCombo->setEditable(true);
+    m_runAsUserCombo->setMinimumWidth(135);
+    const QString curUser = dep::currentSystemUser();
+    m_runAsUserCombo->addItem(QStringLiteral("当前用户 (%1)").arg(curUser), QString());
+    m_runAsUserCombo->addItem(QStringLiteral("root"), QStringLiteral("root"));
+    m_runAsUserCombo->setToolTip(QStringLiteral("默认使用当前用户（免密）；可选择 root 或手动输入其他系统用户名"));
+
+    m_runAsPwdLabel = makeFieldLbl(QStringLiteral("用户密码:"));
+    m_runAsPwdEdit = new QLineEdit;
+    m_runAsPwdEdit->setEchoMode(QLineEdit::Password);
+    m_runAsPwdEdit->setPlaceholderText(QStringLiteral("当前用户无需密码；其他用户在此输入（仅内存保存）"));
+    m_runAsPwdEdit->setEnabled(false);
 
     m_noteEdit = new QLineEdit;
     m_noteEdit->setPlaceholderText(QStringLiteral("可选备注（如阶段说明、覆盖策略）"));
@@ -292,10 +316,15 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     modeBox->addWidget(m_dirModeCombo, 1);
     grid->addLayout(modeBox, 2, 5);
 
-    grid->addWidget(makeFieldLbl(QStringLiteral("备注:")), 3, 0);
-    grid->addWidget(m_noteEdit, 3, 1, 1, 2);
-    grid->addWidget(m_previewLabel, 3, 3, 1, 2);
-    grid->addWidget(saveStepBtn, 3, 5);
+    grid->addWidget(m_runAsUserLabel, 3, 0);
+    grid->addWidget(m_runAsUserCombo, 3, 1);
+    grid->addWidget(m_runAsPwdLabel, 3, 2);
+    grid->addWidget(m_runAsPwdEdit, 3, 3, 1, 3);
+
+    grid->addWidget(makeFieldLbl(QStringLiteral("备注:")), 4, 0);
+    grid->addWidget(m_noteEdit, 4, 1, 1, 2);
+    grid->addWidget(m_previewLabel, 4, 3, 1, 2);
+    grid->addWidget(saveStepBtn, 4, 5);
     grid->setColumnStretch(3, 1);
     rightLayout->addWidget(editorCard);
 
@@ -320,7 +349,19 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     connect(addStepBtn, &QPushButton::clicked, this, &DeployConfigPage::addChildStep);
     connect(upStepBtn, &QPushButton::clicked, this, [this]() { moveStep(-1); });
     connect(downStepBtn, &QPushButton::clicked, this, [this]() { moveStep(1); });
+    connect(copyStepBtn, &QPushButton::clicked, this, [this]() { copySelectedStep(); });
+    connect(m_pasteStepBtn, &QPushButton::clicked, this, [this]() { pasteStep(); });
     connect(delStepBtn, &QPushButton::clicked, this, &DeployConfigPage::deleteStep);
+    auto *copySc = new QShortcut(QKeySequence::Copy, m_stepTree);
+    copySc->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(copySc, &QShortcut::activated, this, [this]() { copySelectedStep(); });
+    auto *pasteSc = new QShortcut(QKeySequence::Paste, m_stepTree);
+    pasteSc->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(pasteSc, &QShortcut::activated, this, [this]() { pasteStep(); });
+    connect(m_runAsUserCombo, &QComboBox::currentTextChanged, this, [this](const QString &) {
+        updateRunAsPasswordState();
+        updatePreviewLabel();
+    });
     connect(saveStepBtn, &QPushButton::clicked, this, &DeployConfigPage::saveCurrentStep);
     connect(m_browseSrcBtn, &QPushButton::clicked, this, &DeployConfigPage::browseSource);
     connect(m_browseDstBtn, &QPushButton::clicked, this, &DeployConfigPage::browseTarget);
@@ -661,10 +702,14 @@ void DeployConfigPage::populateTreeNodes(QTreeWidgetItem *parentItem,
             QString policy;
             if (s.type == dep::StepType::CopyDirectory)
                 policy = dep::dirCopyModeName(s.dirCopyMode);
+            else if (s.type == dep::StepType::MoveDirectory)
+                policy = QStringLiteral("mv·%1").arg(dep::dirCopyModeName(s.dirCopyMode));
             else if (s.type == dep::StepType::CopyFile)
                 policy = s.overwrite ? QStringLiteral("覆盖写入") : QStringLiteral("跳过已有");
             else
                 policy = QStringLiteral("安全解压");
+            if (!dep::isCurrentSystemUser(s.runAsUser))
+                policy = QStringLiteral("[%1] %2").arg(s.runAsUser.trimmed(), policy);
             item->setText(5, policy);
             item->setTextAlignment(5, Qt::AlignCenter);
             item->setText(6, dep::errorPolicyName(s.errorPolicy));
@@ -718,12 +763,23 @@ void DeployConfigPage::loadStepIntoEditor(const QVector<int> &path)
     const int epIdx = m_errorPolicyCombo->findData(static_cast<int>(s->errorPolicy));
     if (epIdx >= 0)
         m_errorPolicyCombo->setCurrentIndex(epIdx);
+    if (dep::isCurrentSystemUser(s->runAsUser)) {
+        m_runAsUserCombo->setCurrentIndex(0);
+    } else {
+        const int uIdx = m_runAsUserCombo->findText(s->runAsUser.trimmed());
+        if (uIdx >= 0)
+            m_runAsUserCombo->setCurrentIndex(uIdx);
+        else
+            m_runAsUserCombo->setEditText(s->runAsUser.trimmed());
+    }
+    m_runAsPwdEdit->setText(s->runAsPassword);
     m_noteEdit->setText(s->note);
     if (QTreeWidgetItem *sel = findItemByPath(path))
         m_stepTree->setCurrentItem(sel);
     m_loadingUi = false;
 
     updateEditorVisibility();
+    updateRunAsPasswordState();
     if (s->type == dep::StepType::ExtractArchive) {
         inspectCurrentArchiveFromCache();
     } else {
@@ -746,6 +802,14 @@ void DeployConfigPage::updateEditorVisibility()
     m_dstEdit->setVisible(!isGrp);
     m_browseDstBtn->setVisible(!isGrp);
 
+    const bool supportsRunAs = (type == dep::StepType::CopyDirectory
+                                || type == dep::StepType::MoveDirectory
+                                || type == dep::StepType::CopyFile);
+    m_runAsUserLabel->setVisible(supportsRunAs);
+    m_runAsUserCombo->setVisible(supportsRunAs);
+    m_runAsPwdLabel->setVisible(supportsRunAs);
+    m_runAsPwdEdit->setVisible(supportsRunAs);
+
     if (isGrp) {
         m_inspectArchiveBtn->setVisible(false);
         m_extractNowBtn->setVisible(false);
@@ -762,9 +826,12 @@ void DeployConfigPage::updateEditorVisibility()
         m_insertVarBtn->setVisible(false);
         m_dirModeLabel->setVisible(false);
         m_dirModeCombo->setVisible(false);
-    } else if (type == dep::StepType::CopyDirectory) {
+    } else if (type == dep::StepType::CopyDirectory || type == dep::StepType::MoveDirectory) {
         m_srcLabel->setText(QStringLiteral("源目录路径:"));
         m_dstLabel->setText(QStringLiteral("目标目录:"));
+        m_dirModeLabel->setText(type == dep::StepType::MoveDirectory
+                                    ? QStringLiteral("迁移方式:")
+                                    : QStringLiteral("拷贝方式:"));
         m_inspectArchiveBtn->setVisible(false);
         m_extractNowBtn->setVisible(false);
         m_cleanExtractBtn->setVisible(false);
@@ -828,17 +895,22 @@ void DeployConfigPage::updatePreviewLabel()
                                         .arg(QFileInfo(src).fileName(), dst));
             m_previewLabel->setToolTip(QString());
         }
-    } else if (type == dep::StepType::CopyDirectory) {
+    } else if (type == dep::StepType::CopyDirectory || type == dep::StepType::MoveDirectory) {
         const auto mode = static_cast<dep::DirCopyMode>(m_dirModeCombo->currentData().toInt());
         const QString dirName = QFileInfo(src).fileName();
+        const QString op = (type == dep::StepType::MoveDirectory) ? QStringLiteral("迁移(mv)") : QStringLiteral("拷贝");
+        const QString u = currentRunAsUserValue();
+        const QString uTag = dep::isCurrentSystemUser(u) ? QString() : QStringLiteral("[%1] ").arg(u);
         if (mode == dep::DirCopyMode::IncludeSelf)
-            m_previewLabel->setText(QStringLiteral("预览：%1/* → %2/%1/*").arg(dirName, dst));
+            m_previewLabel->setText(QStringLiteral("预览 %1%2：%3 → %4/%3").arg(uTag, op, dirName, dst));
         else
-            m_previewLabel->setText(QStringLiteral("预览：%1/* → %2/*").arg(dirName, dst));
+            m_previewLabel->setText(QStringLiteral("预览 %1%2：%3/* → %4/*").arg(uTag, op, dirName, dst));
         m_previewLabel->setToolTip(m_previewLabel->text());
     } else {
-        m_previewLabel->setText(QStringLiteral("预览：%1 → %2")
-                                    .arg(QFileInfo(src).fileName(), dep::resolveFileCopyTarget(src, dst)));
+        const QString u = currentRunAsUserValue();
+        const QString uTag = dep::isCurrentSystemUser(u) ? QString() : QStringLiteral("[%1] ").arg(u);
+        m_previewLabel->setText(QStringLiteral("预览 %1：%2 → %3")
+                                    .arg(uTag, QFileInfo(src).fileName(), dep::resolveFileCopyTarget(src, dst)));
         m_previewLabel->setToolTip(m_previewLabel->text());
     }
 }
@@ -1034,6 +1106,9 @@ void DeployConfigPage::saveCurrentStep()
     s->targetPath = s->isGroup() ? QString() : m_dstEdit->text().trimmed();
     s->dirCopyMode = static_cast<dep::DirCopyMode>(m_dirModeCombo->currentData().toInt());
     s->errorPolicy = static_cast<dep::StepErrorPolicy>(m_errorPolicyCombo->currentData().toInt());
+    const QString u = currentRunAsUserValue();
+    s->runAsUser = dep::isCurrentSystemUser(u) ? QString() : u;
+    s->runAsPassword = s->runAsUser.isEmpty() ? QString() : m_runAsPwdEdit->text();
     s->note = m_noteEdit->text().trimmed();
 
     rebuildPlanTable();
@@ -1076,6 +1151,82 @@ void DeployConfigPage::deleteStep()
     persistAndNotify(QStringLiteral("已删除节点：%1").arg(removed));
 }
 
+bool DeployConfigPage::copySelectedStep()
+{
+    const dep::DeployStep *sel = stepAtPath(m_currentStepPath);
+    if (!sel) {
+        m_services.showStatus(StatusState::Info, QStringLiteral("请先选中要复制的大流程或子流程"));
+        return false;
+    }
+    m_clipboardStep = *sel;
+    if (m_pasteStepBtn)
+        m_pasteStepBtn->setEnabled(true);
+    m_services.showStatus(StatusState::Info,
+                          QStringLiteral("已复制%1：%2（点击“粘贴”或按 Ctrl+V 插入）")
+                              .arg(sel->isGroup() ? QStringLiteral("大流程") : QStringLiteral("子流程"), sel->name));
+    return true;
+}
+
+bool DeployConfigPage::pasteStep()
+{
+    if (!m_clipboardStep.has_value() || m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size()) {
+        m_services.showStatus(StatusState::Info, QStringLiteral("剪贴板为空，请先复制一个大流程或子流程"));
+        return false;
+    }
+
+    const dep::DeployStep cloned = dep::cloneStepWithNewIds(*m_clipboardStep, true);
+    dep::DeployStep *sel = stepAtPath(m_currentStepPath);
+    QVector<int> newPath;
+
+    if (sel && sel->isGroup() && !cloned.isGroup()) {
+        // 选中了大流程且粘贴的是子流程：粘贴到该大流程末尾
+        sel->children.append(cloned);
+        newPath = m_currentStepPath;
+        newPath.append(sel->children.size() - 1);
+    } else if (!m_currentStepPath.isEmpty()) {
+        // 同级紧跟当前节点之后粘贴（大流程贴在大流程后，子流程贴在子流程后）
+        int idx = -1;
+        QVector<dep::DeployStep> *vec = parentVectorAtPath(m_currentStepPath, &idx);
+        if (vec) {
+            const int insertPos = idx + 1;
+            vec->insert(insertPos, cloned);
+            newPath = m_currentStepPath;
+            newPath.last() = insertPos;
+        }
+    } else {
+        m_plans[m_currentPlanIdx].steps.append(cloned);
+        newPath = {m_plans[m_currentPlanIdx].steps.size() - 1};
+    }
+
+    m_currentStepPath = newPath;
+    rebuildPlanTable();
+    rebuildStepTree();
+    loadStepIntoEditor(m_currentStepPath);
+    persistAndNotify(QStringLiteral("已粘贴节点：%1").arg(cloned.name));
+    return true;
+}
+
+QString DeployConfigPage::currentRunAsUserValue() const
+{
+    if (!m_runAsUserCombo)
+        return {};
+    const QString text = m_runAsUserCombo->currentText().trimmed();
+    const QString defaultLabel = QStringLiteral("当前用户 (%1)").arg(dep::currentSystemUser());
+    if (text.isEmpty() || text == defaultLabel || text == dep::currentSystemUser())
+        return {};
+    return text;
+}
+
+void DeployConfigPage::updateRunAsPasswordState()
+{
+    if (!m_runAsPwdEdit)
+        return;
+    const bool needPwd = !dep::isCurrentSystemUser(currentRunAsUserValue());
+    m_runAsPwdEdit->setEnabled(needPwd);
+    if (!needPwd)
+        m_runAsPwdEdit->clear();
+}
+
 void DeployConfigPage::abort()
 {
     if (m_runner)
@@ -1116,7 +1267,7 @@ void DeployConfigPage::browseSource()
         picked = QFileDialog::getOpenFileName(
             this, QStringLiteral("选择安装包压缩文件"), startDir,
             QStringLiteral("压缩包 (*.tar.gz *.tgz *.tar *.tar.bz2 *.tar.xz *.zip);;所有文件 (*)"));
-    } else if (type == dep::StepType::CopyDirectory) {
+    } else if (type == dep::StepType::CopyDirectory || type == dep::StepType::MoveDirectory) {
         picked = QFileDialog::getExistingDirectory(this, QStringLiteral("选择源目录"), startDir);
     } else {
         picked = QFileDialog::getOpenFileName(this, QStringLiteral("选择源文件"), startDir);
@@ -1292,7 +1443,8 @@ void DeployConfigPage::showExtractedSourceDialog()
         return;
 
     const auto curType = static_cast<dep::StepType>(m_stepTypeCombo->currentData().toInt());
-    const ArchiveTreeDialog::Mode dlgMode = (curType == dep::StepType::CopyDirectory)
+    const ArchiveTreeDialog::Mode dlgMode = (curType == dep::StepType::CopyDirectory
+                                             || curType == dep::StepType::MoveDirectory)
         ? ArchiveTreeDialog::Mode::PickDirectory
         : ArchiveTreeDialog::Mode::PickFile;
 

@@ -84,7 +84,7 @@ cd TengWangge-0.1.0-kylin-<arch>
 
 ---
 
-## 5. 发布规范与当前发布记录（v0.1.0，含 POSIX 全属性拷贝、全平台冻结列可调宽、字体统一与全功能示例回退）
+## 5. 发布规范与当前发布记录（v0.1.0，含大流程/子流程复制粘贴、目录迁移 mv 与指定用户防窥提权执行）
 
 > **强制发布规范**：每次代码改动完成后，必须同步刷新并校验 **`x86_64`（全量 + 轻量）与 `ARM64`（全量）双架构免源码部署包**，同步更新本表 SHA-256 与 [docs/CHANGELOG.md](CHANGELOG.md)。
 
@@ -92,6 +92,6 @@ cd TengWangge-0.1.0-kylin-<arch>
 
 | 产物 | 架构 | SHA-256 | 验证状态 |
 | --- | --- | --- | --- |
-| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `33807f8d7e6528baa240128cf70d19d50b455cdafe3cbbe947018afb3ee2a965` | KylinSec 3.5 双模式 + 全量 CTest（含属性拷贝/冻结列/全页面示例回退）通过 |
-| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `e344aeea5fac3bd4c73863475ca3dcfb78fba05776c471f6eaba9098360ade11` | KylinSec 3.5 系统 Qt5 实测通过 |
-| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `d9ccad7e1a5e80385f2d93e071f8acfb6ebefb4a1af2a8e9c418fcc1c29d5b25` | openEuler 22.03 ARM64 全量测试 + `bin/qt.conf` 零泄漏校验通过 |
+| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `7d64318cf815e3386073963990d18af7d52f0f9f97e81a7728b7f5c7cc2072d3` | KylinSec 3.5 双模式 + 全量 CTest（含复制粘贴/目录迁移回退/密码安全不落盘）通过 |
+| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `b453b77478443bf31d1789095f600d0c9d738890794fd1803973c39e6d3a2e3c` | KylinSec 3.5 系统 Qt5 实测通过 |
+| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `f36f70da0bbc242560ce396f38fc221698ab8082dcfe72c755f256284e0de6da` | openEuler 22.03 ARM64 全量测试 + `bin/qt.conf` 零泄漏校验通过 |

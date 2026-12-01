@@ -4,6 +4,7 @@
 #include "core/task_runner.h"
 #include "tools/deploy/deploy_engine.h"
 
+#include <QHash>
 #include <QVector>
 #include <QWidget>
 
@@ -69,6 +70,7 @@ private:
     QVector<dep::DeployPlan> m_plans;
     int m_currentPlanIdx = -1;
     QVector<dep::StepExecutionRecord> m_records;
+    QHash<QString, QString> m_sessionUserPasswords; // 仅本会话内存缓存，绝不落盘
     QString m_lastBackupDir;
     bool m_loadingUi = false;
 

@@ -20,7 +20,13 @@
 
 #ifdef Q_OS_UNIX
 #include <fcntl.h>
+#include <poll.h>
+#include <pwd.h>
+#include <signal.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <termios.h>
 #include <unistd.h>
 #endif
 
@@ -148,6 +154,246 @@ bool runProcessWithCancel(const QString &program, const QStringList &args,
     return true;
 }
 
+QString shellQuote(const QString &raw)
+{
+    QString out = raw;
+    out.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+    return QLatin1Char('\'') + out + QLatin1Char('\'');
+}
+
+#ifdef Q_OS_UNIX
+bool runSuViaPty(const QString &user, const QString &password, const QString &shellCmd,
+                 const std::function<bool()> &isCanceled,
+                 QByteArray *output, bool *wasCanceled, int *outExitCode, QString *error)
+{
+    const int masterFd = ::posix_openpt(O_RDWR | O_NOCTTY);
+    if (masterFd < 0) {
+        if (error)
+            *error = QStringLiteral("无法创建伪终端 (posix_openpt)");
+        return false;
+    }
+    if (::grantpt(masterFd) != 0 || ::unlockpt(masterFd) != 0) {
+        ::close(masterFd);
+        if (error)
+            *error = QStringLiteral("伪终端初始化失败 (grantpt/unlockpt)");
+        return false;
+    }
+    const char *slavePath = ::ptsname(masterFd);
+    if (!slavePath) {
+        ::close(masterFd);
+        if (error)
+            *error = QStringLiteral("无法获取伪终端路径 (ptsname)");
+        return false;
+    }
+
+    const QByteArray userB = user.toLocal8Bit();
+    const QByteArray cmdB = shellCmd.toLocal8Bit();
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        ::close(masterFd);
+        if (error)
+            *error = QStringLiteral("fork 子进程失败");
+        return false;
+    }
+    if (pid == 0) {
+        ::close(masterFd);
+        ::setsid();
+        const int slaveFd = ::open(slavePath, O_RDWR);
+        if (slaveFd < 0)
+            _exit(126);
+#ifdef TIOCSCTTY
+        ::ioctl(slaveFd, TIOCSCTTY, 0);
+#endif
+        struct termios tio;
+        if (::tcgetattr(slaveFd, &tio) == 0) {
+            tio.c_lflag &= ~static_cast<tcflag_t>(ECHO);
+            ::tcsetattr(slaveFd, TCSANOW, &tio);
+        }
+        ::dup2(slaveFd, STDIN_FILENO);
+        ::dup2(slaveFd, STDOUT_FILENO);
+        ::dup2(slaveFd, STDERR_FILENO);
+        if (slaveFd > STDERR_FILENO)
+            ::close(slaveFd);
+
+        ::setenv("LC_ALL", "C", 1);
+        ::setenv("LANG", "C", 1);
+        ::execlp("su", "su", userB.constData(), "-c", cmdB.constData(), static_cast<char *>(nullptr));
+        _exit(127);
+    }
+
+    const int flags = ::fcntl(masterFd, F_GETFL, 0);
+    if (flags >= 0)
+        ::fcntl(masterFd, F_SETFL, flags | O_NONBLOCK);
+
+    QByteArray acc;
+    bool sentPwd = false;
+    QElapsedTimer waitTimer;
+    waitTimer.start();
+    int status = 0;
+    bool exited = false;
+
+    while (!exited) {
+        struct pollfd pfd;
+        pfd.fd = masterFd;
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+        const int pr = ::poll(&pfd, 1, 80);
+        if (pr > 0 && (pfd.revents & POLLIN)) {
+            char buf[2048];
+            const ssize_t n = ::read(masterFd, buf, sizeof(buf));
+            if (n > 0) {
+                acc.append(buf, static_cast<int>(n));
+                if (!sentPwd && (acc.contains("Password") || acc.contains("password") || acc.contains("密码") || acc.contains(":"))) {
+                    const QByteArray pwdLine = password.toLocal8Bit() + "\n";
+                    if (::write(masterFd, pwdLine.constData(), static_cast<size_t>(pwdLine.size())) >= 0)
+                        sentPwd = true;
+                }
+            }
+        } else if (!sentPwd && waitTimer.elapsed() >= 250) {
+            const QByteArray pwdLine = password.toLocal8Bit() + "\n";
+            if (::write(masterFd, pwdLine.constData(), static_cast<size_t>(pwdLine.size())) >= 0)
+                sentPwd = true;
+        }
+
+        if (isCanceled && isCanceled()) {
+            ::kill(pid, SIGTERM);
+            ::waitpid(pid, &status, 0);
+            ::close(masterFd);
+            if (wasCanceled)
+                *wasCanceled = true;
+            if (error)
+                *error = QStringLiteral("已取消提权命令执行");
+            return false;
+        }
+
+        const pid_t wr = ::waitpid(pid, &status, WNOHANG);
+        if (wr == pid)
+            exited = true;
+    }
+
+    // 排空剩余输出
+    char tail[2048];
+    for (;;) {
+        const ssize_t n = ::read(masterFd, tail, sizeof(tail));
+        if (n <= 0)
+            break;
+        acc.append(tail, static_cast<int>(n));
+    }
+    ::close(masterFd);
+
+    if (output)
+        *output = acc;
+    const int code = WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+    if (outExitCode)
+        *outExitCode = code;
+    if (code != 0) {
+        if (error) {
+            QString msg = QString::fromLocal8Bit(acc).trimmed();
+            msg.remove(QStringLiteral("Password:"));
+            msg = msg.trimmed();
+            *error = QStringLiteral("以用户 %1 执行失败（退出码 %2）%3")
+                         .arg(user)
+                         .arg(code)
+                         .arg(msg.isEmpty() ? QString() : QStringLiteral("：%1").arg(msg));
+        }
+        return false;
+    }
+    return true;
+}
+#endif
+
+// 以指定系统用户执行 shell 命令：优先通过 POSIX PTY 调用 su（支持 root 密码且不依赖 sudoers），
+// 若 su 认证失败则自动回退尝试 sudo -S -u <user>（支持当前用户的 sudo 密码）。
+bool runShellAsUser(const QString &user, const QString &password, const QString &shellCmd,
+                    const std::function<bool()> &isCanceled,
+                    QByteArray *stdOut, QByteArray *stdErr,
+                    bool *wasCanceled, QString *error)
+{
+#ifdef Q_OS_UNIX
+    QByteArray suOut;
+    int suCode = 0;
+    QString suErr;
+    if (runSuViaPty(user, password, shellCmd, isCanceled, &suOut, wasCanceled, &suCode, &suErr)) {
+        if (stdOut)
+            *stdOut = suOut;
+        return true;
+    }
+    if (wasCanceled && *wasCanceled) {
+        if (error)
+            *error = suErr;
+        return false;
+    }
+
+    // 若 su 认证失败，回退尝试 sudo -S -k -p "" -u <user>
+    QProcess proc;
+    proc.start(QStringLiteral("sudo"),
+               {QStringLiteral("-S"), QStringLiteral("-k"), QStringLiteral("-p"), QString(),
+                QStringLiteral("-u"), user, QStringLiteral("--"),
+                QStringLiteral("sh"), QStringLiteral("-c"), shellCmd});
+    if (!proc.waitForStarted(5000)) {
+        if (error)
+            *error = suErr;
+        return false;
+    }
+    const QByteArray pwdLine = password.toLocal8Bit() + "\n";
+    proc.write(pwdLine);
+    proc.closeWriteChannel();
+
+    QByteArray outBuf;
+    QByteArray errBuf;
+    auto drain = [&]() {
+        const QByteArray co = proc.readAllStandardOutput();
+        if (!co.isEmpty() && stdOut)
+            outBuf.append(co);
+        const QByteArray ce = proc.readAllStandardError();
+        if (!ce.isEmpty())
+            errBuf.append(ce);
+    };
+    while (proc.state() != QProcess::NotRunning) {
+        proc.waitForReadyRead(80);
+        drain();
+        if (isCanceled && isCanceled()) {
+            proc.terminate();
+            if (!proc.waitForFinished(1000))
+                proc.kill();
+            proc.waitForFinished(500);
+            drain();
+            if (wasCanceled)
+                *wasCanceled = true;
+            if (error)
+                *error = QStringLiteral("已取消提权命令执行");
+            return false;
+        }
+        if (proc.state() != QProcess::NotRunning && proc.waitForFinished(40))
+            break;
+    }
+    drain();
+    if (stdOut)
+        *stdOut = outBuf;
+    if (stdErr)
+        *stdErr = errBuf;
+    if (proc.exitStatus() == QProcess::NormalExit && proc.exitCode() == 0)
+        return true;
+
+    if (error) {
+        const QString sudoMsg = QString::fromLocal8Bit(errBuf).trimmed();
+        *error = suErr + (sudoMsg.isEmpty() ? QString() : QStringLiteral(" | sudo回退失败：%1").arg(sudoMsg));
+    }
+    return false;
+#else
+    Q_UNUSED(user);
+    Q_UNUSED(password);
+    Q_UNUSED(shellCmd);
+    Q_UNUSED(isCanceled);
+    Q_UNUSED(stdOut);
+    Q_UNUSED(stdErr);
+    Q_UNUSED(wasCanceled);
+    if (error)
+        *error = QStringLiteral("当前平台不支持切换系统用户执行");
+    return false;
+#endif
+}
+
 bool backupExistingTarget(const QString &targetPath, const QString &backupRoot,
                           QString *outBackupPath, QString *error)
 {
@@ -267,6 +513,8 @@ QJsonObject stepToJson(const DeployStep &s)
     o.insert(QStringLiteral("dirCopyMode"), static_cast<int>(s.dirCopyMode));
     o.insert(QStringLiteral("errorPolicy"), static_cast<int>(s.errorPolicy));
     o.insert(QStringLiteral("overwrite"), s.overwrite);
+    if (!s.runAsUser.trimmed().isEmpty())
+        o.insert(QStringLiteral("runAsUser"), s.runAsUser.trimmed());
     o.insert(QStringLiteral("note"), s.note);
     if (!s.children.isEmpty()) {
         QJsonArray ch;
@@ -285,7 +533,7 @@ DeployStep stepFromJson(const QJsonObject &o)
         s.id = QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
     s.name = o.value(QStringLiteral("name")).toString();
     const int t = o.value(QStringLiteral("type")).toInt(0);
-    s.type = (t >= 0 && t <= 3) ? static_cast<StepType>(t) : StepType::ExtractArchive;
+    s.type = (t >= 0 && t <= 4) ? static_cast<StepType>(t) : StepType::ExtractArchive;
     s.enabled = o.value(QStringLiteral("enabled")).toBool(true);
     s.sourcePath = o.value(QStringLiteral("sourcePath")).toString();
     s.targetPath = o.value(QStringLiteral("targetPath")).toString();
@@ -294,6 +542,7 @@ DeployStep stepFromJson(const QJsonObject &o)
     const int ep = o.value(QStringLiteral("errorPolicy")).toInt(static_cast<int>(StepErrorPolicy::StopOnError));
     s.errorPolicy = (ep == 1) ? StepErrorPolicy::SkipOnError : StepErrorPolicy::StopOnError;
     s.overwrite = o.value(QStringLiteral("overwrite")).toBool(true);
+    s.runAsUser = o.value(QStringLiteral("runAsUser")).toString().trimmed();
     s.note = o.value(QStringLiteral("note")).toString();
     const QJsonArray ch = o.value(QStringLiteral("children")).toArray();
     for (const QJsonValue &v : ch) {
@@ -370,6 +619,44 @@ bool collectStepMappings(const DeployStep &step, const QString &lastExtractDir,
         return true;
     }
 
+    if (step.type == StepType::MoveDirectory) {
+        const QFileInfo srcFi(src);
+        const QString effectiveDstRoot = (step.dirCopyMode == DirCopyMode::IncludeSelf)
+            ? QDir(dst).filePath(srcFi.fileName())
+            : dst;
+        // 若源目录仍在（未迁移），按源目录枚举；若已迁移完毕，按目标目录枚举并标为存在校验
+        const bool srcStillExists = srcFi.exists() && srcFi.isDir();
+        const QString scanRoot = srcStillExists ? src : effectiveDstRoot;
+        if (!QFileInfo(scanRoot).exists() || !QFileInfo(scanRoot).isDir()) {
+            if (error)
+                *error = QStringLiteral("迁移源目录与目标目录均不存在：%1").arg(src);
+            return false;
+        }
+        const QDir baseDir(scanRoot);
+        const QDir dstRoot(effectiveDstRoot);
+        QDirIterator it(scanRoot, QDir::Files | QDir::System | QDir::NoDotAndDotDot,
+                        QDirIterator::Subdirectories);
+        QStringList rels;
+        while (it.hasNext()) {
+            it.next();
+            const QFileInfo fi = it.fileInfo();
+            if (fi.isDir() && !fi.isSymLink())
+                continue;
+            rels.append(QDir::cleanPath(baseDir.relativeFilePath(fi.filePath())));
+        }
+        std::sort(rels.begin(), rels.end());
+        for (const QString &rel : rels) {
+            TargetMapping m;
+            m.sourcePath = srcStillExists
+                ? normalizeCleanPath(baseDir.filePath(rel))
+                : QStringLiteral("(mv) %1").arg(rel);
+            m.targetPath = normalizeCleanPath(dstRoot.filePath(rel));
+            m.fromArchive = !srcStillExists;
+            outMappings->append(m);
+        }
+        return true;
+    }
+
     if (step.type == StepType::CopyDirectory) {
         const QFileInfo srcFi(src);
         if (!srcFi.exists() || !srcFi.isDir()) {
@@ -438,8 +725,40 @@ QString stepTypeName(StepType type)
     case StepType::CopyDirectory: return QStringLiteral("目录拷贝");
     case StepType::CopyFile: return QStringLiteral("文件拷贝");
     case StepType::Group: return QStringLiteral("流程组");
+    case StepType::MoveDirectory: return QStringLiteral("目录迁移");
     }
     return QStringLiteral("未知");
+}
+
+QString currentSystemUser()
+{
+#ifdef Q_OS_UNIX
+    if (struct passwd *pw = ::getpwuid(::geteuid())) {
+        if (pw->pw_name && pw->pw_name[0] != '\0')
+            return QString::fromLocal8Bit(pw->pw_name);
+    }
+#endif
+    const QString envUser = qEnvironmentVariable("USER");
+    return envUser.isEmpty() ? QStringLiteral("nusp") : envUser;
+}
+
+bool isCurrentSystemUser(const QString &user)
+{
+    const QString u = user.trimmed();
+    return u.isEmpty() || u == currentSystemUser();
+}
+
+DeployStep cloneStepWithNewIds(const DeployStep &step, bool appendCopySuffix)
+{
+    DeployStep copy = step;
+    copy.id = QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
+    if (appendCopySuffix && !copy.name.isEmpty())
+        copy.name += QStringLiteral(" (副本)");
+    copy.children.clear();
+    copy.children.reserve(step.children.size());
+    for (const DeployStep &c : step.children)
+        copy.children.append(cloneStepWithNewIds(c, false));
+    return copy;
 }
 
 QString stepRunStateName(StepRunState state)
@@ -915,7 +1234,7 @@ QStringList preflightCheck(const DeployPlan &plan)
             simulatedExtractDir = resolveStepPath(s.targetPath, simulatedExtractDir);
             hasEarlierExtract = true;
         } else if (!usesExtractVar || !hasEarlierExtract) {
-            if (s.type == StepType::CopyDirectory) {
+            if (s.type == StepType::CopyDirectory || s.type == StepType::MoveDirectory) {
                 const QFileInfo fi(src);
                 if (!fi.exists() || !fi.isDir())
                     issues.append(QStringLiteral("%1：源目录不存在：%2").arg(prefix, src));
@@ -949,6 +1268,8 @@ StepExecutionRecord executeStep(
     rec.stepId = step.id;
     rec.stepName = step.name;
     rec.type = step.type;
+    rec.runAsUser = step.runAsUser.trimmed();
+    rec.runAsPassword = step.runAsPassword;
     rec.startTime = QDateTime::currentDateTime();
 
     auto log = [&](const QString &msg) {
@@ -976,8 +1297,12 @@ StepExecutionRecord executeStep(
         ? QString()
         : QDir(backupRoot).filePath(QStringLiteral("step_%1").arg(flatStepIndex));
     const QString grpTag = groupPath.isEmpty() ? QString() : QStringLiteral(" [%1]").arg(groupPath);
-    log(QStringLiteral("开始执行 #%1%2 [%3] %4")
-            .arg(rec.hierarchyNo, grpTag, stepTypeName(step.type), step.name));
+    const bool usePrivileged = !isCurrentSystemUser(step.runAsUser);
+    const QString userTag = usePrivileged
+        ? QStringLiteral("（执行用户：%1）").arg(step.runAsUser.trimmed())
+        : QString();
+    log(QStringLiteral("开始执行 #%1%2 [%3] %4%5")
+            .arg(rec.hierarchyNo, grpTag, stepTypeName(step.type), step.name, userTag));
     log(QStringLiteral("源路径：%1").arg(src));
     log(QStringLiteral("目标路径：%1").arg(dst));
 
@@ -1052,9 +1377,167 @@ StepExecutionRecord executeStep(
         return rec;
     }
 
+    if (step.type == StepType::MoveDirectory) {
+        const QFileInfo srcFi(src);
+        if (!usePrivileged && (!srcFi.exists() || !srcFi.isDir())) {
+            rec.state = StepRunState::Failed;
+            rec.errorMessage = QStringLiteral("迁移源目录不存在：%1").arg(src);
+            rec.summary = rec.errorMessage;
+            log(QStringLiteral("失败：%1").arg(rec.errorMessage));
+            rec.elapsedMs = timer.elapsed();
+            rec.endTime = QDateTime::currentDateTime();
+            return rec;
+        }
+        const QString effectiveDstRoot = (step.dirCopyMode == DirCopyMode::IncludeSelf)
+            ? QDir(dst).filePath(srcFi.fileName())
+            : dst;
+
+        if (usePrivileged) {
+            if (step.runAsPassword.isEmpty()) {
+                rec.state = StepRunState::Failed;
+                rec.errorMessage = QStringLiteral("指定以用户 %1 执行，但未输入密码").arg(step.runAsUser.trimmed());
+                rec.summary = rec.errorMessage;
+                log(QStringLiteral("失败：%1").arg(rec.errorMessage));
+                rec.elapsedMs = timer.elapsed();
+                rec.endTime = QDateTime::currentDateTime();
+                return rec;
+            }
+            const QString cmd = (step.dirCopyMode == DirCopyMode::IncludeSelf)
+                ? QStringLiteral("mkdir -p %1 && mv -f %2 %3")
+                      .arg(shellQuote(QFileInfo(effectiveDstRoot).dir().absolutePath()),
+                           shellQuote(src), shellQuote(effectiveDstRoot))
+                : QStringLiteral("mkdir -p %1 && cp -a %2/. %1/ && rm -rf %2")
+                      .arg(shellQuote(effectiveDstRoot), shellQuote(src));
+            QByteArray stdOut, stdErr;
+            bool canceled = false;
+            QString err;
+            if (!runShellAsUser(step.runAsUser.trimmed(), step.runAsPassword, cmd,
+                                isCanceled, &stdOut, &stdErr, &canceled, &err)) {
+                rec.state = canceled ? StepRunState::Canceled : StepRunState::Failed;
+                rec.errorMessage = err;
+                rec.summary = err;
+                log(QStringLiteral("失败：%1").arg(err));
+            } else {
+                rec.state = StepRunState::Success;
+                if (step.dirCopyMode == DirCopyMode::IncludeSelf) {
+                    rec.movedFromPath = src;
+                    rec.movedToPath = effectiveDstRoot;
+                }
+                rec.summary = QStringLiteral("已以用户 %1 迁移目录 → %2").arg(step.runAsUser.trimmed(), effectiveDstRoot);
+                log(rec.summary);
+            }
+            rec.elapsedMs = timer.elapsed();
+            rec.endTime = QDateTime::currentDateTime();
+            return rec;
+        }
+
+        // 当前用户直接迁移：IncludeSelf 且目标尚不存在时优先 O(1) 原子 rename
+        if (step.dirCopyMode == DirCopyMode::IncludeSelf && !QFileInfo::exists(effectiveDstRoot)) {
+            const QDir parentDir = QFileInfo(effectiveDstRoot).dir();
+            if (!parentDir.exists() && !parentDir.mkpath(QStringLiteral("."))) {
+                rec.state = StepRunState::Failed;
+                rec.errorMessage = QStringLiteral("无法创建目标父目录：%1").arg(parentDir.absolutePath());
+                rec.summary = rec.errorMessage;
+                log(QStringLiteral("失败：%1").arg(rec.errorMessage));
+                rec.elapsedMs = timer.elapsed();
+                rec.endTime = QDateTime::currentDateTime();
+                return rec;
+            }
+            if (QDir().rename(src, effectiveDstRoot)) {
+                int movedFiles = 0;
+                QDirIterator cntIt(effectiveDstRoot, QDir::Files | QDir::System | QDir::NoDotAndDotDot,
+                                   QDirIterator::Subdirectories);
+                while (cntIt.hasNext()) {
+                    cntIt.next();
+                    ++movedFiles;
+                }
+                rec.state = StepRunState::Success;
+                rec.filesProcessed = movedFiles;
+                rec.movedFromPath = src;
+                rec.movedToPath = effectiveDstRoot;
+                rec.summary = QStringLiteral("目录原子迁移完成（%1 个文件）→ %2").arg(movedFiles).arg(effectiveDstRoot);
+                log(rec.summary);
+                rec.elapsedMs = timer.elapsed();
+                rec.endTime = QDateTime::currentDateTime();
+                return rec;
+            }
+        }
+
+        // 跨分区或合并内容迁移：带属性拷贝全部文件与目录 + 删除源目录
+        if (!QDir().mkpath(effectiveDstRoot)) {
+            rec.state = StepRunState::Failed;
+            rec.errorMessage = QStringLiteral("无法创建目标目录：%1").arg(effectiveDstRoot);
+            rec.summary = rec.errorMessage;
+            log(QStringLiteral("失败：%1").arg(rec.errorMessage));
+            rec.elapsedMs = timer.elapsed();
+            rec.endTime = QDateTime::currentDateTime();
+            return rec;
+        }
+        rec.rollbackRootDir = QFileInfo(effectiveDstRoot).absoluteFilePath();
+        const QDir srcRoot(src);
+        const QDir dstRoot(effectiveDstRoot);
+        QVector<QPair<QString, QString>> dirPairs;
+        dirPairs.append({src, effectiveDstRoot});
+        {
+            QDirIterator dirIt(src, QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+            while (dirIt.hasNext()) {
+                dirIt.next();
+                const QString relDir = QDir::cleanPath(srcRoot.relativeFilePath(dirIt.filePath()));
+                const QString targetDir = dstRoot.filePath(relDir);
+                QDir().mkpath(targetDir);
+                dirPairs.append({dirIt.filePath(), targetDir});
+            }
+        }
+        QDirIterator it(src, QDir::Files | QDir::System | QDir::NoDotAndDotDot,
+                        QDirIterator::Subdirectories);
+        int count = 0;
+        while (it.hasNext()) {
+            if (isCanceled && isCanceled()) {
+                rec.state = StepRunState::Canceled;
+                rec.filesProcessed = count;
+                rec.summary = QStringLiteral("已取消（已迁移 %1 个文件）").arg(count);
+                log(rec.summary);
+                rec.elapsedMs = timer.elapsed();
+                rec.endTime = QDateTime::currentDateTime();
+                return rec;
+            }
+            it.next();
+            const QFileInfo fi = it.fileInfo();
+            if (fi.isDir() && !fi.isSymLink())
+                continue;
+            const QString rel = QDir::cleanPath(srcRoot.relativeFilePath(fi.filePath()));
+            const QString targetFile = dstRoot.filePath(rel);
+            QString err;
+            if (!copySingleFilePreservingMeta(fi.filePath(), targetFile, step.overwrite,
+                                              stepBackupRoot, &rec.rollbackEntries, &err)) {
+                rec.state = StepRunState::Failed;
+                rec.errorMessage = err;
+                rec.filesProcessed = count;
+                rec.summary = err;
+                log(QStringLiteral("失败：%1").arg(err));
+                rec.elapsedMs = timer.elapsed();
+                rec.endTime = QDateTime::currentDateTime();
+                return rec;
+            }
+            ++count;
+        }
+        for (int di = dirPairs.size() - 1; di >= 0; --di)
+            copyPosixAttributes(dirPairs.at(di).first, dirPairs.at(di).second);
+        QDir(src).removeRecursively();
+        rec.state = StepRunState::Success;
+        rec.filesProcessed = count;
+        rec.summary = QStringLiteral("目录迁移完成，共 %1 个文件（%2）")
+                          .arg(count)
+                          .arg(dirCopyModeName(step.dirCopyMode));
+        log(rec.summary);
+        rec.elapsedMs = timer.elapsed();
+        rec.endTime = QDateTime::currentDateTime();
+        return rec;
+    }
+
     if (step.type == StepType::CopyDirectory) {
         const QFileInfo srcFi(src);
-        if (!srcFi.exists() || !srcFi.isDir()) {
+        if (!usePrivileged && (!srcFi.exists() || !srcFi.isDir())) {
             rec.state = StepRunState::Failed;
             rec.errorMessage = QStringLiteral("源目录不存在：%1").arg(src);
             rec.summary = rec.errorMessage;
@@ -1066,6 +1549,38 @@ StepExecutionRecord executeStep(
         const QString effectiveDstRoot = (step.dirCopyMode == DirCopyMode::IncludeSelf)
             ? QDir(dst).filePath(srcFi.fileName())
             : dst;
+
+        if (usePrivileged) {
+            if (step.runAsPassword.isEmpty()) {
+                rec.state = StepRunState::Failed;
+                rec.errorMessage = QStringLiteral("指定以用户 %1 执行，但未输入密码").arg(step.runAsUser.trimmed());
+                rec.summary = rec.errorMessage;
+                log(QStringLiteral("失败：%1").arg(rec.errorMessage));
+                rec.elapsedMs = timer.elapsed();
+                rec.endTime = QDateTime::currentDateTime();
+                return rec;
+            }
+            const QString flag = step.overwrite ? QStringLiteral("-a") : QStringLiteral("-an");
+            const QString cmd = QStringLiteral("mkdir -p %1 && cp %2 %3/. %1/")
+                                    .arg(shellQuote(effectiveDstRoot), flag, shellQuote(src));
+            QByteArray stdOut, stdErr;
+            bool canceled = false;
+            QString err;
+            if (!runShellAsUser(step.runAsUser.trimmed(), step.runAsPassword, cmd,
+                                isCanceled, &stdOut, &stdErr, &canceled, &err)) {
+                rec.state = canceled ? StepRunState::Canceled : StepRunState::Failed;
+                rec.errorMessage = err;
+                rec.summary = err;
+                log(QStringLiteral("失败：%1").arg(err));
+            } else {
+                rec.state = StepRunState::Success;
+                rec.summary = QStringLiteral("已以用户 %1 带属性拷贝目录 → %2").arg(step.runAsUser.trimmed(), effectiveDstRoot);
+                log(rec.summary);
+            }
+            rec.elapsedMs = timer.elapsed();
+            rec.endTime = QDateTime::currentDateTime();
+            return rec;
+        }
         if (!QDir().mkpath(effectiveDstRoot)) {
             rec.state = StepRunState::Failed;
             rec.errorMessage = QStringLiteral("无法创建目标目录：%1").arg(effectiveDstRoot);
@@ -1140,6 +1655,40 @@ StepExecutionRecord executeStep(
 
     // CopyFile
     const QString targetFile = resolveFileCopyTarget(src, dst);
+    if (usePrivileged) {
+        if (step.runAsPassword.isEmpty()) {
+            rec.state = StepRunState::Failed;
+            rec.errorMessage = QStringLiteral("指定以用户 %1 执行，但未输入密码").arg(step.runAsUser.trimmed());
+            rec.summary = rec.errorMessage;
+            log(QStringLiteral("失败：%1").arg(rec.errorMessage));
+            rec.elapsedMs = timer.elapsed();
+            rec.endTime = QDateTime::currentDateTime();
+            return rec;
+        }
+        const QString flag = step.overwrite ? QStringLiteral("-a") : QStringLiteral("-an");
+        const QString cmd = QStringLiteral("mkdir -p %1 && cp %2 %3 %4")
+                                .arg(shellQuote(QFileInfo(targetFile).dir().absolutePath()),
+                                     flag, shellQuote(src), shellQuote(targetFile));
+        QByteArray stdOut, stdErr;
+        bool canceled = false;
+        QString err;
+        if (!runShellAsUser(step.runAsUser.trimmed(), step.runAsPassword, cmd,
+                            isCanceled, &stdOut, &stdErr, &canceled, &err)) {
+            rec.state = canceled ? StepRunState::Canceled : StepRunState::Failed;
+            rec.errorMessage = err;
+            rec.summary = err;
+            log(QStringLiteral("失败：%1").arg(err));
+        } else {
+            rec.state = StepRunState::Success;
+            rec.filesProcessed = 1;
+            rec.summary = QStringLiteral("已以用户 %1 带属性拷贝文件 → %2").arg(step.runAsUser.trimmed(), targetFile);
+            log(rec.summary);
+        }
+        rec.elapsedMs = timer.elapsed();
+        rec.endTime = QDateTime::currentDateTime();
+        return rec;
+    }
+
     rec.rollbackRootDir = QFileInfo(targetFile).dir().absolutePath();
     QString err;
     if (!copySingleFilePreservingMeta(src, targetFile, step.overwrite,
@@ -1183,6 +1732,41 @@ bool rollbackStep(StepExecutionRecord *record,
             *error = msg;
         log(msg);
         return false;
+    }
+
+    // 原子目录迁移回退：直接把目录移回原位置
+    if (!record->movedFromPath.isEmpty() && !record->movedToPath.isEmpty()) {
+        log(QStringLiteral("开始回退目录迁移：%1 → %2").arg(record->movedToPath, record->movedFromPath));
+        bool ok = false;
+        QString err;
+        if (!isCurrentSystemUser(record->runAsUser)) {
+            const QString cmd = QStringLiteral("mkdir -p %1 && mv -f %2 %3")
+                                    .arg(shellQuote(QFileInfo(record->movedFromPath).dir().absolutePath()),
+                                         shellQuote(record->movedToPath),
+                                         shellQuote(record->movedFromPath));
+            QByteArray so, se;
+            bool canceled = false;
+            ok = runShellAsUser(record->runAsUser, record->runAsPassword, cmd, {}, &so, &se, &canceled, &err);
+        } else {
+            const QDir parentDir = QFileInfo(record->movedFromPath).dir();
+            if (!parentDir.exists())
+                parentDir.mkpath(QStringLiteral("."));
+            ok = QDir().rename(record->movedToPath, record->movedFromPath);
+            if (!ok)
+                err = QStringLiteral("无法将目录移回原路径：%1").arg(record->movedFromPath);
+        }
+        if (!ok) {
+            if (error)
+                *error = err;
+            log(QStringLiteral("回退失败：%1").arg(err));
+            return false;
+        }
+        record->state = StepRunState::RolledBack;
+        record->summary = QStringLiteral("已回退目录迁移 → %1").arg(record->movedFromPath);
+        record->movedFromPath.clear();
+        record->movedToPath.clear();
+        log(record->summary);
+        return true;
     }
 
     int restoredCount = 0;

@@ -8,6 +8,7 @@
 #include <QMutex>
 #include <QVector>
 #include <QWidget>
+#include <optional>
 
 class QCheckBox;
 class QComboBox;
@@ -34,6 +35,8 @@ public:
     void reloadPlans();
     bool loadSamplePlan();
     bool revertSamplePlan();
+    bool copySelectedStep();
+    bool pasteStep();
     void abort();
     const QVector<dep::DeployPlan> &plans() const { return m_plans; }
     int currentPlanIndex() const { return m_currentPlanIdx; }
@@ -68,6 +71,8 @@ private:
     void saveCurrentStep();
     void moveStep(int delta);
     void deleteStep();
+    void updateRunAsPasswordState();
+    QString currentRunAsUserValue() const;
     void browseSource();
     void browseTarget();
     void setAsyncButtonsEnabled(bool enabled);
@@ -108,7 +113,9 @@ private:
 
     QString m_preSamplePlanId;
     bool m_sampleLoaded = false;
+    std::optional<dep::DeployStep> m_clipboardStep;
     QPushButton *m_revertSampleBtn = nullptr;
+    QPushButton *m_pasteStepBtn = nullptr;
     FrozenColumnTableWidget *m_planTable = nullptr;
     QLineEdit *m_planNameEdit = nullptr;
     QCheckBox *m_stopOnErrorCheck = nullptr;
@@ -133,6 +140,10 @@ private:
     QPushButton *m_browseDstBtn = nullptr;
     QLabel *m_dirModeLabel = nullptr;
     QComboBox *m_dirModeCombo = nullptr;
+    QLabel *m_runAsUserLabel = nullptr;
+    QComboBox *m_runAsUserCombo = nullptr;
+    QLabel *m_runAsPwdLabel = nullptr;
+    QLineEdit *m_runAsPwdEdit = nullptr;
     QLineEdit *m_noteEdit = nullptr;
     QLabel *m_previewLabel = nullptr;
 };
