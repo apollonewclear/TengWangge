@@ -221,6 +221,7 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     m_stepTypeCombo->addItem(QStringLiteral("解压缩"), static_cast<int>(dep::StepType::ExtractArchive));
     m_stepTypeCombo->addItem(QStringLiteral("目录拷贝"), static_cast<int>(dep::StepType::CopyDirectory));
     m_stepTypeCombo->addItem(QStringLiteral("目录迁移 (mv)"), static_cast<int>(dep::StepType::MoveDirectory));
+    m_stepTypeCombo->addItem(QStringLiteral("新建目录 (mkdir)"), static_cast<int>(dep::StepType::CreateDirectory));
     m_stepTypeCombo->addItem(QStringLiteral("文件拷贝"), static_cast<int>(dep::StepType::CopyFile));
 
     m_stepNameEdit = new QLineEdit;
@@ -695,7 +696,7 @@ void DeployConfigPage::populateTreeNodes(QTreeWidgetItem *parentItem,
             item->setTextAlignment(6, Qt::AlignCenter);
             populateTreeNodes(item, s.children, myPath, myNo);
         } else {
-            item->setText(3, s.sourcePath);
+            item->setText(3, s.type == dep::StepType::CreateDirectory ? QStringLiteral("—") : s.sourcePath);
             item->setToolTip(3, s.sourcePath);
             item->setText(4, s.targetPath);
             item->setToolTip(4, s.targetPath);
@@ -704,6 +705,8 @@ void DeployConfigPage::populateTreeNodes(QTreeWidgetItem *parentItem,
                 policy = dep::dirCopyModeName(s.dirCopyMode);
             else if (s.type == dep::StepType::MoveDirectory)
                 policy = QStringLiteral("mv·%1").arg(dep::dirCopyModeName(s.dirCopyMode));
+            else if (s.type == dep::StepType::CreateDirectory)
+                policy = QStringLiteral("递归创建");
             else if (s.type == dep::StepType::CopyFile)
                 policy = s.overwrite ? QStringLiteral("覆盖写入") : QStringLiteral("跳过已有");
             else
@@ -791,26 +794,30 @@ void DeployConfigPage::updateEditorVisibility()
 {
     const auto type = static_cast<dep::StepType>(m_stepTypeCombo->currentData().toInt());
     const bool isGrp = (type == dep::StepType::Group);
+    const bool isMkdir = (type == dep::StepType::CreateDirectory);
 
-    m_stepOverwriteCheck->setVisible(!isGrp);
+    m_stepOverwriteCheck->setVisible(!isGrp && !isMkdir);
     m_errorPolicyLabel->setVisible(!isGrp);
     m_errorPolicyCombo->setVisible(!isGrp);
-    m_srcLabel->setVisible(!isGrp);
-    m_srcEdit->setVisible(!isGrp);
-    m_browseSrcBtn->setVisible(!isGrp);
+    m_srcLabel->setVisible(!isGrp && !isMkdir);
+    m_srcEdit->setVisible(!isGrp && !isMkdir);
+    m_browseSrcBtn->setVisible(!isGrp && !isMkdir);
     m_dstLabel->setVisible(!isGrp);
     m_dstEdit->setVisible(!isGrp);
     m_browseDstBtn->setVisible(!isGrp);
 
     const bool supportsRunAs = (type == dep::StepType::CopyDirectory
                                 || type == dep::StepType::MoveDirectory
+                                || type == dep::StepType::CreateDirectory
                                 || type == dep::StepType::CopyFile);
     m_runAsUserLabel->setVisible(supportsRunAs);
     m_runAsUserCombo->setVisible(supportsRunAs);
     m_runAsPwdLabel->setVisible(supportsRunAs);
     m_runAsPwdEdit->setVisible(supportsRunAs);
 
-    if (isGrp) {
+    if (isGrp || isMkdir) {
+        if (isMkdir)
+            m_dstLabel->setText(QStringLiteral("新建目录路径:"));
         m_inspectArchiveBtn->setVisible(false);
         m_extractNowBtn->setVisible(false);
         m_cleanExtractBtn->setVisible(false);
@@ -860,6 +867,18 @@ void DeployConfigPage::updatePreviewLabel()
     }
     const QString src = m_srcEdit->text().trimmed();
     const QString dst = m_dstEdit->text().trimmed();
+    if (type == dep::StepType::CreateDirectory) {
+        if (dst.isEmpty()) {
+            m_previewLabel->setText(QStringLiteral("落盘预览：请填写要新建的目录路径"));
+            m_previewLabel->setToolTip(QString());
+        } else {
+            const QString u = currentRunAsUserValue();
+            const QString uTag = dep::isCurrentSystemUser(u) ? QString() : QStringLiteral("[%1] ").arg(u);
+            m_previewLabel->setText(QStringLiteral("预览 %1新建目录(mkdir -p)：%2").arg(uTag, dst));
+            m_previewLabel->setToolTip(m_previewLabel->text());
+        }
+        return;
+    }
     if (src.isEmpty() || dst.isEmpty()) {
         m_previewLabel->setText(QStringLiteral("落盘预览：请填写源路径与目标路径"));
         m_previewLabel->setToolTip(QString());
@@ -1102,7 +1121,7 @@ void DeployConfigPage::saveCurrentStep()
     s->name = name.isEmpty() ? dep::stepTypeName(s->type) : name;
     s->enabled = m_stepEnabledCheck->isChecked();
     s->overwrite = m_stepOverwriteCheck->isChecked();
-    s->sourcePath = s->isGroup() ? QString() : m_srcEdit->text().trimmed();
+    s->sourcePath = (s->isGroup() || s->type == dep::StepType::CreateDirectory) ? QString() : m_srcEdit->text().trimmed();
     s->targetPath = s->isGroup() ? QString() : m_dstEdit->text().trimmed();
     s->dirCopyMode = static_cast<dep::DirCopyMode>(m_dirModeCombo->currentData().toInt());
     s->errorPolicy = static_cast<dep::StepErrorPolicy>(m_errorPolicyCombo->currentData().toInt());

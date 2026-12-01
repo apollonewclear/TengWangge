@@ -4,6 +4,27 @@
 
 ---
 
+## 2026-12-01 · 第十四批改进（新增「新建目录」部署流程）
+
+**主题**：在「平台部署」中新增「新建目录 (`mkdir -p`)」步骤类型，支持递归幂等创建、指定系统用户创建、精准安全回退与结果校验
+
+### 修改前备份
+- **本地 Git 备份分支**：`backup/pre-mkdir-2bdcfdd`
+
+### 主要改动
+- 新增 `StepType::CreateDirectory`（`新建目录 (mkdir)`，[deploy_engine.h](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/src/tools/deploy/deploy_engine.h) / `deploy_engine.cpp` / `deploy_config_page.cpp`）：
+  - 支持多级目录递归创建（`mkdir -p`），目录已存在时幂等成功不报错；
+  - 支持指定执行用户（如 `root`）与密码 `*` 防窥（用于 `/opt`、`/var`、`/etc` 等系统目录），支持 `${EXTRACT_DIR}` 变量与单步遇错策略；
+  - **精准安全回退**：执行前仅记录本次实际新建的目录层级，回退时自深向浅仅用 `rmdir` 移除本次新建的空目录，绝不误删原有父目录或非空目录；
+  - 预检自动免检源路径，结果校验自动核验目录是否存在。
+
+### 双架构免源码部署包（全量 CTest + SHA-256 校验通过）
+- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `fc438f16bccff7830c780c4524199945020c692e420878c92b1f191c5c0c1e1e`）
+- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `bc8c332de7e652d28a18e4bf9f7d2db3601d2b4a69084a9871f665d83541cb1f`）
+- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `325b91af0c9e1baef4ff595d60f4675b249efc50127422bc48c593d146394fab`）
+
+---
+
 ## 2026-12-01 · 第十三批改进（大流程/子流程复制粘贴、指定用户提权拷贝与目录迁移 mv）
 
 **主题**：完善「平台部署」大规模编排效率与跨用户特权部署能力

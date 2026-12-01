@@ -533,7 +533,7 @@ DeployStep stepFromJson(const QJsonObject &o)
         s.id = QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
     s.name = o.value(QStringLiteral("name")).toString();
     const int t = o.value(QStringLiteral("type")).toInt(0);
-    s.type = (t >= 0 && t <= 4) ? static_cast<StepType>(t) : StepType::ExtractArchive;
+    s.type = (t >= 0 && t <= 5) ? static_cast<StepType>(t) : StepType::ExtractArchive;
     s.enabled = o.value(QStringLiteral("enabled")).toBool(true);
     s.sourcePath = o.value(QStringLiteral("sourcePath")).toString();
     s.targetPath = o.value(QStringLiteral("targetPath")).toString();
@@ -603,6 +603,15 @@ bool collectStepMappings(const DeployStep &step, const QString &lastExtractDir,
 {
     const QString src = resolveStepPath(step.sourcePath, lastExtractDir);
     const QString dst = resolveStepPath(step.targetPath, lastExtractDir);
+
+    if (step.type == StepType::CreateDirectory) {
+        TargetMapping m;
+        m.sourcePath = QStringLiteral("(mkdir)");
+        m.targetPath = normalizeCleanPath(dst);
+        m.fromArchive = true; // 仅校验目标目录存在
+        outMappings->append(m);
+        return true;
+    }
 
     if (step.type == StepType::ExtractArchive) {
         QStringList entries;
@@ -726,6 +735,7 @@ QString stepTypeName(StepType type)
     case StepType::CopyFile: return QStringLiteral("文件拷贝");
     case StepType::Group: return QStringLiteral("流程组");
     case StepType::MoveDirectory: return QStringLiteral("目录迁移");
+    case StepType::CreateDirectory: return QStringLiteral("新建目录");
     }
     return QStringLiteral("未知");
 }
@@ -1210,7 +1220,7 @@ QStringList preflightCheck(const DeployPlan &plan)
             continue;
         const DeployStep &s = fs.step;
         const QString prefix = QStringLiteral("步骤 #%1 (%2)").arg(fs.hierarchyNo, s.name);
-        if (s.sourcePath.trimmed().isEmpty()) {
+        if (s.type != StepType::CreateDirectory && s.sourcePath.trimmed().isEmpty()) {
             issues.append(QStringLiteral("%1：源路径不能为空").arg(prefix));
             continue;
         }
@@ -1218,6 +1228,8 @@ QStringList preflightCheck(const DeployPlan &plan)
             issues.append(QStringLiteral("%1：目标路径不能为空").arg(prefix));
             continue;
         }
+        if (s.type == StepType::CreateDirectory)
+            continue;
 
         const bool usesExtractVar = s.sourcePath.contains(QStringLiteral("${EXTRACT_DIR}"));
         const QString src = resolveStepPath(s.sourcePath, simulatedExtractDir);
@@ -1303,8 +1315,91 @@ StepExecutionRecord executeStep(
         : QString();
     log(QStringLiteral("开始执行 #%1%2 [%3] %4%5")
             .arg(rec.hierarchyNo, grpTag, stepTypeName(step.type), step.name, userTag));
-    log(QStringLiteral("源路径：%1").arg(src));
+    if (step.type != StepType::CreateDirectory)
+        log(QStringLiteral("源路径：%1").arg(src));
     log(QStringLiteral("目标路径：%1").arg(dst));
+
+    if (step.type == StepType::CreateDirectory) {
+        const QString cleanDst = QDir::cleanPath(QFileInfo(dst).absoluteFilePath());
+        if (cleanDst.isEmpty()) {
+            rec.state = StepRunState::Failed;
+            rec.errorMessage = QStringLiteral("新建目录路径不能为空");
+            rec.summary = rec.errorMessage;
+            log(QStringLiteral("失败：%1").arg(rec.errorMessage));
+            rec.elapsedMs = timer.elapsed();
+            rec.endTime = QDateTime::currentDateTime();
+            return rec;
+        }
+
+        // 记录本次实际需要新建的目录层级（浅到深），确保回退时绝不误删原有目录
+        QStringList toCreate;
+        if (!QFileInfo(cleanDst).isDir()) {
+            QString cur = cleanDst;
+            while (!cur.isEmpty() && cur != QLatin1String("/") && !QFileInfo::exists(cur)) {
+                toCreate.prepend(cur);
+                const QString parent = QDir::cleanPath(QFileInfo(cur).dir().absolutePath());
+                if (parent == cur)
+                    break;
+                cur = parent;
+            }
+        }
+
+        if (toCreate.isEmpty() && QFileInfo(cleanDst).isDir()) {
+            rec.state = StepRunState::Success;
+            rec.filesProcessed = 0;
+            rec.summary = QStringLiteral("目录已存在，无需重复创建 → %1").arg(cleanDst);
+            log(rec.summary);
+            rec.elapsedMs = timer.elapsed();
+            rec.endTime = QDateTime::currentDateTime();
+            return rec;
+        }
+
+        if (usePrivileged) {
+            if (step.runAsPassword.isEmpty()) {
+                rec.state = StepRunState::Failed;
+                rec.errorMessage = QStringLiteral("指定以用户 %1 执行，但未输入密码").arg(step.runAsUser.trimmed());
+                rec.summary = rec.errorMessage;
+                log(QStringLiteral("失败：%1").arg(rec.errorMessage));
+                rec.elapsedMs = timer.elapsed();
+                rec.endTime = QDateTime::currentDateTime();
+                return rec;
+            }
+            const QString cmd = QStringLiteral("mkdir -p %1").arg(shellQuote(cleanDst));
+            QByteArray stdOut, stdErr;
+            bool canceled = false;
+            QString err;
+            if (!runShellAsUser(step.runAsUser.trimmed(), step.runAsPassword, cmd,
+                                isCanceled, &stdOut, &stdErr, &canceled, &err)) {
+                rec.state = canceled ? StepRunState::Canceled : StepRunState::Failed;
+                rec.errorMessage = err;
+                rec.summary = err;
+                log(QStringLiteral("失败：%1").arg(err));
+            } else {
+                rec.state = StepRunState::Success;
+                rec.createdDirs = toCreate;
+                rec.summary = QStringLiteral("已以用户 %1 创建目录 → %2").arg(step.runAsUser.trimmed(), cleanDst);
+                log(rec.summary);
+            }
+            rec.elapsedMs = timer.elapsed();
+            rec.endTime = QDateTime::currentDateTime();
+            return rec;
+        }
+
+        if (!QDir().mkpath(cleanDst)) {
+            rec.state = StepRunState::Failed;
+            rec.errorMessage = QStringLiteral("无法创建目录（请检查权限）：%1").arg(cleanDst);
+            rec.summary = rec.errorMessage;
+            log(QStringLiteral("失败：%1").arg(rec.errorMessage));
+        } else {
+            rec.state = StepRunState::Success;
+            rec.createdDirs = toCreate;
+            rec.summary = QStringLiteral("新建目录完成 → %1").arg(cleanDst);
+            log(rec.summary);
+        }
+        rec.elapsedMs = timer.elapsed();
+        rec.endTime = QDateTime::currentDateTime();
+        return rec;
+    }
 
     if (step.type == StepType::ExtractArchive) {
         QStringList entries;
@@ -1765,6 +1860,41 @@ bool rollbackStep(StepExecutionRecord *record,
         record->summary = QStringLiteral("已回退目录迁移 → %1").arg(record->movedFromPath);
         record->movedFromPath.clear();
         record->movedToPath.clear();
+        log(record->summary);
+        return true;
+    }
+
+    // 新建目录回退：仅按深到浅 rmdir 本次实际新建的空目录，绝不删除非空目录或原有目录
+    if (!record->createdDirs.isEmpty()) {
+        log(QStringLiteral("开始回退新建目录（共 %1 级新建目录）").arg(record->createdDirs.size()));
+        int removed = 0;
+        int skippedNonEmpty = 0;
+        for (int i = record->createdDirs.size() - 1; i >= 0; --i) {
+            const QString dirPath = record->createdDirs.at(i);
+            if (!QFileInfo(dirPath).isDir())
+                continue;
+            bool ok = false;
+            if (!isCurrentSystemUser(record->runAsUser)) {
+                const QString cmd = QStringLiteral("rmdir %1").arg(shellQuote(dirPath));
+                QByteArray so, se;
+                bool canceled = false;
+                QString err;
+                ok = runShellAsUser(record->runAsUser, record->runAsPassword, cmd, {}, &so, &se, &canceled, &err);
+            } else {
+                ok = QDir().rmdir(dirPath);
+            }
+            if (ok) {
+                ++removed;
+            } else {
+                ++skippedNonEmpty;
+                log(QStringLiteral("跳过非空或无权限目录：%1").arg(dirPath));
+            }
+        }
+        record->state = StepRunState::RolledBack;
+        record->createdDirs.clear();
+        record->summary = QStringLiteral("已回退新建目录：移除 %1 个空目录%2")
+                              .arg(removed)
+                              .arg(skippedNonEmpty > 0 ? QStringLiteral("（跳过 %1 个非空目录）").arg(skippedNonEmpty) : QString());
         log(record->summary);
         return true;
     }

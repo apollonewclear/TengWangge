@@ -1961,6 +1961,39 @@ void UiTests::deploy_copyPasteMoveDirAndRunAsSecurity()
     QCOMPARE(reloaded.size(), 1);
     QCOMPARE(reloaded.at(0).steps.at(0).runAsUser, QStringLiteral("root"));
     QVERIFY(reloaded.at(0).steps.at(0).runAsPassword.isEmpty());
+
+    // 4. 新建目录 (CreateDirectory / mkdir -p) 幂等创建、预检免源路径与精准回退
+    const QString existingBase = dir.filePath(QStringLiteral("mkdir_base"));
+    QVERIFY(QDir().mkpath(existingBase));
+    const QString nestedNew = QDir(existingBase).filePath(QStringLiteral("lvl1/lvl2/logs"));
+
+    dep::DeployStep mkStep;
+    mkStep.id = QStringLiteral("mk1");
+    mkStep.name = QStringLiteral("新建日志目录");
+    mkStep.type = dep::StepType::CreateDirectory;
+    mkStep.targetPath = nestedNew;
+
+    dep::DeployPlan mkPlan;
+    mkPlan.id = QStringLiteral("mk-plan");
+    mkPlan.name = QStringLiteral("新建目录测试");
+    mkPlan.steps = {mkStep};
+    QVERIFY(dep::preflightCheck(mkPlan).isEmpty());
+
+    dep::StepExecutionRecord mkRec = dep::executeStep(mkStep, 0, QString(), QString());
+    QCOMPARE(mkRec.state, dep::StepRunState::Success);
+    QVERIFY(QFileInfo(nestedNew).isDir());
+    QCOMPARE(mkRec.createdDirs.size(), 3); // lvl1, lvl1/lvl2, lvl1/lvl2/logs（不含原有 mkdir_base）
+
+    // 幂等再执行一次：成功且不重复记录回退
+    const dep::StepExecutionRecord mkRec2 = dep::executeStep(mkStep, 0, QString(), QString());
+    QCOMPARE(mkRec2.state, dep::StepRunState::Success);
+    QVERIFY(mkRec2.createdDirs.isEmpty());
+
+    // 回退第一次新建：移除 lvl1/lvl2/logs、lvl1/lvl2、lvl1，保留原有 mkdir_base
+    QVERIFY(dep::rollbackStep(&mkRec));
+    QCOMPARE(mkRec.state, dep::StepRunState::RolledBack);
+    QVERIFY(!QDir(QDir(existingBase).filePath(QStringLiteral("lvl1"))).exists());
+    QVERIFY(QDir(existingBase).exists());
 }
 
 void UiTests::deploy_uiWorkflowAndScreenshots()

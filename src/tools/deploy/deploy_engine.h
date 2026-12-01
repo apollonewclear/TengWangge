@@ -20,7 +20,8 @@ enum class StepType
     CopyDirectory = 1,  // 目录拷贝（支持合并内容 / 连同源目录名拷贝）
     CopyFile = 2,       // 单文件拷贝
     Group = 3,          // 流程组 / 大流程（容器节点，可包含任意层子步骤或子流程组）
-    MoveDirectory = 4   // 目录迁移（mv，支持同盘原子迁移与跨分区属性保留迁移）
+    MoveDirectory = 4,  // 目录迁移（mv，支持同盘原子迁移与跨分区属性保留迁移）
+    CreateDirectory = 5 // 新建目录（mkdir -p，幂等递归创建，回退时仅安全删除本次新建空目录）
 };
 
 enum class DirCopyMode
@@ -116,12 +117,15 @@ struct StepExecutionRecord
     QVector<FileRollbackEntry> rollbackEntries;
     QString movedFromPath; // 仅 MoveDirectory 原子迁移回退使用
     QString movedToPath;
+    QStringList createdDirs; // 仅 CreateDirectory 精准回退使用（浅到深记录本次实际新建的目录层级）
     QString runAsUser;
     QString runAsPassword;
 
     bool canRollback() const
     {
-        return (!rollbackEntries.isEmpty() || (!movedFromPath.isEmpty() && !movedToPath.isEmpty()))
+        return (!rollbackEntries.isEmpty()
+                || (!movedFromPath.isEmpty() && !movedToPath.isEmpty())
+                || !createdDirs.isEmpty())
             && (state == StepRunState::Success || state == StepRunState::Failed || state == StepRunState::Canceled);
     }
 };
