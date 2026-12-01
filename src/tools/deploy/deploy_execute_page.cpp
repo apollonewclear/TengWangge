@@ -631,7 +631,7 @@ void DeployExecutePage::startStepsExecution(const QVector<int> &stepIndices, con
                             appendLogLine(line);
                         }, Qt::QueuedConnection);
                     },
-                    fs.hierarchyNo, fs.groupPath, fs.topGroupName, fs.effectiveEnabled);
+                    fs.hierarchyNo, fs.groupPath, fs.topGroupName, fs.effectiveEnabled, plan.variables);
 
                 QMetaObject::invokeMethod(this, [this, idx, rec]() {
                     if (idx >= 0 && idx < m_records.size()) {
@@ -687,7 +687,7 @@ void DeployExecutePage::executeFullSyncForTest()
         dep::StepExecutionRecord rec = dep::executeStep(
             fs.step, i, lastExtract, backupRoot, {},
             [this](const QString &line) { appendLogLine(line); },
-            fs.hierarchyNo, fs.groupPath, fs.topGroupName, fs.effectiveEnabled);
+            fs.hierarchyNo, fs.groupPath, fs.topGroupName, fs.effectiveEnabled, plan.variables);
         m_records[i] = rec;
         if (rec.state == dep::StepRunState::Failed) {
             const bool shouldStop = (fs.step.errorPolicy == dep::StepErrorPolicy::StopOnError)

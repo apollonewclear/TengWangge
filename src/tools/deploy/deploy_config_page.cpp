@@ -4,6 +4,7 @@
 #include "shell/page_chrome.h"
 #include "shell/theme.h"
 #include "tools/deploy/archive_tree_dialog.h"
+#include "tools/deploy/config_rules_dialog.h"
 
 #include <QBrush>
 #include <QCheckBox>
@@ -140,6 +141,8 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     m_stopOnErrorCheck->setChecked(true);
     m_autoBackupCheck = new QCheckBox(QStringLiteral("覆盖前备份"));
     m_autoBackupCheck->setChecked(true);
+    m_planVarsBtn = ui::makeActionButton(QStringLiteral("方案变量 (0)"), QStringLiteral("info"));
+    m_planVarsBtn->setToolTip(QStringLiteral("配置方案级环境变量（如 ${HOST_IP}、${APP_PORT}），换机部署一键联动"));
     QPushButton *saveMetaBtn = ui::makeActionButton(QStringLiteral("保存方案"), QStringLiteral("save"));
     QLabel *planNameLbl = ui::makeLabel(QStringLiteral("方案名:"), "fieldLabel");
     planNameLbl->setWordWrap(false);
@@ -147,6 +150,7 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     metaRow->addWidget(m_planNameEdit, 1);
     metaRow->addWidget(m_stopOnErrorCheck);
     metaRow->addWidget(m_autoBackupCheck);
+    metaRow->addWidget(m_planVarsBtn);
     metaRow->addWidget(saveMetaBtn);
     rightLayout->addLayout(metaRow);
 
@@ -222,6 +226,7 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     m_stepTypeCombo->addItem(QStringLiteral("目录拷贝"), static_cast<int>(dep::StepType::CopyDirectory));
     m_stepTypeCombo->addItem(QStringLiteral("目录迁移 (mv)"), static_cast<int>(dep::StepType::MoveDirectory));
     m_stepTypeCombo->addItem(QStringLiteral("新建目录 (mkdir)"), static_cast<int>(dep::StepType::CreateDirectory));
+    m_stepTypeCombo->addItem(QStringLiteral("配置修改"), static_cast<int>(dep::StepType::ModifyConfig));
     m_stepTypeCombo->addItem(QStringLiteral("文件拷贝"), static_cast<int>(dep::StepType::CopyFile));
 
     m_stepNameEdit = new QLineEdit;
@@ -258,6 +263,11 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     m_dirModeCombo = new QComboBox;
     m_dirModeCombo->addItem(QStringLiteral("连同源目录名一起拷贝"), static_cast<int>(dep::DirCopyMode::IncludeSelf));
     m_dirModeCombo->addItem(QStringLiteral("合并目录内容到目标"), static_cast<int>(dep::DirCopyMode::MergeContents));
+
+    m_editRulesBtn = ui::makeActionButton(QStringLiteral("编辑修改规则 (0条)"), QStringLiteral("add"));
+    m_editRulesBtn->setToolTip(QStringLiteral("打开结构化配置修改规则清单表，支持从原文件读取键与 CSV 导入导出"));
+    m_previewDiffBtn = ui::makeActionButton(QStringLiteral("预览 Diff"), QStringLiteral("compare"));
+    m_previewDiffBtn->setToolTip(QStringLiteral("内存中推演修改前/修改后差异，不修改磁盘文件"));
 
     m_runAsUserLabel = makeFieldLbl(QStringLiteral("执行用户:"));
     m_runAsUserCombo = new QComboBox;
@@ -315,6 +325,8 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     modeBox->setSpacing(4);
     modeBox->addWidget(m_dirModeLabel);
     modeBox->addWidget(m_dirModeCombo, 1);
+    modeBox->addWidget(m_editRulesBtn);
+    modeBox->addWidget(m_previewDiffBtn);
     grid->addLayout(modeBox, 2, 5);
 
     grid->addWidget(m_runAsUserLabel, 3, 0);
@@ -343,7 +355,10 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     connect(m_revertSampleBtn, &QPushButton::clicked, this, [this]() { revertSamplePlan(); });
     connect(importBtn, &QPushButton::clicked, this, &DeployConfigPage::importPlan);
     connect(exportBtn, &QPushButton::clicked, this, &DeployConfigPage::exportPlan);
+    connect(m_planVarsBtn, &QPushButton::clicked, this, &DeployConfigPage::editPlanVariables);
     connect(saveMetaBtn, &QPushButton::clicked, this, &DeployConfigPage::savePlanMeta);
+    connect(m_editRulesBtn, &QPushButton::clicked, this, &DeployConfigPage::editConfigRules);
+    connect(m_previewDiffBtn, &QPushButton::clicked, this, &DeployConfigPage::previewConfigDiff);
 
     connect(addGroupBtn, &QPushButton::clicked, this, &DeployConfigPage::addTopGroup);
     connect(addSubGroupBtn, &QPushButton::clicked, this, &DeployConfigPage::addChildGroup);
@@ -569,7 +584,7 @@ bool DeployConfigPage::loadSamplePlan()
         m_revertSampleBtn->setEnabled(true);
     rebuildPlanTable();
     selectPlan(m_currentPlanIdx);
-    persistAndNotify(QStringLiteral("已载入 3 大流程 / 4 子步骤的平台升级演示方案"));
+    persistAndNotify(QStringLiteral("已载入 4 大流程 / 5 子步骤的平台升级演示方案（含环境变量与配置修改）"));
     return true;
 }
 
@@ -653,6 +668,7 @@ void DeployConfigPage::selectPlan(int planIndex)
     m_loadingUi = false;
 
     m_currentStepPath = p.steps.isEmpty() ? QVector<int>{} : QVector<int>{0};
+    updatePlanVarsButtonText();
     rebuildStepTree();
     loadStepIntoEditor(m_currentStepPath);
     emit plansChanged(m_plans, m_currentPlanIdx);
@@ -696,8 +712,10 @@ void DeployConfigPage::populateTreeNodes(QTreeWidgetItem *parentItem,
             item->setTextAlignment(6, Qt::AlignCenter);
             populateTreeNodes(item, s.children, myPath, myNo);
         } else {
-            item->setText(3, s.type == dep::StepType::CreateDirectory ? QStringLiteral("—") : s.sourcePath);
-            item->setToolTip(3, s.sourcePath);
+            const bool noSource = (s.type == dep::StepType::CreateDirectory
+                                   || s.type == dep::StepType::ModifyConfig);
+            item->setText(3, noSource ? QStringLiteral("—") : s.sourcePath);
+            item->setToolTip(3, noSource ? QString() : s.sourcePath);
             item->setText(4, s.targetPath);
             item->setToolTip(4, s.targetPath);
             QString policy;
@@ -707,6 +725,8 @@ void DeployConfigPage::populateTreeNodes(QTreeWidgetItem *parentItem,
                 policy = QStringLiteral("mv·%1").arg(dep::dirCopyModeName(s.dirCopyMode));
             else if (s.type == dep::StepType::CreateDirectory)
                 policy = QStringLiteral("递归创建");
+            else if (s.type == dep::StepType::ModifyConfig)
+                policy = QStringLiteral("修改 %1 条规则").arg(s.configRules.size());
             else if (s.type == dep::StepType::CopyFile)
                 policy = s.overwrite ? QStringLiteral("覆盖写入") : QStringLiteral("跳过已有");
             else
@@ -746,6 +766,8 @@ void DeployConfigPage::loadStepIntoEditor(const QVector<int> &path)
         m_srcEdit->clear();
         m_dstEdit->clear();
         m_noteEdit->clear();
+        m_editingConfigRules.clear();
+        updateConfigRulesButtonText();
         updateEditorVisibility();
         updatePreviewLabel();
         return;
@@ -777,6 +799,8 @@ void DeployConfigPage::loadStepIntoEditor(const QVector<int> &path)
     }
     m_runAsPwdEdit->setText(s->runAsPassword);
     m_noteEdit->setText(s->note);
+    m_editingConfigRules = s->configRules;
+    updateConfigRulesButtonText();
     if (QTreeWidgetItem *sel = findItemByPath(path))
         m_stepTree->setCurrentItem(sel);
     m_loadingUi = false;
@@ -795,29 +819,35 @@ void DeployConfigPage::updateEditorVisibility()
     const auto type = static_cast<dep::StepType>(m_stepTypeCombo->currentData().toInt());
     const bool isGrp = (type == dep::StepType::Group);
     const bool isMkdir = (type == dep::StepType::CreateDirectory);
+    const bool isModifyCfg = (type == dep::StepType::ModifyConfig);
 
-    m_stepOverwriteCheck->setVisible(!isGrp && !isMkdir);
+    m_stepOverwriteCheck->setVisible(!isGrp && !isMkdir && !isModifyCfg);
     m_errorPolicyLabel->setVisible(!isGrp);
     m_errorPolicyCombo->setVisible(!isGrp);
-    m_srcLabel->setVisible(!isGrp && !isMkdir);
-    m_srcEdit->setVisible(!isGrp && !isMkdir);
-    m_browseSrcBtn->setVisible(!isGrp && !isMkdir);
+    m_srcLabel->setVisible(!isGrp && !isMkdir && !isModifyCfg);
+    m_srcEdit->setVisible(!isGrp && !isMkdir && !isModifyCfg);
+    m_browseSrcBtn->setVisible(!isGrp && !isMkdir && !isModifyCfg);
     m_dstLabel->setVisible(!isGrp);
     m_dstEdit->setVisible(!isGrp);
     m_browseDstBtn->setVisible(!isGrp);
+    m_editRulesBtn->setVisible(isModifyCfg);
+    m_previewDiffBtn->setVisible(isModifyCfg);
 
     const bool supportsRunAs = (type == dep::StepType::CopyDirectory
                                 || type == dep::StepType::MoveDirectory
                                 || type == dep::StepType::CreateDirectory
-                                || type == dep::StepType::CopyFile);
+                                || type == dep::StepType::CopyFile
+                                || type == dep::StepType::ModifyConfig);
     m_runAsUserLabel->setVisible(supportsRunAs);
     m_runAsUserCombo->setVisible(supportsRunAs);
     m_runAsPwdLabel->setVisible(supportsRunAs);
     m_runAsPwdEdit->setVisible(supportsRunAs);
 
-    if (isGrp || isMkdir) {
+    if (isGrp || isMkdir || isModifyCfg) {
         if (isMkdir)
             m_dstLabel->setText(QStringLiteral("新建目录路径:"));
+        else if (isModifyCfg)
+            m_dstLabel->setText(QStringLiteral("目标配置文件:"));
         m_inspectArchiveBtn->setVisible(false);
         m_extractNowBtn->setVisible(false);
         m_cleanExtractBtn->setVisible(false);
@@ -875,6 +905,26 @@ void DeployConfigPage::updatePreviewLabel()
             const QString u = currentRunAsUserValue();
             const QString uTag = dep::isCurrentSystemUser(u) ? QString() : QStringLiteral("[%1] ").arg(u);
             m_previewLabel->setText(QStringLiteral("预览 %1新建目录(mkdir -p)：%2").arg(uTag, dst));
+            m_previewLabel->setToolTip(m_previewLabel->text());
+        }
+        return;
+    }
+    if (type == dep::StepType::ModifyConfig) {
+        if (dst.isEmpty()) {
+            m_previewLabel->setText(QStringLiteral("落盘预览：请填写目标配置文件路径并点击“编辑修改规则”"));
+            m_previewLabel->setToolTip(QString());
+        } else {
+            const QString u = currentRunAsUserValue();
+            const QString uTag = dep::isCurrentSystemUser(u) ? QString() : QStringLiteral("[%1] ").arg(u);
+            int enabledRules = 0;
+            for (const dep::ConfigModifyRule &r : m_editingConfigRules) {
+                if (r.enabled)
+                    ++enabledRules;
+            }
+            m_previewLabel->setText(QStringLiteral("预览 %1配置修改（%2 条启用规则）：%3（可点击“Diff 预览”查看改前/改后对比）")
+                                        .arg(uTag)
+                                        .arg(enabledRules)
+                                        .arg(dst));
             m_previewLabel->setToolTip(m_previewLabel->text());
         }
         return;
@@ -1121,13 +1171,19 @@ void DeployConfigPage::saveCurrentStep()
     s->name = name.isEmpty() ? dep::stepTypeName(s->type) : name;
     s->enabled = m_stepEnabledCheck->isChecked();
     s->overwrite = m_stepOverwriteCheck->isChecked();
-    s->sourcePath = (s->isGroup() || s->type == dep::StepType::CreateDirectory) ? QString() : m_srcEdit->text().trimmed();
+    s->sourcePath = (s->isGroup() || s->type == dep::StepType::CreateDirectory
+                     || s->type == dep::StepType::ModifyConfig)
+        ? QString()
+        : m_srcEdit->text().trimmed();
     s->targetPath = s->isGroup() ? QString() : m_dstEdit->text().trimmed();
     s->dirCopyMode = static_cast<dep::DirCopyMode>(m_dirModeCombo->currentData().toInt());
     s->errorPolicy = static_cast<dep::StepErrorPolicy>(m_errorPolicyCombo->currentData().toInt());
     const QString u = currentRunAsUserValue();
     s->runAsUser = dep::isCurrentSystemUser(u) ? QString() : u;
     s->runAsPassword = s->runAsUser.isEmpty() ? QString() : m_runAsPwdEdit->text();
+    s->configRules = (s->type == dep::StepType::ModifyConfig)
+        ? m_editingConfigRules
+        : QVector<dep::ConfigModifyRule>{};
     s->note = m_noteEdit->text().trimmed();
 
     rebuildPlanTable();
@@ -1527,10 +1583,88 @@ void DeployConfigPage::showExtractedSourceDialog()
 
 void DeployConfigPage::browseTarget()
 {
-    const QString picked = QFileDialog::getExistingDirectory(
-        this, QStringLiteral("选择目标目录"), m_dstEdit->text());
+    const auto type = static_cast<dep::StepType>(m_stepTypeCombo->currentData().toInt());
+    QString picked;
+    if (type == dep::StepType::ModifyConfig) {
+        picked = QFileDialog::getOpenFileName(
+            this, QStringLiteral("选择目标配置文件"), m_dstEdit->text(),
+            QStringLiteral("配置文件 (*.ini *.conf *.cfg *.properties *.env *.xml *.yaml *.yml *.json *.sh);;所有文件 (*)"));
+    } else {
+        picked = QFileDialog::getExistingDirectory(
+            this, QStringLiteral("选择目标目录"), m_dstEdit->text());
+    }
     if (!picked.isEmpty())
         m_dstEdit->setText(picked);
+}
+
+void DeployConfigPage::updatePlanVarsButtonText()
+{
+    if (!m_planVarsBtn)
+        return;
+    const int n = (m_currentPlanIdx >= 0 && m_currentPlanIdx < m_plans.size())
+        ? m_plans.at(m_currentPlanIdx).variables.size()
+        : 0;
+    m_planVarsBtn->setText(n > 0 ? QStringLiteral("环境变量 (%1)").arg(n)
+                                 : QStringLiteral("环境变量"));
+}
+
+void DeployConfigPage::updateConfigRulesButtonText()
+{
+    if (!m_editRulesBtn)
+        return;
+    int enabledCount = 0;
+    for (const dep::ConfigModifyRule &r : m_editingConfigRules) {
+        if (r.enabled)
+            ++enabledCount;
+    }
+    m_editRulesBtn->setText(QStringLiteral("编辑修改规则 (%1/%2)")
+                                .arg(enabledCount)
+                                .arg(m_editingConfigRules.size()));
+}
+
+void DeployConfigPage::editPlanVariables()
+{
+    if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
+        return;
+    dep::DeployPlan &plan = m_plans[m_currentPlanIdx];
+    PlanVariablesDialog dlg(plan.variables, this);
+    if (dlg.exec() == QDialog::Accepted) {
+        plan.variables = dlg.variables();
+        updatePlanVarsButtonText();
+        persistAndNotify(QStringLiteral("已更新方案环境变量（共 %1 项）").arg(plan.variables.size()));
+    }
+}
+
+void DeployConfigPage::editConfigRules()
+{
+    const QVector<dep::PlanVariable> vars = (m_currentPlanIdx >= 0 && m_currentPlanIdx < m_plans.size())
+        ? m_plans.at(m_currentPlanIdx).variables
+        : QVector<dep::PlanVariable>{};
+    const QString extractDir = currentLastExtractDir();
+    const QString targetPath = m_dstEdit->text().trimmed();
+    ConfigRulesDialog dlg(targetPath, m_editingConfigRules, extractDir, vars, this);
+    if (dlg.exec() == QDialog::Accepted) {
+        m_editingConfigRules = dlg.rules();
+        updateConfigRulesButtonText();
+        updatePreviewLabel();
+        m_services.showStatus(StatusState::Info,
+                              QStringLiteral("已更新 %1 条配置修改规则（请点击“保存当前节点”写入方案）")
+                                  .arg(m_editingConfigRules.size()));
+    }
+}
+
+void DeployConfigPage::previewConfigDiff()
+{
+    const QVector<dep::PlanVariable> vars = (m_currentPlanIdx >= 0 && m_currentPlanIdx < m_plans.size())
+        ? m_plans.at(m_currentPlanIdx).variables
+        : QVector<dep::PlanVariable>{};
+    const QString extractDir = currentLastExtractDir();
+    const QString targetPath = m_dstEdit->text().trimmed();
+    if (targetPath.isEmpty()) {
+        m_services.showStatus(StatusState::Error, QStringLiteral("请先填写目标配置文件路径"));
+        return;
+    }
+    ConfigRulesDialog::showDiffPreview(targetPath, m_editingConfigRules, extractDir, vars, this);
 }
 
 void DeployConfigPage::persistAndNotify(const QString &statusMsg)

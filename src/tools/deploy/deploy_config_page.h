@@ -64,6 +64,11 @@ private:
     void importPlan();
     void exportPlan();
     void savePlanMeta();
+    void editPlanVariables();
+    void editConfigRules();
+    void previewConfigDiff();
+    void updatePlanVarsButtonText();
+    void updateConfigRulesButtonText();
 
     void addTopGroup();
     void addChildGroup();
@@ -120,6 +125,7 @@ private:
     QLineEdit *m_planNameEdit = nullptr;
     QCheckBox *m_stopOnErrorCheck = nullptr;
     QCheckBox *m_autoBackupCheck = nullptr;
+    QPushButton *m_planVarsBtn = nullptr;
     FrozenColumnTreeWidget *m_stepTree = nullptr;
 
     QComboBox *m_stepTypeCombo = nullptr;
@@ -140,6 +146,9 @@ private:
     QPushButton *m_browseDstBtn = nullptr;
     QLabel *m_dirModeLabel = nullptr;
     QComboBox *m_dirModeCombo = nullptr;
+    QPushButton *m_editRulesBtn = nullptr;
+    QPushButton *m_previewDiffBtn = nullptr;
+    QVector<dep::ConfigModifyRule> m_editingConfigRules;
     QLabel *m_runAsUserLabel = nullptr;
     QComboBox *m_runAsUserCombo = nullptr;
     QLabel *m_runAsPwdLabel = nullptr;

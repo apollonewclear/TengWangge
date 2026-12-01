@@ -13,6 +13,7 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QTextStream>
@@ -515,6 +516,21 @@ QJsonObject stepToJson(const DeployStep &s)
     o.insert(QStringLiteral("overwrite"), s.overwrite);
     if (!s.runAsUser.trimmed().isEmpty())
         o.insert(QStringLiteral("runAsUser"), s.runAsUser.trimmed());
+    if (!s.configRules.isEmpty()) {
+        QJsonArray rArr;
+        for (const ConfigModifyRule &r : s.configRules) {
+            QJsonObject ro;
+            ro.insert(QStringLiteral("enabled"), r.enabled);
+            ro.insert(QStringLiteral("format"), static_cast<int>(r.format));
+            ro.insert(QStringLiteral("action"), static_cast<int>(r.action));
+            ro.insert(QStringLiteral("section"), r.section);
+            ro.insert(QStringLiteral("key"), r.key);
+            ro.insert(QStringLiteral("value"), r.value);
+            ro.insert(QStringLiteral("note"), r.note);
+            rArr.append(ro);
+        }
+        o.insert(QStringLiteral("configRules"), rArr);
+    }
     o.insert(QStringLiteral("note"), s.note);
     if (!s.children.isEmpty()) {
         QJsonArray ch;
@@ -533,7 +549,7 @@ DeployStep stepFromJson(const QJsonObject &o)
         s.id = QUuid::createUuid().toString(QUuid::WithoutBraces).left(8);
     s.name = o.value(QStringLiteral("name")).toString();
     const int t = o.value(QStringLiteral("type")).toInt(0);
-    s.type = (t >= 0 && t <= 5) ? static_cast<StepType>(t) : StepType::ExtractArchive;
+    s.type = (t >= 0 && t <= 6) ? static_cast<StepType>(t) : StepType::ExtractArchive;
     s.enabled = o.value(QStringLiteral("enabled")).toBool(true);
     s.sourcePath = o.value(QStringLiteral("sourcePath")).toString();
     s.targetPath = o.value(QStringLiteral("targetPath")).toString();
@@ -543,6 +559,23 @@ DeployStep stepFromJson(const QJsonObject &o)
     s.errorPolicy = (ep == 1) ? StepErrorPolicy::SkipOnError : StepErrorPolicy::StopOnError;
     s.overwrite = o.value(QStringLiteral("overwrite")).toBool(true);
     s.runAsUser = o.value(QStringLiteral("runAsUser")).toString().trimmed();
+    const QJsonArray rArr = o.value(QStringLiteral("configRules")).toArray();
+    for (const QJsonValue &rv : rArr) {
+        if (!rv.isObject())
+            continue;
+        const QJsonObject ro = rv.toObject();
+        ConfigModifyRule r;
+        r.enabled = ro.value(QStringLiteral("enabled")).toBool(true);
+        const int fmt = ro.value(QStringLiteral("format")).toInt(0);
+        r.format = (fmt >= 0 && fmt <= 3) ? static_cast<ConfigFileFormat>(fmt) : ConfigFileFormat::Ini;
+        const int act = ro.value(QStringLiteral("action")).toInt(0);
+        r.action = (act >= 0 && act <= 2) ? static_cast<ConfigModifyAction>(act) : ConfigModifyAction::SetOrAdd;
+        r.section = ro.value(QStringLiteral("section")).toString();
+        r.key = ro.value(QStringLiteral("key")).toString();
+        r.value = ro.value(QStringLiteral("value")).toString();
+        r.note = ro.value(QStringLiteral("note")).toString();
+        s.configRules.append(r);
+    }
     s.note = o.value(QStringLiteral("note")).toString();
     const QJsonArray ch = o.value(QStringLiteral("children")).toArray();
     for (const QJsonValue &v : ch) {
@@ -560,6 +593,17 @@ QJsonObject planToJson(const DeployPlan &p)
     o.insert(QStringLiteral("description"), p.description);
     o.insert(QStringLiteral("stopOnError"), p.stopOnError);
     o.insert(QStringLiteral("autoBackup"), p.autoBackup);
+    if (!p.variables.isEmpty()) {
+        QJsonArray vArr;
+        for (const PlanVariable &pv : p.variables) {
+            QJsonObject vo;
+            vo.insert(QStringLiteral("key"), pv.key);
+            vo.insert(QStringLiteral("value"), pv.value);
+            vo.insert(QStringLiteral("note"), pv.note);
+            vArr.append(vo);
+        }
+        o.insert(QStringLiteral("variables"), vArr);
+    }
     QJsonArray arr;
     for (const DeployStep &s : p.steps)
         arr.append(stepToJson(s));
@@ -577,6 +621,18 @@ DeployPlan planFromJson(const QJsonObject &o)
     p.description = o.value(QStringLiteral("description")).toString();
     p.stopOnError = o.value(QStringLiteral("stopOnError")).toBool(true);
     p.autoBackup = o.value(QStringLiteral("autoBackup")).toBool(true);
+    const QJsonArray vArr = o.value(QStringLiteral("variables")).toArray();
+    for (const QJsonValue &vv : vArr) {
+        if (!vv.isObject())
+            continue;
+        const QJsonObject vo = vv.toObject();
+        PlanVariable pv;
+        pv.key = vo.value(QStringLiteral("key")).toString().trimmed();
+        pv.value = vo.value(QStringLiteral("value")).toString();
+        pv.note = vo.value(QStringLiteral("note")).toString();
+        if (!pv.key.isEmpty())
+            p.variables.append(pv);
+    }
     const QJsonArray arr = o.value(QStringLiteral("steps")).toArray();
     for (const QJsonValue &v : arr) {
         if (v.isObject())
@@ -736,6 +792,7 @@ QString stepTypeName(StepType type)
     case StepType::Group: return QStringLiteral("流程组");
     case StepType::MoveDirectory: return QStringLiteral("目录迁移");
     case StepType::CreateDirectory: return QStringLiteral("新建目录");
+    case StepType::ModifyConfig: return QStringLiteral("配置修改");
     }
     return QStringLiteral("未知");
 }
@@ -803,6 +860,27 @@ QString errorPolicyName(StepErrorPolicy policy)
     return QStringLiteral("遇错终止");
 }
 
+QString configFormatName(ConfigFileFormat fmt)
+{
+    switch (fmt) {
+    case ConfigFileFormat::Ini: return QStringLiteral("INI / CONF");
+    case ConfigFileFormat::KeyValue: return QStringLiteral("Key=Value");
+    case ConfigFileFormat::TextReplace: return QStringLiteral("文本替换");
+    case ConfigFileFormat::RegexReplace: return QStringLiteral("正则替换");
+    }
+    return QStringLiteral("INI / CONF");
+}
+
+QString configActionName(ConfigModifyAction action)
+{
+    switch (action) {
+    case ConfigModifyAction::SetOrAdd: return QStringLiteral("修改/新增");
+    case ConfigModifyAction::UpdateOnly: return QStringLiteral("仅修改已有");
+    case ConfigModifyAction::DeleteKey: return QStringLiteral("删除项");
+    }
+    return QStringLiteral("修改/新增");
+}
+
 QString verifyStatusName(VerifyItemStatus status)
 {
     switch (status) {
@@ -866,12 +944,24 @@ int countPlanLeafSteps(const DeployPlan &plan)
     return total;
 }
 
-QString resolveStepPath(const QString &rawPath, const QString &lastExtractDir)
+QString expandPlanVariables(const QString &rawText, const QString &lastExtractDir,
+                            const QVector<PlanVariable> &planVars)
 {
-    QString out = rawPath.trimmed();
-    const bool hadTrailingSlash = out.size() > 1 && out.endsWith(QLatin1Char('/'));
+    QString out = rawText;
     if (!lastExtractDir.isEmpty())
         out.replace(QStringLiteral("${EXTRACT_DIR}"), lastExtractDir);
+    for (const PlanVariable &pv : planVars) {
+        if (!pv.key.trimmed().isEmpty())
+            out.replace(QStringLiteral("${%1}").arg(pv.key.trimmed()), pv.value);
+    }
+    return out;
+}
+
+QString resolveStepPath(const QString &rawPath, const QString &lastExtractDir,
+                        const QVector<PlanVariable> &planVars)
+{
+    QString out = expandPlanVariables(rawPath.trimmed(), lastExtractDir, planVars);
+    const bool hadTrailingSlash = out.size() > 1 && out.endsWith(QLatin1Char('/'));
     out = normalizeCleanPath(out);
     if (hadTrailingSlash && !out.endsWith(QLatin1Char('/')))
         out.append(QLatin1Char('/'));
@@ -887,10 +977,289 @@ QString findExtractDirBeforeStep(const DeployPlan &plan, int flatStepIndex)
         const FlattenedStep &fs = flat.at(i);
         if (fs.effectiveEnabled && fs.step.type == StepType::ExtractArchive
             && !fs.step.targetPath.trimmed().isEmpty()) {
-            lastExtract = resolveStepPath(fs.step.targetPath, lastExtract);
+            lastExtract = resolveStepPath(fs.step.targetPath, lastExtract, plan.variables);
         }
     }
     return lastExtract;
+}
+
+namespace {
+
+bool parseIniSectionHeader(const QString &trimmedLine, QString *outSec)
+{
+    if (!trimmedLine.startsWith(QLatin1Char('[')))
+        return false;
+    const int closeIdx = trimmedLine.indexOf(QLatin1Char(']'));
+    if (closeIdx <= 1)
+        return false;
+    if (outSec)
+        *outSec = trimmedLine.mid(1, closeIdx - 1).trimmed();
+    return true;
+}
+
+bool parseKeyValueLine(const QString &line, QString *outKey, QString *outVal,
+                       QString *outPrefix, QString *outSuffixComment)
+{
+    const QString trimmed = line.trimmed();
+    if (trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('#')) || trimmed.startsWith(QLatin1Char(';')))
+        return false;
+    const int eqIdx = line.indexOf(QLatin1Char('='));
+    if (eqIdx <= 0)
+        return false;
+    const QString rawKey = line.left(eqIdx).trimmed();
+    if (rawKey.isEmpty() || rawKey.startsWith(QLatin1Char('[')))
+        return false;
+
+    // 保留原行 "=" 两侧空格风格
+    int afterEq = eqIdx + 1;
+    while (afterEq < line.size() && (line.at(afterEq) == QLatin1Char(' ') || line.at(afterEq) == QLatin1Char('\t')))
+        ++afterEq;
+
+    QString rhs = line.mid(afterEq);
+    QString inlineComment;
+    // 简单识别行尾注释（以 " #" 或 " ;" 引导）
+    const int hashPos = rhs.indexOf(QStringLiteral(" #"));
+    const int semiPos = rhs.indexOf(QStringLiteral(" ;"));
+    int cPos = -1;
+    if (hashPos >= 0 && semiPos >= 0)
+        cPos = qMin(hashPos, semiPos);
+    else if (hashPos >= 0)
+        cPos = hashPos;
+    else if (semiPos >= 0)
+        cPos = semiPos;
+
+    if (cPos >= 0) {
+        inlineComment = rhs.mid(cPos);
+        rhs = rhs.left(cPos).trimmed();
+    } else {
+        rhs = rhs.trimmed();
+    }
+
+    if (outKey)
+        *outKey = rawKey;
+    if (outVal)
+        *outVal = rhs;
+    if (outPrefix)
+        *outPrefix = line.left(afterEq);
+    if (outSuffixComment)
+        *outSuffixComment = inlineComment;
+    return true;
+}
+
+bool readIniOrKvValue(const QString &text, ConfigFileFormat fmt, const QString &targetSec,
+                      const QString &targetKey, QString *outVal)
+{
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    QString curSec;
+    for (QString line : lines) {
+        if (line.endsWith(QLatin1Char('\r')))
+            line.chop(1);
+        const QString trimmed = line.trimmed();
+        QString sec;
+        if (fmt == ConfigFileFormat::Ini && parseIniSectionHeader(trimmed, &sec)) {
+            curSec = sec;
+            continue;
+        }
+        if (fmt == ConfigFileFormat::Ini && !targetSec.trimmed().isEmpty() && curSec != targetSec.trimmed())
+            continue;
+        QString k, v;
+        if (parseKeyValueLine(line, &k, &v, nullptr, nullptr) && k == targetKey.trimmed()) {
+            if (outVal)
+                *outVal = v;
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+QVector<ConfigKeyEntry> inspectConfigFileKeys(const QString &filePath, QString *error)
+{
+    QVector<ConfigKeyEntry> entries;
+    QFile f(filePath);
+    if (!f.exists() || !f.open(QIODevice::ReadOnly)) {
+        if (error)
+            *error = QStringLiteral("无法读取配置文件：%1").arg(filePath);
+        return entries;
+    }
+    const QString text = QString::fromUtf8(f.readAll());
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    QString curSec;
+    for (QString line : lines) {
+        if (line.endsWith(QLatin1Char('\r')))
+            line.chop(1);
+        const QString trimmed = line.trimmed();
+        QString sec;
+        if (parseIniSectionHeader(trimmed, &sec)) {
+            curSec = sec;
+            continue;
+        }
+        QString k, v;
+        if (parseKeyValueLine(line, &k, &v, nullptr, nullptr))
+            entries.append(ConfigKeyEntry{curSec, k, v});
+    }
+    return entries;
+}
+
+ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
+                                              const QVector<ConfigModifyRule> &rules,
+                                              const QString &lastExtractDir,
+                                              const QVector<PlanVariable> &planVars)
+{
+    ConfigPreviewResult res;
+    const QString resolvedPath = resolveStepPath(targetFilePath, lastExtractDir, planVars);
+    QFile f(resolvedPath);
+    if (!f.exists() || !f.open(QIODevice::ReadOnly)) {
+        res.error = QStringLiteral("目标配置文件不存在或不可读：%1").arg(resolvedPath);
+        return res;
+    }
+    const QString rawText = QString::fromUtf8(f.readAll());
+    f.close();
+    res.beforeText = rawText;
+
+    const QString lineEnding = rawText.contains(QStringLiteral("\r\n"))
+        ? QStringLiteral("\r\n")
+        : QStringLiteral("\n");
+    const bool hadTrailingNewline = rawText.endsWith(QLatin1Char('\n'));
+
+    QString workText = rawText;
+    workText.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    QStringList lines = workText.split(QLatin1Char('\n'));
+    if (hadTrailingNewline && !lines.isEmpty() && lines.last().isEmpty())
+        lines.removeLast();
+
+    for (int ri = 0; ri < rules.size(); ++ri) {
+        const ConfigModifyRule &rule = rules.at(ri);
+        if (!rule.enabled)
+            continue;
+        const QString expandedVal = expandPlanVariables(rule.value, lastExtractDir, planVars);
+        const QString expandedSec = expandPlanVariables(rule.section.trimmed(), lastExtractDir, planVars);
+        const QString expandedKey = rule.key.trimmed();
+
+        if (rule.format == ConfigFileFormat::Ini || rule.format == ConfigFileFormat::KeyValue) {
+            if (expandedKey.isEmpty()) {
+                res.error = QStringLiteral("规则 #%1 键名不能为空").arg(ri + 1);
+                return res;
+            }
+            const bool checkSection = (rule.format == ConfigFileFormat::Ini && !expandedSec.isEmpty());
+            QString curSec;
+            int foundLine = -1;
+            int secHeaderLine = -1;
+            int secLastContentLine = -1;
+            for (int i = 0; i < lines.size(); ++i) {
+                const QString trimmed = lines.at(i).trimmed();
+                QString sec;
+                if (rule.format == ConfigFileFormat::Ini && parseIniSectionHeader(trimmed, &sec)) {
+                    curSec = sec;
+                    if (checkSection && curSec == expandedSec) {
+                        secHeaderLine = i;
+                        secLastContentLine = i;
+                    }
+                    continue;
+                }
+                if (checkSection && curSec == expandedSec && !trimmed.isEmpty())
+                    secLastContentLine = i;
+                if (checkSection && curSec != expandedSec)
+                    continue;
+                QString k, v, prefix, suffix;
+                if (parseKeyValueLine(lines.at(i), &k, &v, &prefix, &suffix) && k == expandedKey) {
+                    foundLine = i;
+                    break;
+                }
+            }
+
+            if (rule.action == ConfigModifyAction::DeleteKey) {
+                if (foundLine >= 0) {
+                    lines.removeAt(foundLine);
+                    ++res.appliedRuleCount;
+                    res.changeDetails.append(QStringLiteral("删除 %1%2")
+                                                 .arg(checkSection ? QStringLiteral("[%1] ").arg(expandedSec) : QString(),
+                                                      expandedKey));
+                }
+            } else if (foundLine >= 0) {
+                QString k, oldV, prefix, suffix;
+                parseKeyValueLine(lines.at(foundLine), &k, &oldV, &prefix, &suffix);
+                lines[foundLine] = prefix + expandedVal + suffix;
+                ++res.appliedRuleCount;
+                res.changeDetails.append(QStringLiteral("修改 %1%2：%3 → %4")
+                                             .arg(checkSection ? QStringLiteral("[%1] ").arg(expandedSec) : QString(),
+                                                  expandedKey, oldV, expandedVal));
+            } else if (rule.action == ConfigModifyAction::UpdateOnly) {
+                res.error = QStringLiteral("规则 #%1 目标项不存在（仅修改模式）：%2%3")
+                                .arg(ri + 1)
+                                .arg(checkSection ? QStringLiteral("[%1] ").arg(expandedSec) : QString(), expandedKey);
+                return res;
+            } else {
+                // SetOrAdd：不存在则新增
+                const QString newLine = QStringLiteral("%1 = %2").arg(expandedKey, expandedVal);
+                if (checkSection) {
+                    if (secHeaderLine >= 0) {
+                        lines.insert(secLastContentLine + 1, newLine);
+                    } else {
+                        if (!lines.isEmpty() && !lines.last().trimmed().isEmpty())
+                            lines.append(QString());
+                        lines.append(QStringLiteral("[%1]").arg(expandedSec));
+                        lines.append(newLine);
+                    }
+                } else {
+                    lines.append(newLine);
+                }
+                ++res.appliedRuleCount;
+                res.changeDetails.append(QStringLiteral("新增 %1%2 = %3")
+                                             .arg(checkSection ? QStringLiteral("[%1] ").arg(expandedSec) : QString(),
+                                                  expandedKey, expandedVal));
+            }
+        } else if (rule.format == ConfigFileFormat::TextReplace) {
+            if (expandedSec.isEmpty()) {
+                res.error = QStringLiteral("规则 #%1 文本查找内容不能为空").arg(ri + 1);
+                return res;
+            }
+            QString joined = lines.join(QLatin1Char('\n'));
+            const int cnt = joined.count(expandedSec);
+            if (cnt == 0 && rule.action == ConfigModifyAction::UpdateOnly) {
+                res.error = QStringLiteral("规则 #%1 未找到待替换文本：%2").arg(ri + 1).arg(expandedSec);
+                return res;
+            }
+            if (cnt > 0) {
+                const QString rep = (rule.action == ConfigModifyAction::DeleteKey) ? QString() : expandedVal;
+                joined.replace(expandedSec, rep);
+                lines = joined.split(QLatin1Char('\n'));
+                ++res.appliedRuleCount;
+                res.changeDetails.append(QStringLiteral("文本替换 %1 处：%2 → %3")
+                                             .arg(cnt).arg(expandedSec, rep));
+            }
+        } else if (rule.format == ConfigFileFormat::RegexReplace) {
+            if (expandedSec.isEmpty()) {
+                res.error = QStringLiteral("规则 #%1 正则表达式不能为空").arg(ri + 1);
+                return res;
+            }
+            const QRegularExpression re(expandedSec);
+            if (!re.isValid()) {
+                res.error = QStringLiteral("规则 #%1 正则语法无效：%2").arg(ri + 1).arg(re.errorString());
+                return res;
+            }
+            QString joined = lines.join(QLatin1Char('\n'));
+            const bool matched = re.match(joined).hasMatch();
+            if (!matched && rule.action == ConfigModifyAction::UpdateOnly) {
+                res.error = QStringLiteral("规则 #%1 正则未匹配到内容：%2").arg(ri + 1).arg(expandedSec);
+                return res;
+            }
+            if (matched) {
+                const QString rep = (rule.action == ConfigModifyAction::DeleteKey) ? QString() : expandedVal;
+                joined.replace(re, rep);
+                lines = joined.split(QLatin1Char('\n'));
+                ++res.appliedRuleCount;
+                res.changeDetails.append(QStringLiteral("正则替换：%1 → %2").arg(expandedSec, rep));
+            }
+        }
+    }
+
+    res.afterText = lines.join(lineEnding);
+    if (hadTrailingNewline)
+        res.afterText.append(lineEnding);
+    res.ok = true;
+    return res;
 }
 
 QString resolveFileCopyTarget(const QString &srcFile, const QString &dstPath)
@@ -1220,7 +1589,8 @@ QStringList preflightCheck(const DeployPlan &plan)
             continue;
         const DeployStep &s = fs.step;
         const QString prefix = QStringLiteral("步骤 #%1 (%2)").arg(fs.hierarchyNo, s.name);
-        if (s.type != StepType::CreateDirectory && s.sourcePath.trimmed().isEmpty()) {
+        if (s.type != StepType::CreateDirectory && s.type != StepType::ModifyConfig
+            && s.sourcePath.trimmed().isEmpty()) {
             issues.append(QStringLiteral("%1：源路径不能为空").arg(prefix));
             continue;
         }
@@ -1230,6 +1600,26 @@ QStringList preflightCheck(const DeployPlan &plan)
         }
         if (s.type == StepType::CreateDirectory)
             continue;
+        if (s.type == StepType::ModifyConfig) {
+            int enabledRules = 0;
+            for (int ri = 0; ri < s.configRules.size(); ++ri) {
+                const ConfigModifyRule &r = s.configRules.at(ri);
+                if (!r.enabled)
+                    continue;
+                ++enabledRules;
+                if ((r.format == ConfigFileFormat::Ini || r.format == ConfigFileFormat::KeyValue)
+                    && r.key.trimmed().isEmpty()) {
+                    issues.append(QStringLiteral("%1：第 %2 条配置规则键名不能为空").arg(prefix).arg(ri + 1));
+                } else if (r.format == ConfigFileFormat::RegexReplace) {
+                    const QRegularExpression re(r.section.trimmed());
+                    if (!re.isValid())
+                        issues.append(QStringLiteral("%1：第 %2 条正则语法无效：%3").arg(prefix).arg(ri + 1).arg(re.errorString()));
+                }
+            }
+            if (enabledRules == 0)
+                issues.append(QStringLiteral("%1：尚未配置任何启用的修改规则").arg(prefix));
+            continue;
+        }
 
         const bool usesExtractVar = s.sourcePath.contains(QStringLiteral("${EXTRACT_DIR}"));
         const QString src = resolveStepPath(s.sourcePath, simulatedExtractDir);
@@ -1270,7 +1660,8 @@ StepExecutionRecord executeStep(
     const QString &hierarchyNo,
     const QString &groupPath,
     const QString &topGroupName,
-    bool effectiveEnabled)
+    bool effectiveEnabled,
+    const QVector<PlanVariable> &planVars)
 {
     StepExecutionRecord rec;
     rec.stepIndex = flatStepIndex;
@@ -1302,8 +1693,8 @@ StepExecutionRecord executeStep(
 
     QElapsedTimer timer;
     timer.start();
-    const QString src = resolveStepPath(step.sourcePath, lastExtractDir);
-    const QString dst = resolveStepPath(step.targetPath, lastExtractDir);
+    const QString src = resolveStepPath(step.sourcePath, lastExtractDir, planVars);
+    const QString dst = resolveStepPath(step.targetPath, lastExtractDir, planVars);
     // 每个步骤独享子备份目录，确保多步骤先后覆盖同一文件时可逐层精准回退（LIFO）。
     const QString stepBackupRoot = backupRoot.isEmpty()
         ? QString()
@@ -1315,9 +1706,111 @@ StepExecutionRecord executeStep(
         : QString();
     log(QStringLiteral("开始执行 #%1%2 [%3] %4%5")
             .arg(rec.hierarchyNo, grpTag, stepTypeName(step.type), step.name, userTag));
-    if (step.type != StepType::CreateDirectory)
+    if (step.type != StepType::CreateDirectory && step.type != StepType::ModifyConfig)
         log(QStringLiteral("源路径：%1").arg(src));
     log(QStringLiteral("目标路径：%1").arg(dst));
+
+    if (step.type == StepType::ModifyConfig) {
+        const ConfigPreviewResult prev = previewConfigModification(dst, step.configRules, lastExtractDir, planVars);
+        if (!prev.ok) {
+            rec.state = StepRunState::Failed;
+            rec.errorMessage = prev.error;
+            rec.summary = prev.error;
+            log(QStringLiteral("失败：%1").arg(prev.error));
+            rec.elapsedMs = timer.elapsed();
+            rec.endTime = QDateTime::currentDateTime();
+            return rec;
+        }
+
+        // 先备份原配置文件，确保单步/全部回退可原样还原（含注释与权限）
+        QString bakPath;
+        QString err;
+        if (!backupExistingTarget(dst, stepBackupRoot, &bakPath, &err)) {
+            rec.state = StepRunState::Failed;
+            rec.errorMessage = err;
+            rec.summary = err;
+            log(QStringLiteral("失败：%1").arg(err));
+            rec.elapsedMs = timer.elapsed();
+            rec.endTime = QDateTime::currentDateTime();
+            return rec;
+        }
+        rec.rollbackRootDir = QFileInfo(dst).dir().absolutePath();
+
+        if (usePrivileged) {
+            if (step.runAsPassword.isEmpty()) {
+                rec.state = StepRunState::Failed;
+                rec.errorMessage = QStringLiteral("指定以用户 %1 执行，但未输入密码").arg(step.runAsUser.trimmed());
+                rec.summary = rec.errorMessage;
+                log(QStringLiteral("失败：%1").arg(rec.errorMessage));
+                rec.elapsedMs = timer.elapsed();
+                rec.endTime = QDateTime::currentDateTime();
+                return rec;
+            }
+            const QString tmpPath = QDir::temp().filePath(
+                QStringLiteral("tw_cfg_%1.tmp").arg(QUuid::createUuid().toString(QUuid::WithoutBraces).left(8)));
+            QFile tf(tmpPath);
+            if (!tf.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                rec.state = StepRunState::Failed;
+                rec.errorMessage = QStringLiteral("无法写入临时配置文件：%1").arg(tmpPath);
+                rec.summary = rec.errorMessage;
+                log(QStringLiteral("失败：%1").arg(rec.errorMessage));
+                rec.elapsedMs = timer.elapsed();
+                rec.endTime = QDateTime::currentDateTime();
+                return rec;
+            }
+            tf.write(prev.afterText.toUtf8());
+            tf.close();
+            const QString cmd = QStringLiteral("cp -f %1 %2 && rm -f %1")
+                                    .arg(shellQuote(tmpPath), shellQuote(dst));
+            QByteArray so, se;
+            bool canceled = false;
+            if (!runShellAsUser(step.runAsUser.trimmed(), step.runAsPassword, cmd,
+                                isCanceled, &so, &se, &canceled, &err)) {
+                QFile::remove(tmpPath);
+                rec.state = canceled ? StepRunState::Canceled : StepRunState::Failed;
+                rec.errorMessage = err;
+                rec.summary = err;
+                log(QStringLiteral("失败：%1").arg(err));
+                rec.elapsedMs = timer.elapsed();
+                rec.endTime = QDateTime::currentDateTime();
+                return rec;
+            }
+        } else {
+            const QFile::Permissions origPerm = QFileInfo(dst).permissions();
+            QSaveFile sf(dst);
+            if (!sf.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                rec.state = StepRunState::Failed;
+                rec.errorMessage = QStringLiteral("无法写入目标配置文件：%1").arg(sf.errorString());
+                rec.summary = rec.errorMessage;
+                log(QStringLiteral("失败：%1").arg(rec.errorMessage));
+                rec.elapsedMs = timer.elapsed();
+                rec.endTime = QDateTime::currentDateTime();
+                return rec;
+            }
+            sf.write(prev.afterText.toUtf8());
+            if (!sf.commit()) {
+                rec.state = StepRunState::Failed;
+                rec.errorMessage = QStringLiteral("提交保存配置文件失败：%1").arg(sf.errorString());
+                rec.summary = rec.errorMessage;
+                log(QStringLiteral("失败：%1").arg(rec.errorMessage));
+                rec.elapsedMs = timer.elapsed();
+                rec.endTime = QDateTime::currentDateTime();
+                return rec;
+            }
+            QFile::setPermissions(dst, origPerm);
+        }
+
+        rec.rollbackEntries.append(FileRollbackEntry{dst, true, bakPath});
+        for (const QString &d : prev.changeDetails)
+            log(QStringLiteral("  • %1").arg(d));
+        rec.state = StepRunState::Success;
+        rec.filesProcessed = 1;
+        rec.summary = QStringLiteral("配置修改完成（生效 %1 条规则）→ %2").arg(prev.appliedRuleCount).arg(QFileInfo(dst).fileName());
+        log(rec.summary);
+        rec.elapsedMs = timer.elapsed();
+        rec.endTime = QDateTime::currentDateTime();
+        return rec;
+    }
 
     if (step.type == StepType::CreateDirectory) {
         const QString cleanDst = QDir::cleanPath(QFileInfo(dst).absoluteFilePath());
@@ -1982,6 +2475,103 @@ bool rollbackStep(StepExecutionRecord *record,
     return true;
 }
 
+namespace {
+
+void verifyConfigStepRules(const FlattenedStep &fs,
+                           const QString &lastExtractDir,
+                           const QVector<PlanVariable> &planVars,
+                           VerifyResult *res)
+{
+    const DeployStep &s = fs.step;
+    const QString targetPath = normalizeCleanPath(resolveStepPath(s.targetPath, lastExtractDir, planVars));
+    QFile f(targetPath);
+    const bool fileOk = f.exists() && f.open(QIODevice::ReadOnly);
+    const QString content = fileOk ? QString::fromUtf8(f.readAll()) : QString();
+    if (fileOk)
+        f.close();
+
+    for (const ConfigModifyRule &r : s.configRules) {
+        if (!r.enabled)
+            continue;
+        VerifyItem item;
+        item.targetPath = targetPath;
+        item.sourceStepIndex = fs.flatIndex;
+        item.sourceHierarchyNo = fs.hierarchyNo;
+        item.sourceGroupPath = fs.groupPath;
+        item.sourceStepName = s.name;
+
+        const QString expSec = expandPlanVariables(r.section.trimmed(), lastExtractDir, planVars);
+        const QString expKey = r.key.trimmed();
+        const QString expVal = expandPlanVariables(r.value, lastExtractDir, planVars);
+
+        if (!fileOk) {
+            item.status = VerifyItemStatus::Missing;
+            item.expectedDigest = expVal;
+            item.detail = QStringLiteral("目标配置文件不存在：%1").arg(targetPath);
+            ++res->missingCount;
+            res->items.append(item);
+            continue;
+        }
+
+        if (r.format == ConfigFileFormat::Ini || r.format == ConfigFileFormat::KeyValue) {
+            const QString tag = (r.format == ConfigFileFormat::Ini && !expSec.isEmpty())
+                ? QStringLiteral("[%1] %2").arg(expSec, expKey)
+                : expKey;
+            item.sourcePath = tag;
+            QString actualVal;
+            const bool found = readIniOrKvValue(content, r.format, expSec, expKey, &actualVal);
+            if (r.action == ConfigModifyAction::DeleteKey) {
+                item.expectedDigest = QStringLiteral("(已删除)");
+                item.actualDigest = found ? actualVal : QStringLiteral("(已删除)");
+                if (!found) {
+                    item.status = VerifyItemStatus::Pass;
+                    item.detail = QStringLiteral("配置项 %1 已成功删除").arg(tag);
+                    ++res->passCount;
+                } else {
+                    item.status = VerifyItemStatus::Mismatch;
+                    item.detail = QStringLiteral("配置项 %1 仍存在（当前值：%2）").arg(tag, actualVal);
+                    ++res->mismatchCount;
+                }
+            } else {
+                item.expectedDigest = expVal;
+                item.actualDigest = found ? actualVal : QStringLiteral("(缺失)");
+                if (found && actualVal == expVal) {
+                    item.status = VerifyItemStatus::Pass;
+                    item.detail = QStringLiteral("配置项 %1 校验一致（%2）").arg(tag, actualVal);
+                    ++res->passCount;
+                } else if (!found) {
+                    item.status = VerifyItemStatus::Missing;
+                    item.detail = QStringLiteral("配置项 %1 缺失（期望：%2）").arg(tag, expVal);
+                    ++res->missingCount;
+                } else {
+                    item.status = VerifyItemStatus::Mismatch;
+                    item.detail = QStringLiteral("配置项 %1 不一致（期望：%2，实际：%3）").arg(tag, expVal, actualVal);
+                    ++res->mismatchCount;
+                }
+            }
+        } else {
+            item.sourcePath = expSec;
+            item.expectedDigest = (r.action == ConfigModifyAction::DeleteKey) ? QStringLiteral("(已删除)") : expVal;
+            const bool ok = (r.action == ConfigModifyAction::DeleteKey)
+                ? !content.contains(expSec)
+                : (expVal.isEmpty() || content.contains(expVal));
+            item.actualDigest = ok ? item.expectedDigest : QStringLiteral("(不匹配)");
+            if (ok) {
+                item.status = VerifyItemStatus::Pass;
+                item.detail = QStringLiteral("配置替换校验通过");
+                ++res->passCount;
+            } else {
+                item.status = VerifyItemStatus::Mismatch;
+                item.detail = QStringLiteral("配置文件中未检测到预期替换内容");
+                ++res->mismatchCount;
+            }
+        }
+        res->items.append(item);
+    }
+}
+
+} // namespace
+
 VerifyResult verifyFullPlan(const DeployPlan &plan, const std::function<bool()> &isCanceled)
 {
     QElapsedTimer timer;
@@ -1993,6 +2583,7 @@ VerifyResult verifyFullPlan(const DeployPlan &plan, const std::function<bool()> 
 
     const QVector<FlattenedStep> flat = flattenPlanSteps(plan);
     QHash<QString, int> activeIndexByTarget;
+    QVector<QPair<FlattenedStep, QString>> configStepsToVerify;
     QString lastExtractDir;
 
     for (const FlattenedStep &fs : flat) {
@@ -2001,6 +2592,20 @@ VerifyResult verifyFullPlan(const DeployPlan &plan, const std::function<bool()> 
         if (!fs.effectiveEnabled)
             continue;
         const DeployStep &s = fs.step;
+
+        if (s.type == StepType::ModifyConfig) {
+            const QString cfgTarget = normalizeCleanPath(resolveStepPath(s.targetPath, lastExtractDir, plan.variables));
+            if (activeIndexByTarget.contains(cfgTarget)) {
+                const int prevIdx = activeIndexByTarget.value(cfgTarget);
+                VerifyItem &prev = res.items[prevIdx];
+                prev.status = VerifyItemStatus::Overridden;
+                prev.overriddenByStepIndex = fs.flatIndex;
+                prev.overriddenByHierarchyNo = fs.hierarchyNo;
+                prev.detail = QStringLiteral("已被步骤 #%1 (%2) 修改配置项").arg(fs.hierarchyNo, s.name);
+            }
+            configStepsToVerify.append({fs, lastExtractDir});
+            continue;
+        }
 
         QVector<TargetMapping> mappings;
         QString err;
@@ -2099,6 +2704,13 @@ VerifyResult verifyFullPlan(const DeployPlan &plan, const std::function<bool()> 
         }
     }
 
+    // 逐条校验全部「配置修改」步骤的期望键值
+    for (const auto &pair : configStepsToVerify) {
+        if (isCanceled && isCanceled())
+            break;
+        verifyConfigStepRules(pair.first, pair.second, plan.variables, &res);
+    }
+
     res.elapsedMs = timer.elapsed();
     return res;
 }
@@ -2124,6 +2736,12 @@ VerifyResult verifySingleStep(const DeployPlan &plan, int flatStepIndex,
     res.targetHierarchyNo = cur.hierarchyNo;
     const QString lastExtract = findExtractDirBeforeStep(plan, flatStepIndex);
     const DeployStep &step = cur.step;
+
+    if (step.type == StepType::ModifyConfig) {
+        verifyConfigStepRules(cur, lastExtract, plan.variables, &res);
+        res.elapsedMs = timer.elapsed();
+        return res;
+    }
 
     QHash<QString, QString> laterWriterByTarget;
     QString simExtract = (step.type == StepType::ExtractArchive)
@@ -2324,6 +2942,10 @@ bool createSampleDeployPlan(const QString &dataDir, DeployPlan *outPlan, QString
     plan.description = QStringLiteral("在隔离目录中演示：解压 a.tar.gz -> 拷贝 dirA -> 拷贝 dirB 覆盖同名 app.conf -> 拷贝 fileA.ini，可直接体验全量/单步执行与覆盖推演 MD5 校验。");
     plan.stopOnError = true;
     plan.autoBackup = true;
+    plan.variables = {
+        PlanVariable{QStringLiteral("NODE_HOST"), QStringLiteral("klmy1-dd3"), QStringLiteral("目标节点主机名")},
+        PlanVariable{QStringLiteral("APP_PORT"), QStringLiteral("8080"), QStringLiteral("服务监听端口")}
+    };
 
     DeployStep s1;
     s1.id = QStringLiteral("s1");
@@ -2380,7 +3002,29 @@ bool createSampleDeployPlan(const QString &dataDir, DeployPlan *outPlan, QString
     g3.note = QStringLiteral("拷贝主机专有配置文件");
     g3.children = {s4};
 
-    plan.steps = {g1, g2, g3};
+    DeployStep s5;
+    s5.id = QStringLiteral("s5");
+    s5.name = QStringLiteral("修改节点配置 fileA.ini");
+    s5.type = StepType::ModifyConfig;
+    s5.targetPath = QDir(targetFiles).filePath(QStringLiteral("fileA.ini"));
+    s5.configRules = {
+        ConfigModifyRule{true, ConfigFileFormat::Ini, ConfigModifyAction::SetOrAdd,
+                         QStringLiteral("Node"), QStringLiteral("host"), QStringLiteral("${NODE_HOST}"),
+                         QStringLiteral("使用方案变量替换为目标主机名")},
+        ConfigModifyRule{true, ConfigFileFormat::Ini, ConfigModifyAction::SetOrAdd,
+                         QStringLiteral("Node"), QStringLiteral("port"), QStringLiteral("${APP_PORT}"),
+                         QStringLiteral("新增监听端口参数")}
+    };
+    s5.note = QStringLiteral("演示结构化 INI 配置修改（原样保留注释，支持 Diff 预览与回退）");
+
+    DeployStep g4;
+    g4.id = QStringLiteral("g4");
+    g4.name = QStringLiteral("大流程4：配置文件参数修改");
+    g4.type = StepType::Group;
+    g4.note = QStringLiteral("使用方案级变量批量修改部署后的配置文件");
+    g4.children = {s5};
+
+    plan.steps = {g1, g2, g3, g4};
     if (outPlan)
         *outPlan = plan;
     return true;

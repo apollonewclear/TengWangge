@@ -20,8 +20,42 @@ enum class StepType
     CopyDirectory = 1,  // 目录拷贝（支持合并内容 / 连同源目录名拷贝）
     CopyFile = 2,       // 单文件拷贝
     Group = 3,          // 流程组 / 大流程（容器节点，可包含任意层子步骤或子流程组）
-    MoveDirectory = 4,  // 目录迁移（mv，支持同盘原子迁移与跨分区属性保留迁移）
-    CreateDirectory = 5 // 新建目录（mkdir -p，幂等递归创建，回退时仅安全删除本次新建空目录）
+    MoveDirectory = 4,   // 目录迁移（mv，支持同盘原子迁移与跨分区属性保留迁移）
+    CreateDirectory = 5, // 新建目录（mkdir -p，幂等递归创建，回退时仅安全删除本次新建空目录）
+    ModifyConfig = 6     // 配置修改（支持 INI/KV/文本/正则多规则批量修改、Diff 预览、逐项校验与事务回退）
+};
+
+enum class ConfigFileFormat
+{
+    Ini = 0,         // INI / CONF（[Section] + Key = Value，原样保留注释与顺序）
+    KeyValue = 1,    // Key=Value（.properties / .env 等无节配置）
+    TextReplace = 2, // 普通文本替换（.xml / .json / .yaml / .sh 等）
+    RegexReplace = 3 // 正则表达式替换（支持捕获组）
+};
+
+enum class ConfigModifyAction
+{
+    SetOrAdd = 0,   // 存在则修改，不存在则新增（默认）
+    UpdateOnly = 1, // 仅修改已有项，不存在时报错
+    DeleteKey = 2   // 删除目标键或匹配项
+};
+
+struct ConfigModifyRule
+{
+    bool enabled = true;
+    ConfigFileFormat format = ConfigFileFormat::Ini;
+    ConfigModifyAction action = ConfigModifyAction::SetOrAdd;
+    QString section; // Ini 为 [Section] 名；Text/Regex 为查找串/正则模式
+    QString key;     // Ini / KeyValue 为键名；Text/Regex 留空
+    QString value;   // 目标值（支持 ${VAR} 方案变量与 ${EXTRACT_DIR}）
+    QString note;
+};
+
+struct PlanVariable
+{
+    QString key;   // 变量名，如 HOST_IP、APP_PORT（引用方式：${HOST_IP}）
+    QString value; // 变量值
+    QString note;  // 说明
 };
 
 enum class DirCopyMode
@@ -60,6 +94,7 @@ struct DeployStep
     bool overwrite = true;
     QString runAsUser;     // 指定执行用户（空或等于当前系统用户时免密直接执行，如 "root"）
     QString runAsPassword; // 仅内存会话态保存，绝不持久化写入 plans.json 或日志
+    QVector<ConfigModifyRule> configRules; // 仅 type == StepType::ModifyConfig 时有效
     QString note;
     QVector<DeployStep> children; // 仅 type == StepType::Group 时有效，支持多层嵌套
 
@@ -74,6 +109,7 @@ struct DeployPlan
     QString description;
     bool stopOnError = true;
     bool autoBackup = true;
+    QVector<PlanVariable> variables; // 方案级环境变量（支持 ${KEY} 引用，多机部署一键切换）
     QVector<DeployStep> steps;
 };
 
@@ -184,6 +220,8 @@ QString stepTypeName(StepType type);
 QString stepRunStateName(StepRunState state);
 QString dirCopyModeName(DirCopyMode mode);
 QString errorPolicyName(StepErrorPolicy policy);
+QString configFormatName(ConfigFileFormat fmt);
+QString configActionName(ConfigModifyAction action);
 QString verifyStatusName(VerifyItemStatus status);
 
 // 获取当前系统登录用户名（如 nusp），以及判断指定用户是否为当前免密用户。
@@ -197,8 +235,11 @@ DeployStep cloneStepWithNewIds(const DeployStep &step, bool appendCopySuffix = t
 QVector<FlattenedStep> flattenPlanSteps(const DeployPlan &plan);
 int countPlanLeafSteps(const DeployPlan &plan);
 
-// 解析 ${EXTRACT_DIR} 变量。
-QString resolveStepPath(const QString &rawPath, const QString &lastExtractDir);
+// 解析 ${EXTRACT_DIR} 及方案级环境变量 ${VAR}。
+QString resolveStepPath(const QString &rawPath, const QString &lastExtractDir,
+                        const QVector<PlanVariable> &planVars = {});
+QString expandPlanVariables(const QString &rawText, const QString &lastExtractDir,
+                            const QVector<PlanVariable> &planVars);
 // 计算执行到 flatStepIndex 之前最近一次解压步骤的目标目录。
 QString findExtractDirBeforeStep(const DeployPlan &plan, int flatStepIndex);
 // 根据源路径、目标路径计算单文件拷贝实际落盘路径。
@@ -226,6 +267,31 @@ struct ArchiveInspectResult
     QString error;
 };
 
+struct ConfigKeyEntry
+{
+    QString section;
+    QString key;
+    QString currentValue;
+};
+
+struct ConfigPreviewResult
+{
+    bool ok = false;
+    QString beforeText;
+    QString afterText;
+    int appliedRuleCount = 0;
+    QStringList changeDetails;
+    QString error;
+};
+
+// 从已有 INI / Key-Value 配置文件读取全部键，供配置规则弹窗点选导入。
+QVector<ConfigKeyEntry> inspectConfigFileKeys(const QString &filePath, QString *error = nullptr);
+// 内存中推演配置修改结果（不落盘），供执行前并排 Diff 预览使用。
+ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
+                                              const QVector<ConfigModifyRule> &rules,
+                                              const QString &lastExtractDir = QString(),
+                                              const QVector<PlanVariable> &planVars = {});
+
 QString computeDigestOrLink(const QString &path, qint64 *outSize = nullptr, bool *ok = nullptr);
 bool listArchiveEntries(const QString &archivePath, QStringList *entries, QString *error = nullptr,
                         const std::function<bool()> &isCanceled = {});
@@ -247,7 +313,8 @@ StepExecutionRecord executeStep(
     const QString &hierarchyNo = QString(),
     const QString &groupPath = QString(),
     const QString &topGroupName = QString(),
-    bool effectiveEnabled = true);
+    bool effectiveEnabled = true,
+    const QVector<PlanVariable> &planVars = {});
 
 // 事务级单步回退：逆序恢复被覆盖的原有文件，并删除该步骤新增的文件及空目录。
 bool rollbackStep(

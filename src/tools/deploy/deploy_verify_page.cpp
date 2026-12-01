@@ -45,9 +45,22 @@ QString shortDigest(const QString &digest)
 {
     if (digest.isEmpty())
         return QStringLiteral("—");
-    if (digest.startsWith(QLatin1Char('(')) || digest.startsWith(QStringLiteral("symlink:")))
-        return digest;
-    return digest.left(12);
+    if (digest.size() == 32) {
+        bool isHex = true;
+        for (const QChar &ch : digest) {
+            if (!((ch >= QLatin1Char('0') && ch <= QLatin1Char('9'))
+                  || (ch >= QLatin1Char('a') && ch <= QLatin1Char('f'))
+                  || (ch >= QLatin1Char('A') && ch <= QLatin1Char('F')))) {
+                isHex = false;
+                break;
+            }
+        }
+        if (isHex)
+            return digest.left(12);
+    }
+    if (digest.size() > 28)
+        return digest.left(25) + QStringLiteral("...");
+    return digest;
 }
 
 } // namespace
@@ -136,8 +149,8 @@ DeployVerifyPage::DeployVerifyPage(const ToolServices &services, QWidget *parent
                            {QStringLiteral("#"),
                             QStringLiteral("来源步骤"),
                             QStringLiteral("目标文件路径"),
-                            QStringLiteral("预期 MD5"),
-                            QStringLiteral("实际 MD5"),
+                            QStringLiteral("预期值/MD5"),
+                            QStringLiteral("实际值/MD5"),
                             QStringLiteral("校验结论"),
                             QStringLiteral("详细说明")});
     m_table->setColumnWidth(0, 42);

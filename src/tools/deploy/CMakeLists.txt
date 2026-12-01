@@ -1,6 +1,8 @@
 tw_add_tool(deploy SOURCES
     archive_tree_dialog.cpp
     archive_tree_dialog.h
+    config_rules_dialog.cpp
+    config_rules_dialog.h
     deploy_engine.cpp
     deploy_engine.h
     deploy_flow_widget.cpp

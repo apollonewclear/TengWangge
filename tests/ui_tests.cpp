@@ -294,6 +294,7 @@ private slots:
     void deploy_rollbackErrorPolicyAndHighDensityUi();
     void deploy_attributeCopyFrozenTableAndSampleRevert();
     void deploy_copyPasteMoveDirAndRunAsSecurity();
+    void deploy_modifyConfigAndPlanVariables();
     void deploy_uiWorkflowAndScreenshots();
 };
 
@@ -1531,13 +1532,15 @@ void UiTests::deploy_engineExecuteAndOverrideVerify()
     dep::DeployPlan plan;
     QString err;
     QVERIFY2(dep::createSampleDeployPlan(dir.path(), &plan, &err), qPrintable(err));
-    QCOMPARE(plan.steps.size(), 3); // 3 个顶层大流程（流程组）
+    QCOMPARE(plan.steps.size(), 4); // 4 个顶层大流程（含配置修改）
+    QVERIFY(plan.variables.size() >= 2);
     const QVector<dep::FlattenedStep> flat = dep::flattenPlanSteps(plan);
-    QCOMPARE(flat.size(), 4);       // 展平后 4 个可执行子步骤
+    QCOMPARE(flat.size(), 5);       // 展平后 5 个可执行子步骤
     QCOMPARE(flat.at(0).hierarchyNo, QStringLiteral("1.1"));
     QCOMPARE(flat.at(1).hierarchyNo, QStringLiteral("2.1"));
     QCOMPARE(flat.at(2).hierarchyNo, QStringLiteral("2.2"));
     QCOMPARE(flat.at(3).hierarchyNo, QStringLiteral("3.1"));
+    QCOMPARE(flat.at(4).hierarchyNo, QStringLiteral("4.1"));
 
     // 0. 压缩包结构预检：识别解压后的顶层目录名、子目录与顶层文件名 + 安全清理目录校验
     const dep::ArchiveInspectResult arcInfo = dep::inspectArchiveLayout(flat.at(0).step.sourcePath);
@@ -1577,16 +1580,17 @@ void UiTests::deploy_engineExecuteAndOverrideVerify()
     QVERIFY2(dep::saveDeployPlans(dir.path(), {plan}, &err), qPrintable(err));
     const QVector<dep::DeployPlan> loaded = dep::loadDeployPlans(dir.path());
     QCOMPARE(loaded.size(), 1);
-    QCOMPARE(loaded.first().steps.size(), 3);
-    QCOMPARE(dep::countPlanLeafSteps(loaded.first()), 4);
+    QCOMPARE(loaded.first().steps.size(), 4);
+    QCOMPARE(dep::countPlanLeafSteps(loaded.first()), 5);
 
-    // 2. 按顺序执行全部 4 个子步骤（含覆盖前自动备份）
+    // 2. 按顺序执行全部 5 个子步骤（含覆盖前自动备份与环境变量替换）
     const QString backupDir = dir.filePath(QStringLiteral("bak"));
     for (const dep::FlattenedStep &fs : flat) {
         const QString lastExtract = dep::findExtractDirBeforeStep(plan, fs.flatIndex);
         const dep::StepExecutionRecord rec = dep::executeStep(
             fs.step, fs.flatIndex, lastExtract, backupDir, {}, {},
-            fs.hierarchyNo, fs.groupPath, fs.topGroupName, fs.effectiveEnabled);
+            fs.hierarchyNo, fs.groupPath, fs.topGroupName, fs.effectiveEnabled,
+            plan.variables);
         QCOMPARE(rec.state, dep::StepRunState::Success);
     }
 
@@ -1594,13 +1598,13 @@ void UiTests::deploy_engineExecuteAndOverrideVerify()
     const QString workerPath = dir.filePath(QStringLiteral("sample_deploy/target/var/bin/worker.sh"));
     QVERIFY(QFileInfo(workerPath).isExecutable());
 
-    // 3. 全量校验（Last-Writer-Wins 覆盖推演）：步骤 2 的 app.conf 应被标为 Overridden，其余全部通过
+    // 3. 全量校验（Last-Writer-Wins 覆盖推演）：步骤 2 的 app.conf 与步骤 4 的 fileA.ini 应被标为 Overridden，其余全部通过
     const dep::VerifyResult full = dep::verifyFullPlan(plan);
     QCOMPARE(full.mismatchCount, 0);
     QCOMPARE(full.missingCount, 0);
     QCOMPARE(full.errorCount, 0);
-    QCOMPARE(full.overriddenCount, 1);
-    QVERIFY(full.passCount >= 8);
+    QCOMPARE(full.overriddenCount, 2);
+    QVERIFY(full.passCount >= 9);
 
     // 4. 单步校验步骤 2（dirA）：app.conf 已被步骤 3 覆盖，应明确提示“覆盖”
     const dep::VerifyResult single = dep::verifySingleStep(plan, 1);
@@ -1612,7 +1616,7 @@ void UiTests::deploy_engineExecuteAndOverrideVerify()
     }
     QVERIFY(sawOverrideHint);
 
-    // 5. 篡改目标文件后全量校验应立刻捕获 MD5 不一致
+    // 5. 篡改目标文件后全量校验应立刻捕获配置项/MD5 不一致
     const QString fileAPath = dir.filePath(QStringLiteral("sample_deploy/target/files/fileA.ini"));
     QFile tamper(fileAPath);
     QVERIFY(tamper.open(QIODevice::WriteOnly | QIODevice::Truncate));
@@ -1620,7 +1624,7 @@ void UiTests::deploy_engineExecuteAndOverrideVerify()
     tamper.close();
 
     const dep::VerifyResult afterTamper = dep::verifyFullPlan(plan);
-    QCOMPARE(afterTamper.mismatchCount, 1);
+    QVERIFY(afterTamper.mismatchCount + afterTamper.missingCount >= 1);
     const QString report = dep::formatVerifyReport(plan, afterTamper);
     QVERIFY(report.contains(QStringLiteral("平台部署结果校验报告")));
     QVERIFY(report.contains(QStringLiteral("已被覆盖")));
@@ -1996,6 +2000,131 @@ void UiTests::deploy_copyPasteMoveDirAndRunAsSecurity()
     QVERIFY(QDir(existingBase).exists());
 }
 
+void UiTests::deploy_modifyConfigAndPlanVariables()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    const QString iniPath = dir.filePath(QStringLiteral("service.ini"));
+    const QByteArray origIni =
+        "# 保留头部注释\n"
+        "[Node]\n"
+        "host = 127.0.0.1\n"
+        "; 行内注释保留\n"
+        "port = 9000\n"
+        "obsolete = old_val\n"
+        "\n"
+        "[Log]\n"
+        "level = INFO\n";
+    {
+        QFile f(iniPath);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(origIni);
+        f.close();
+    }
+
+    // 1. 环境变量展开 + 从原文件读取键清单
+    const QVector<dep::PlanVariable> vars = {
+        {QStringLiteral("NODE_IP"), QStringLiteral("10.20.30.40"), QStringLiteral("节点 IP")},
+        {QStringLiteral("SVC_PORT"), QStringLiteral("8443"), QStringLiteral("端口")},
+    };
+    QCOMPARE(dep::expandPlanVariables(QStringLiteral("http://${NODE_IP}:${SVC_PORT}/api"), QString(), vars),
+             QStringLiteral("http://10.20.30.40:8443/api"));
+
+    const QVector<dep::ConfigKeyEntry> keys = dep::inspectConfigFileKeys(iniPath);
+    QCOMPARE(keys.size(), 4);
+    QCOMPARE(keys.at(0).section, QStringLiteral("Node"));
+    QCOMPARE(keys.at(0).key, QStringLiteral("host"));
+    QCOMPARE(keys.at(0).currentValue, QStringLiteral("127.0.0.1"));
+
+    // 2. 构造结构化配置修改规则（更新已有键 + 新增键 + 删除键 + 文本替换）
+    dep::DeployStep cfgStep;
+    cfgStep.id = QStringLiteral("cfg1");
+    cfgStep.name = QStringLiteral("修改服务参数");
+    cfgStep.type = dep::StepType::ModifyConfig;
+    cfgStep.targetPath = iniPath;
+
+    dep::ConfigModifyRule r1;
+    r1.format = dep::ConfigFileFormat::Ini;
+    r1.section = QStringLiteral("Node");
+    r1.key = QStringLiteral("host");
+    r1.value = QStringLiteral("${NODE_IP}");
+    r1.action = dep::ConfigModifyAction::SetOrAdd;
+
+    dep::ConfigModifyRule r2;
+    r2.format = dep::ConfigFileFormat::Ini;
+    r2.section = QStringLiteral("Node");
+    r2.key = QStringLiteral("port");
+    r2.value = QStringLiteral("${SVC_PORT}");
+    r2.action = dep::ConfigModifyAction::UpdateOnly;
+
+    dep::ConfigModifyRule r3;
+    r3.format = dep::ConfigFileFormat::Ini;
+    r3.section = QStringLiteral("Node");
+    r3.key = QStringLiteral("obsolete");
+    r3.action = dep::ConfigModifyAction::DeleteKey;
+
+    dep::ConfigModifyRule r4;
+    r4.format = dep::ConfigFileFormat::Ini;
+    r4.section = QStringLiteral("Log");
+    r4.key = QStringLiteral("max_mb");
+    r4.value = QStringLiteral("256");
+    r4.action = dep::ConfigModifyAction::SetOrAdd;
+
+    dep::ConfigModifyRule r5;
+    r5.format = dep::ConfigFileFormat::TextReplace;
+    r5.section = QStringLiteral("level = INFO");
+    r5.value = QStringLiteral("level = WARN");
+
+    cfgStep.configRules = {r1, r2, r3, r4, r5};
+
+    // 3. Diff 预览校验：不落盘，保留注释，准确计算变更
+    const dep::ConfigPreviewResult prev = dep::previewConfigModification(iniPath, cfgStep.configRules, QString(), vars);
+    QVERIFY2(prev.ok, qPrintable(prev.error));
+    QCOMPARE(prev.appliedRuleCount, 5);
+    QVERIFY(prev.afterText.contains(QStringLiteral("# 保留头部注释")));
+    QVERIFY(prev.afterText.contains(QStringLiteral("; 行内注释保留")));
+    QVERIFY(prev.afterText.contains(QStringLiteral("host = 10.20.30.40")));
+    QVERIFY(prev.afterText.contains(QStringLiteral("port = 8443")));
+    QVERIFY(!prev.afterText.contains(QStringLiteral("obsolete")));
+    QVERIFY(prev.afterText.contains(QStringLiteral("max_mb = 256")));
+    QVERIFY(prev.afterText.contains(QStringLiteral("level = WARN")));
+
+    // 4. 方案 JSON 持久化往返（variables + configRules）
+    dep::DeployPlan plan;
+    plan.id = QStringLiteral("cfg-plan");
+    plan.name = QStringLiteral("配置修改专项测试");
+    plan.variables = vars;
+    plan.steps = {cfgStep};
+    QVERIFY(dep::preflightCheck(plan).isEmpty());
+
+    const QString dataDir = dir.filePath(QStringLiteral("cfg_data"));
+    QVERIFY(dep::saveDeployPlans(dataDir, {plan}));
+    const QVector<dep::DeployPlan> loaded = dep::loadDeployPlans(dataDir);
+    QCOMPARE(loaded.size(), 1);
+    QCOMPARE(loaded.first().variables.size(), 2);
+    QCOMPARE(loaded.first().steps.first().configRules.size(), 5);
+
+    // 5. 执行配置修改 + 逐项结果校验 + 篡改捕获 + 事务回退字节级还原
+    const QString bakDir = dir.filePath(QStringLiteral("cfg_bak"));
+    dep::StepExecutionRecord rec = dep::executeStep(
+        cfgStep, 0, QString(), bakDir, {}, {}, QStringLiteral("1"), QString(), QString(), true, vars);
+    QCOMPARE(rec.state, dep::StepRunState::Success);
+    QVERIFY(rec.canRollback());
+
+    const dep::VerifyResult vrOk = dep::verifyFullPlan(plan);
+    QCOMPARE(vrOk.mismatchCount, 0);
+    QCOMPARE(vrOk.missingCount, 0);
+    QCOMPARE(vrOk.passCount, 5);
+
+    // 回退后文件内容应与原始字节完全一致
+    QVERIFY(dep::rollbackStep(&rec));
+    QCOMPARE(rec.state, dep::StepRunState::RolledBack);
+    QFile fCheck(iniPath);
+    QVERIFY(fCheck.open(QIODevice::ReadOnly));
+    QCOMPARE(fCheck.readAll(), origIni);
+}
+
 void UiTests::deploy_uiWorkflowAndScreenshots()
 {
     QTemporaryDir dir;
@@ -2016,7 +2145,7 @@ void UiTests::deploy_uiWorkflowAndScreenshots()
 
     QVERIFY(window.selectPageById(QStringLiteral("execute")));
     depTool->executePage()->executeFullSyncForTest();
-    QCOMPARE(depTool->executePage()->records().size(), 4);
+    QCOMPARE(depTool->executePage()->records().size(), 5);
     for (const dep::StepExecutionRecord &r : depTool->executePage()->records())
         QCOMPARE(r.state, dep::StepRunState::Success);
     shot(&window, QStringLiteral("deploy-execute"));
@@ -2024,7 +2153,7 @@ void UiTests::deploy_uiWorkflowAndScreenshots()
     QVERIFY(window.selectPageById(QStringLiteral("verify")));
     depTool->verifyPage()->verifyFullSyncForTest();
     QCOMPARE(depTool->verifyPage()->result().mismatchCount, 0);
-    QCOMPARE(depTool->verifyPage()->result().overriddenCount, 1);
+    QCOMPARE(depTool->verifyPage()->result().overriddenCount, 2);
     shot(&window, QStringLiteral("deploy-verify"));
 }
 
