@@ -4,6 +4,21 @@
 
 ---
 
+## 2026-12-02 · 第二十一批改进（修复冻结列表格与「新增变量」时变量名不可编辑的问题）
+
+**主题**：修复 `FrozenColumnTableWidget` 冻结列浮层禁止编辑导致环境变量弹窗第 1 列（变量名）无法修改的问题
+
+### 主要改动
+- 修复 [frozen_views.cpp](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/src/shell/frozen_views.cpp)：`FrozenColumnTableWidget::syncFrozenColumns()` 同步主表的 `editTriggers()` 与焦点策略至冻结列浮层，并新增 `editCell(row, col)` 辅助方法；
+- 优化 [config_rules_dialog.cpp](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/src/tools/deploy/config_rules_dialog.cpp)：点击「新增变量」后自动选中新行并立即进入第 1 列（变量名）编辑态，无需额外双击。
+
+### 双架构免源码部署包（全量 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `ecdaa75ada4a3ea432000a58c15580f835154c4990cf57c606106252eb596f3c`）
+- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `08074f5e3fdb534a0a9d2f3534fae98d8556abbdc8887b0445b4a3358800883b`）
+- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `6f76d2131ed0b0333583351c0025feee85f6d9ad46982ebc23bb9643c3378313`）
+
+---
+
 ## 2026-12-02 · 第二十批改进（配置修改支持多编码保编码读写，CSV 导入/导出支持编码选择）
 
 **主题**：在「配置修改」流程中增加目标文件字符编码设置与 CSV 规则清单导入/导出编码选择，彻底解决 GBK/GB18030 老配置文件及 Excel/WPS 导出 CSV 中文乱码问题

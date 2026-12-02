@@ -844,6 +844,7 @@ PlanVariablesDialog::PlanVariablesDialog(const QVector<dep::PlanVariable> &vars,
 
     connect(addBtn, &QPushButton::clicked, this, [this]() {
         appendVarRow(dep::PlanVariable{QStringLiteral("VAR_%1").arg(m_table->rowCount() + 1), QString(), QString()});
+        m_table->editCell(m_table->rowCount() - 1, 0);
     });
     connect(delBtn, &QPushButton::clicked, this, [this]() {
         const int r = m_table->currentRow();

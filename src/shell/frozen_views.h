@@ -54,6 +54,7 @@ public:
     int frozenColumnCount() const { return m_frozenCols; }
 
     void syncFrozenColumns();
+    void editCell(int row, int column);
     QTableView *frozenView() const { return m_frozenView; }
 
 protected:

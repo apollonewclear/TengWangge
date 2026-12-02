@@ -271,6 +271,10 @@ void FrozenColumnTableWidget::syncFrozenColumns()
     m_frozenView->verticalHeader()->setDefaultSectionSize(verticalHeader()->defaultSectionSize());
     m_frozenView->setSelectionBehavior(selectionBehavior());
     m_frozenView->setSelectionMode(selectionMode());
+    m_frozenView->setEditTriggers(editTriggers());
+    m_frozenView->setFocusPolicy(editTriggers() == QAbstractItemView::NoEditTriggers
+                                     ? Qt::NoFocus
+                                     : Qt::StrongFocus);
 
     const int cols = columnCount();
     m_syncing = true;
@@ -284,6 +288,22 @@ void FrozenColumnTableWidget::syncFrozenColumns()
     m_syncing = false;
     m_frozenView->setVisible(m_frozenCols > 0 && cols > 0);
     updateFrozenGeometry();
+}
+
+void FrozenColumnTableWidget::editCell(int row, int column)
+{
+    if (row < 0 || row >= rowCount() || column < 0 || column >= columnCount())
+        return;
+    setCurrentCell(row, column);
+    const QModelIndex idx = model()->index(row, column);
+    if (column < m_frozenCols && m_frozenView->isVisible()) {
+        m_frozenView->setCurrentIndex(idx);
+        m_frozenView->setFocus();
+        m_frozenView->edit(idx);
+    } else {
+        setFocus();
+        QTableWidget::edit(idx);
+    }
 }
 
 void FrozenColumnTableWidget::resizeEvent(QResizeEvent *event)

@@ -1847,11 +1847,13 @@ void UiTests::deploy_attributeCopyFrozenTableAndSampleRevert()
     QVERIFY(dstFi.isExecutable());
     QCOMPARE(dstFi.lastModified().toSecsSinceEpoch(), srcFi.lastModified().toSecsSinceEpoch());
 
-    // 2. FrozenColumnTableWidget 全列可调宽 + 冻结列验证
+    // 2. FrozenColumnTableWidget 全列可调宽 + 冻结列编辑能力同步验证
     FrozenColumnTableWidget ft(2);
     ui::configureDataTable(&ft, {QStringLiteral("C0"), QStringLiteral("C1"), QStringLiteral("C2"), QStringLiteral("C3")});
+    ft.setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     ft.syncFrozenColumns();
     QCOMPARE(ft.frozenColumnCount(), 2);
+    QCOMPARE(ft.frozenView()->editTriggers(), ft.editTriggers());
     for (int c = 0; c < 4; ++c)
         QCOMPARE(ft.horizontalHeader()->sectionResizeMode(c), QHeaderView::Interactive);
 
