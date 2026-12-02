@@ -531,6 +531,8 @@ QJsonObject stepToJson(const DeployStep &s)
             ro.insert(QStringLiteral("key"), r.key);
             ro.insert(QStringLiteral("value"), r.value);
             ro.insert(QStringLiteral("note"), r.note);
+            if (!r.comment.trimmed().isEmpty())
+                ro.insert(QStringLiteral("comment"), r.comment);
             rArr.append(ro);
         }
         o.insert(QStringLiteral("configRules"), rArr);
@@ -597,13 +599,14 @@ DeployStep stepFromJson(const QJsonObject &o)
         ConfigModifyRule r;
         r.enabled = ro.value(QStringLiteral("enabled")).toBool(true);
         const int fmt = ro.value(QStringLiteral("format")).toInt(0);
-        r.format = (fmt >= 0 && fmt <= 3) ? static_cast<ConfigFileFormat>(fmt) : ConfigFileFormat::Ini;
+        r.format = (fmt >= 0 && fmt <= 4) ? static_cast<ConfigFileFormat>(fmt) : ConfigFileFormat::Ini;
         const int act = ro.value(QStringLiteral("action")).toInt(0);
-        r.action = (act >= 0 && act <= 2) ? static_cast<ConfigModifyAction>(act) : ConfigModifyAction::SetOrAdd;
+        r.action = (act >= 0 && act <= 3) ? static_cast<ConfigModifyAction>(act) : ConfigModifyAction::SetOrAdd;
         r.section = ro.value(QStringLiteral("section")).toString();
         r.key = ro.value(QStringLiteral("key")).toString();
         r.value = ro.value(QStringLiteral("value")).toString();
         r.note = ro.value(QStringLiteral("note")).toString();
+        r.comment = ro.value(QStringLiteral("comment")).toString();
         s.configRules.append(r);
     }
     s.dbProfileId = o.value(QStringLiteral("dbProfileId")).toString();
@@ -960,6 +963,7 @@ QString configFormatName(ConfigFileFormat fmt)
     case ConfigFileFormat::KeyValue: return QStringLiteral("Key=Value");
     case ConfigFileFormat::TextReplace: return QStringLiteral("文本替换");
     case ConfigFileFormat::RegexReplace: return QStringLiteral("正则替换");
+    case ConfigFileFormat::HostsMapping: return QStringLiteral("Hosts / TAB映射");
     }
     return QStringLiteral("INI / CONF");
 }
@@ -970,6 +974,7 @@ QString configActionName(ConfigModifyAction action)
     case ConfigModifyAction::SetOrAdd: return QStringLiteral("修改/新增");
     case ConfigModifyAction::UpdateOnly: return QStringLiteral("仅修改已有");
     case ConfigModifyAction::DeleteKey: return QStringLiteral("删除项");
+    case ConfigModifyAction::InsertComment: return QStringLiteral("插入注释行");
     }
     return QStringLiteral("修改/新增");
 }
@@ -1888,6 +1893,82 @@ bool readIniOrKvValue(const QString &text, ConfigFileFormat fmt, const QString &
     return false;
 }
 
+QString formatCommentLine(const QString &raw)
+{
+    const QString t = raw.trimmed();
+    if (t.isEmpty())
+        return {};
+    if (t.startsWith(QLatin1Char('#')) || t.startsWith(QLatin1Char(';')) || t.startsWith(QStringLiteral("//")))
+        return t;
+    return QStringLiteral("# ") + t;
+}
+
+bool parseHostsLine(const QString &line, QString *outIp, QStringList *outHosts,
+                    QString *outSep, QString *outSuffixComment)
+{
+    const QString trimmed = line.trimmed();
+    if (trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('#')))
+        return false;
+    QString body = line;
+    QString comment;
+    const int hashIdx = line.indexOf(QLatin1Char('#'));
+    if (hashIdx >= 0) {
+        comment = line.mid(hashIdx);
+        body = line.left(hashIdx);
+    }
+    int pos = 0;
+    while (pos < body.size() && body.at(pos).isSpace())
+        ++pos;
+    int ipEnd = pos;
+    while (ipEnd < body.size() && !body.at(ipEnd).isSpace())
+        ++ipEnd;
+    if (ipEnd <= pos)
+        return false;
+    const QString ip = body.mid(pos, ipEnd - pos);
+    int sepEnd = ipEnd;
+    while (sepEnd < body.size() && body.at(sepEnd).isSpace())
+        ++sepEnd;
+    if (sepEnd <= ipEnd)
+        return false;
+    const QString sep = body.mid(ipEnd, sepEnd - ipEnd);
+    const QString rest = body.mid(sepEnd).trimmed();
+    if (rest.isEmpty())
+        return false;
+    const QStringList hosts = rest.split(QRegularExpression(QStringLiteral(R"(\s+)")), Qt::SkipEmptyParts);
+    if (hosts.isEmpty())
+        return false;
+
+    if (outIp)
+        *outIp = ip;
+    if (outHosts)
+        *outHosts = hosts;
+    if (outSep)
+        *outSep = sep;
+    if (outSuffixComment)
+        *outSuffixComment = comment;
+    return true;
+}
+
+bool readHostsIpForHostname(const QString &text, const QString &targetHost, QString *outIp)
+{
+    const QString want = targetHost.trimmed();
+    if (want.isEmpty())
+        return false;
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    for (QString line : lines) {
+        if (line.endsWith(QLatin1Char('\r')))
+            line.chop(1);
+        QString ip;
+        QStringList hosts;
+        if (parseHostsLine(line, &ip, &hosts, nullptr, nullptr) && hosts.contains(want)) {
+            if (outIp)
+                *outIp = ip;
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 QVector<ConfigKeyEntry> inspectConfigFileKeys(const QString &filePath, QString *error)
@@ -1901,19 +1982,35 @@ QVector<ConfigKeyEntry> inspectConfigFileKeys(const QString &filePath, QString *
     }
     const QString text = QString::fromUtf8(f.readAll());
     const QStringList lines = text.split(QLatin1Char('\n'));
+    const bool looksLikeHosts = (QFileInfo(filePath).fileName().compare(QStringLiteral("hosts"), Qt::CaseInsensitive) == 0);
     QString curSec;
     for (QString line : lines) {
         if (line.endsWith(QLatin1Char('\r')))
             line.chop(1);
         const QString trimmed = line.trimmed();
-        QString sec;
-        if (parseIniSectionHeader(trimmed, &sec)) {
-            curSec = sec;
-            continue;
+        if (!looksLikeHosts) {
+            QString sec;
+            if (parseIniSectionHeader(trimmed, &sec)) {
+                curSec = sec;
+                continue;
+            }
+            QString k, v;
+            if (parseKeyValueLine(line, &k, &v, nullptr, nullptr))
+                entries.append(ConfigKeyEntry{curSec, k, v});
         }
-        QString k, v;
-        if (parseKeyValueLine(line, &k, &v, nullptr, nullptr))
-            entries.append(ConfigKeyEntry{curSec, k, v});
+    }
+    // 如果是 /etc/hosts 或未识别出任何 Key=Value，则自动按 Hosts/TAB 映射解析（IP<TAB>主机名）
+    if (looksLikeHosts || entries.isEmpty()) {
+        for (QString line : lines) {
+            if (line.endsWith(QLatin1Char('\r')))
+                line.chop(1);
+            QString ip;
+            QStringList hosts;
+            if (parseHostsLine(line, &ip, &hosts, nullptr, nullptr)) {
+                for (const QString &h : hosts)
+                    entries.append(ConfigKeyEntry{QStringLiteral("hosts"), h, ip});
+            }
+        }
     }
     return entries;
 }
@@ -1951,7 +2048,121 @@ ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
             continue;
         const QString expandedVal = expandPlanVariables(rule.value, lastExtractDir, planVars);
         const QString expandedSec = expandPlanVariables(rule.section.trimmed(), lastExtractDir, planVars);
-        const QString expandedKey = rule.key.trimmed();
+        const QString expandedKey = expandPlanVariables(rule.key.trimmed(), lastExtractDir, planVars);
+        const QString expandedComment = formatCommentLine(expandPlanVariables(rule.comment, lastExtractDir, planVars));
+
+        // 独立注释行插入（幂等不重复插入；INI 格式可指定插入到对应 [Section] 下方）
+        if (rule.action == ConfigModifyAction::InsertComment) {
+            const QString cLine = formatCommentLine(expandedVal);
+            if (cLine.isEmpty()) {
+                res.error = QStringLiteral("规则 #%1 注释内容不能为空").arg(ri + 1);
+                return res;
+            }
+            bool existsAlready = false;
+            for (const QString &ln : lines) {
+                if (ln.trimmed() == cLine) {
+                    existsAlready = true;
+                    break;
+                }
+            }
+            if (!existsAlready) {
+                if (rule.format == ConfigFileFormat::Ini && !expandedSec.isEmpty()) {
+                    int secHeaderLine = -1;
+                    int secLastContentLine = -1;
+                    QString curSec;
+                    for (int i = 0; i < lines.size(); ++i) {
+                        QString sec;
+                        if (parseIniSectionHeader(lines.at(i).trimmed(), &sec)) {
+                            curSec = sec;
+                            if (curSec == expandedSec) {
+                                secHeaderLine = i;
+                                secLastContentLine = i;
+                            }
+                            continue;
+                        }
+                        if (curSec == expandedSec && !lines.at(i).trimmed().isEmpty())
+                            secLastContentLine = i;
+                    }
+                    if (secHeaderLine >= 0) {
+                        lines.insert(secLastContentLine + 1, cLine);
+                    } else {
+                        if (!lines.isEmpty() && !lines.last().trimmed().isEmpty())
+                            lines.append(QString());
+                        lines.append(QStringLiteral("[%1]").arg(expandedSec));
+                        lines.append(cLine);
+                    }
+                } else {
+                    lines.append(cLine);
+                }
+                ++res.appliedRuleCount;
+                res.changeDetails.append(QStringLiteral("插入注释行：%1").arg(cLine));
+            }
+            continue;
+        }
+
+        // /etc/hosts 及同类 TAB/空白分隔映射（左侧 IP + TAB + 右侧主机名）
+        if (rule.format == ConfigFileFormat::HostsMapping) {
+            if (expandedKey.isEmpty()) {
+                res.error = QStringLiteral("规则 #%1 主机名不能为空").arg(ri + 1);
+                return res;
+            }
+            if (rule.action != ConfigModifyAction::DeleteKey && expandedVal.isEmpty()) {
+                res.error = QStringLiteral("规则 #%1 IP 地址不能为空").arg(ri + 1);
+                return res;
+            }
+            const QString sep = (rule.section == QStringLiteral(" ")) ? QStringLiteral(" ") : QStringLiteral("\t");
+            int foundLine = -1;
+            QString foundIp;
+            QStringList foundHosts;
+            QString foundSep;
+            QString foundComment;
+            for (int i = 0; i < lines.size(); ++i) {
+                QString ip, sp, cmt;
+                QStringList hosts;
+                if (parseHostsLine(lines.at(i), &ip, &hosts, &sp, &cmt) && hosts.contains(expandedKey)) {
+                    foundLine = i;
+                    foundIp = ip;
+                    foundHosts = hosts;
+                    foundSep = sp;
+                    foundComment = cmt;
+                    break;
+                }
+            }
+            if (rule.action == ConfigModifyAction::DeleteKey) {
+                if (foundLine >= 0) {
+                    foundHosts.removeAll(expandedKey);
+                    if (foundHosts.isEmpty()) {
+                        lines.removeAt(foundLine);
+                    } else {
+                        const QString tail = foundComment.isEmpty() ? QString() : (QStringLiteral(" ") + foundComment.trimmed());
+                        lines[foundLine] = foundIp + (foundSep.isEmpty() ? sep : foundSep) + foundHosts.join(QLatin1Char(' ')) + tail;
+                    }
+                    ++res.appliedRuleCount;
+                    res.changeDetails.append(QStringLiteral("删除 hosts 映射：%1").arg(expandedKey));
+                }
+            } else if (foundLine >= 0) {
+                const QString tail = foundComment.isEmpty() ? QString() : (QStringLiteral(" ") + foundComment.trimmed());
+                lines[foundLine] = expandedVal + (foundSep.isEmpty() ? sep : foundSep) + foundHosts.join(QLatin1Char(' ')) + tail;
+                if (!expandedComment.isEmpty()
+                    && (foundLine == 0 || lines.at(foundLine - 1).trimmed() != expandedComment)) {
+                    lines.insert(foundLine, expandedComment);
+                }
+                ++res.appliedRuleCount;
+                res.changeDetails.append(QStringLiteral("修改 hosts：%1 (%2 → %3)").arg(expandedKey, foundIp, expandedVal));
+            } else if (rule.action == ConfigModifyAction::UpdateOnly) {
+                res.error = QStringLiteral("规则 #%1 hosts 中未找到主机名（仅修改模式）：%2").arg(ri + 1).arg(expandedKey);
+                return res;
+            } else {
+                if (!expandedComment.isEmpty()
+                    && (lines.isEmpty() || lines.last().trimmed() != expandedComment)) {
+                    lines.append(expandedComment);
+                }
+                lines.append(expandedVal + sep + expandedKey);
+                ++res.appliedRuleCount;
+                res.changeDetails.append(QStringLiteral("新增 hosts：%1<TAB>%2").arg(expandedVal, expandedKey));
+            }
+            continue;
+        }
 
         if (rule.format == ConfigFileFormat::Ini || rule.format == ConfigFileFormat::KeyValue) {
             if (expandedKey.isEmpty()) {
@@ -1997,6 +2208,10 @@ ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
                 QString k, oldV, prefix, suffix;
                 parseKeyValueLine(lines.at(foundLine), &k, &oldV, &prefix, &suffix);
                 lines[foundLine] = prefix + expandedVal + suffix;
+                if (!expandedComment.isEmpty()
+                    && (foundLine == 0 || lines.at(foundLine - 1).trimmed() != expandedComment)) {
+                    lines.insert(foundLine, expandedComment);
+                }
                 ++res.appliedRuleCount;
                 res.changeDetails.append(QStringLiteral("修改 %1%2：%3 → %4")
                                              .arg(checkSection ? QStringLiteral("[%1] ").arg(expandedSec) : QString(),
@@ -2011,14 +2226,25 @@ ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
                 const QString newLine = QStringLiteral("%1 = %2").arg(expandedKey, expandedVal);
                 if (checkSection) {
                     if (secHeaderLine >= 0) {
-                        lines.insert(secLastContentLine + 1, newLine);
+                        int insertPos = secLastContentLine + 1;
+                        if (!expandedComment.isEmpty()
+                            && (insertPos == 0 || lines.at(insertPos - 1).trimmed() != expandedComment)) {
+                            lines.insert(insertPos++, expandedComment);
+                        }
+                        lines.insert(insertPos, newLine);
                     } else {
                         if (!lines.isEmpty() && !lines.last().trimmed().isEmpty())
                             lines.append(QString());
                         lines.append(QStringLiteral("[%1]").arg(expandedSec));
+                        if (!expandedComment.isEmpty())
+                            lines.append(expandedComment);
                         lines.append(newLine);
                     }
                 } else {
+                    if (!expandedComment.isEmpty()
+                        && (lines.isEmpty() || lines.last().trimmed() != expandedComment)) {
+                        lines.append(expandedComment);
+                    }
                     lines.append(newLine);
                 }
                 ++res.appliedRuleCount;
@@ -2471,8 +2697,16 @@ QStringList preflightCheck(const DeployPlan &plan)
                     continue;
                 ++enabledRules;
                 checkUndefinedVars(r.value, QStringLiteral("%1 规则 #%2").arg(prefix).arg(ri + 1));
-                if ((r.format == ConfigFileFormat::Ini || r.format == ConfigFileFormat::KeyValue)
-                    && r.key.trimmed().isEmpty()) {
+                if (r.action == ConfigModifyAction::InsertComment) {
+                    if (r.value.trimmed().isEmpty())
+                        issues.append(QStringLiteral("%1：第 %2 条插入注释规则内容不能为空").arg(prefix).arg(ri + 1));
+                } else if (r.format == ConfigFileFormat::HostsMapping) {
+                    if (r.key.trimmed().isEmpty())
+                        issues.append(QStringLiteral("%1：第 %2 条 Hosts 规则主机名不能为空").arg(prefix).arg(ri + 1));
+                    else if (r.action != ConfigModifyAction::DeleteKey && r.value.trimmed().isEmpty())
+                        issues.append(QStringLiteral("%1：第 %2 条 Hosts 规则 IP 地址不能为空").arg(prefix).arg(ri + 1));
+                } else if ((r.format == ConfigFileFormat::Ini || r.format == ConfigFileFormat::KeyValue)
+                           && r.key.trimmed().isEmpty()) {
                     issues.append(QStringLiteral("%1：第 %2 条配置规则键名不能为空").arg(prefix).arg(ri + 1));
                 } else if (r.format == ConfigFileFormat::RegexReplace) {
                     const QRegularExpression re(r.section.trimmed());
@@ -3521,7 +3755,62 @@ void verifyConfigStepRules(const FlattenedStep &fs,
             continue;
         }
 
-        if (r.format == ConfigFileFormat::Ini || r.format == ConfigFileFormat::KeyValue) {
+        if (r.action == ConfigModifyAction::InsertComment) {
+            const QString cLine = formatCommentLine(expVal);
+            item.sourcePath = QStringLiteral("(注释行)");
+            item.expectedDigest = cLine;
+            bool found = false;
+            for (const QString &ln : content.split(QLatin1Char('\n'))) {
+                if (ln.trimmed() == cLine) {
+                    found = true;
+                    break;
+                }
+            }
+            item.actualDigest = found ? cLine : QStringLiteral("(缺失)");
+            if (found) {
+                item.status = VerifyItemStatus::Pass;
+                item.detail = QStringLiteral("注释行已存在");
+                ++res->passCount;
+            } else {
+                item.status = VerifyItemStatus::Missing;
+                item.detail = QStringLiteral("未找到预期注释行：%1").arg(cLine);
+                ++res->missingCount;
+            }
+        } else if (r.format == ConfigFileFormat::HostsMapping) {
+            const QString hostName = expandPlanVariables(expKey, lastExtractDir, planVars);
+            item.sourcePath = QStringLiteral("hosts:%1").arg(hostName);
+            QString actualIp;
+            const bool found = readHostsIpForHostname(content, hostName, &actualIp);
+            if (r.action == ConfigModifyAction::DeleteKey) {
+                item.expectedDigest = QStringLiteral("(已删除)");
+                item.actualDigest = found ? actualIp : QStringLiteral("(已删除)");
+                if (!found) {
+                    item.status = VerifyItemStatus::Pass;
+                    item.detail = QStringLiteral("hosts 主机 %1 已成功删除").arg(hostName);
+                    ++res->passCount;
+                } else {
+                    item.status = VerifyItemStatus::Mismatch;
+                    item.detail = QStringLiteral("hosts 主机 %1 仍存在（当前 IP：%2）").arg(hostName, actualIp);
+                    ++res->mismatchCount;
+                }
+            } else {
+                item.expectedDigest = expVal;
+                item.actualDigest = found ? actualIp : QStringLiteral("(缺失)");
+                if (found && actualIp == expVal) {
+                    item.status = VerifyItemStatus::Pass;
+                    item.detail = QStringLiteral("hosts 映射 %1 → %2 校验一致").arg(actualIp, hostName);
+                    ++res->passCount;
+                } else if (!found) {
+                    item.status = VerifyItemStatus::Missing;
+                    item.detail = QStringLiteral("hosts 中未找到主机 %1（期望 IP：%2）").arg(hostName, expVal);
+                    ++res->missingCount;
+                } else {
+                    item.status = VerifyItemStatus::Mismatch;
+                    item.detail = QStringLiteral("hosts 主机 %1 的 IP 不一致（期望：%2，实际：%3）").arg(hostName, expVal, actualIp);
+                    ++res->mismatchCount;
+                }
+            }
+        } else if (r.format == ConfigFileFormat::Ini || r.format == ConfigFileFormat::KeyValue) {
             const QString tag = (r.format == ConfigFileFormat::Ini && !expSec.isEmpty())
                 ? QStringLiteral("[%1] %2").arg(expSec, expKey)
                 : expKey;
@@ -3681,10 +3970,14 @@ void verifyCrossFileSharedVariables(const QVector<QPair<FlattenedStep, QString>>
                 f.close();
 
             for (const ConfigModifyRule &r : s.configRules) {
-                if (!r.enabled || r.action == ConfigModifyAction::DeleteKey)
+                if (!r.enabled || r.action == ConfigModifyAction::DeleteKey
+                    || r.action == ConfigModifyAction::InsertComment) {
                     continue;
-                if (r.format != ConfigFileFormat::Ini && r.format != ConfigFileFormat::KeyValue)
+                }
+                if (r.format != ConfigFileFormat::Ini && r.format != ConfigFileFormat::KeyValue
+                    && r.format != ConfigFileFormat::HostsMapping) {
                     continue;
+                }
                 if (!r.value.contains(token))
                     continue;
                 distinctFiles.insert(target);
@@ -3695,26 +3988,36 @@ void verifyCrossFileSharedVariables(const QVector<QPair<FlattenedStep, QString>>
                 const QString expSec = expandPlanVariables(r.section.trimmed(), pair.second, plan.variables);
                 const QString expKey = expandPlanVariables(r.key.trimmed(), pair.second, plan.variables);
                 rc.expectedVal = expandPlanVariables(r.value, pair.second, plan.variables);
-                rc.label = expSec.isEmpty() ? QStringLiteral("%1:%2").arg(rc.fileName, expKey)
-                                            : QStringLiteral("%1:[%2]%3").arg(rc.fileName, expSec, expKey);
+                rc.label = (r.format == ConfigFileFormat::HostsMapping)
+                    ? QStringLiteral("%1:hosts(%2)").arg(rc.fileName, expKey)
+                    : (expSec.isEmpty() ? QStringLiteral("%1:%2").arg(rc.fileName, expKey)
+                                        : QStringLiteral("%1:[%2]%3").arg(rc.fileName, expSec, expKey));
 
                 if (fileExists) {
-                    const QStringList lines = content.split(QLatin1Char('\n'));
-                    QString curSec;
-                    for (const QString &ln : lines) {
-                        const QString trimmed = ln.trimmed();
-                        QString sec;
-                        if (r.format == ConfigFileFormat::Ini && parseIniSectionHeader(trimmed, &sec)) {
-                            curSec = sec;
-                            continue;
+                    if (r.format == ConfigFileFormat::HostsMapping) {
+                        QString actualIp;
+                        if (readHostsIpForHostname(content, expKey, &actualIp)) {
+                            rc.actualVal = actualIp;
+                            rc.ok = (actualIp == rc.expectedVal);
                         }
-                        if (r.format == ConfigFileFormat::Ini && !expSec.isEmpty() && curSec != expSec)
-                            continue;
-                        QString k, v;
-                        if (parseKeyValueLine(ln, &k, &v, nullptr, nullptr) && k == expKey) {
-                            rc.actualVal = v;
-                            rc.ok = (v == rc.expectedVal);
-                            break;
+                    } else {
+                        const QStringList lines = content.split(QLatin1Char('\n'));
+                        QString curSec;
+                        for (const QString &ln : lines) {
+                            const QString trimmed = ln.trimmed();
+                            QString sec;
+                            if (r.format == ConfigFileFormat::Ini && parseIniSectionHeader(trimmed, &sec)) {
+                                curSec = sec;
+                                continue;
+                            }
+                            if (r.format == ConfigFileFormat::Ini && !expSec.isEmpty() && curSec != expSec)
+                                continue;
+                            QString k, v;
+                            if (parseKeyValueLine(ln, &k, &v, nullptr, nullptr) && k == expKey) {
+                                rc.actualVal = v;
+                                rc.ok = (v == rc.expectedVal);
+                                break;
+                            }
                         }
                     }
                 }
@@ -4221,10 +4524,10 @@ bool createSampleDeployPlan(const QString &dataDir, DeployPlan *outPlan, QString
     s5.configRules = {
         ConfigModifyRule{true, ConfigFileFormat::Ini, ConfigModifyAction::SetOrAdd,
                          QStringLiteral("Node"), QStringLiteral("host"), QStringLiteral("${NODE_HOST}"),
-                         QStringLiteral("使用方案变量替换为目标主机名")},
+                         QStringLiteral("使用方案变量替换为目标主机名"), QString()},
         ConfigModifyRule{true, ConfigFileFormat::Ini, ConfigModifyAction::SetOrAdd,
                          QStringLiteral("Node"), QStringLiteral("port"), QStringLiteral("${APP_PORT}"),
-                         QStringLiteral("新增监听端口参数")}
+                         QStringLiteral("新增监听端口参数"), QString()}
     };
     s5.note = QStringLiteral("演示结构化 INI 配置修改（原样保留注释，支持 Diff 预览与回退）");
 
@@ -4236,7 +4539,7 @@ bool createSampleDeployPlan(const QString &dataDir, DeployPlan *outPlan, QString
     s6.configRules = {
         ConfigModifyRule{true, ConfigFileFormat::KeyValue, ConfigModifyAction::SetOrAdd,
                          QString(), QStringLiteral("node_host"), QStringLiteral("${NODE_HOST}"),
-                         QStringLiteral("与 fileA.ini 共享同一 ${NODE_HOST} 变量，触发跨文件一致性校验")}
+                         QStringLiteral("与 fileA.ini 共享同一 ${NODE_HOST} 变量，触发跨文件一致性校验"), QString()}
     };
     s6.note = QStringLiteral("多配置文件共享同一 ${NODE_HOST} 参数，结果校验页自动交叉核验一致性");
 

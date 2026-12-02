@@ -4,6 +4,30 @@
 
 ---
 
+## 2026-12-02 · 第十八批改进（新增 `/etc/hosts` TAB 映射修改、配置规则动态表单与插入注释行）
+
+**主题**：在「平台部署 -> 配置修改」中原生支持 `/etc/hosts` 类 `IP<TAB>主机名` 配置文件，并将规则弹窗升级为「上方总览表 + 下方按格式动态切换的表单编辑器（含实时落盘预览与注释行插入）」
+
+### 修改前备份
+- **本地 Git 备份分支**：`backup/pre-hosts-form-625b12c`
+
+### 主要改动
+1. **新增 `/etc/hosts`（`ConfigFileFormat::HostsMapping`）映射规则引擎**（`deploy_engine.{h,cpp}`）
+   - 原生支持 `IP<TAB>主机名`（左侧 IP + TAB 键 + 右侧主机名，可选空格分隔）的新增、按主机名修改 IP（保留原有 TAB 分隔符、同行其他别名及行尾 `#` 注释）与删除；
+   - 支持「从原文件读取键」自动识别 `/etc/hosts` 现有映射，支持执行前 Diff 预览、事务级字节回退、落盘逐项校验以及与其他配置文件共用 `${NODE_IP}` 时的跨文件一致性校验。
+2. **新增独立「插入注释行（`ConfigModifyAction::InsertComment`）」与每条规则可选「上方注释行」**（`deploy_engine.{h,cpp}`、`config_rules_dialog.{h,cpp}`）
+   - 独立插入注释行支持幂等去重（不重复写入），INI 格式支持插入到指定 `[Section]` 下方；
+   - 任意 INI / Key=Value / Hosts 新增或修改规则均可在表单中填写「上方注释行」，落盘时自动在对应项上方补齐 `# ` 注释行。
+3. **配置规则弹窗升级为「总览表 + 动态表单联动编辑器」**（`config_rules_dialog.{h,cpp}`）
+   - 按所选格式与动作动态切换字段标签（如选择 `Hosts / TAB映射` 时明确显示「IP 地址 (左侧)」与「主机名 (右侧)」），支持一键「插入变量 `${VAR}`」、上移/下移调序与底部实时落盘预览。
+
+### 双架构免源码部署包（全量 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `829176cd9f736d23660f7e9b3adc5a748081a4381b687af6eb80b130a74ace74`）
+- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `bd725ea09d1c2b66367e4acfb6373299c43d93dedb2e8cd539c52fb53ab84f4a`）
+- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `2ea970bb5e75e5babc5434e63dce73da461c225b0c99251c827b506409ff37c8`）
+
+---
+
 ## 2026-12-02 · 第十七批改进（修复 ARM64 便携包中文输入法插件缺失并固化打包校验）
 
 **主题**：修复 `ARM64` 便携包缺失 `libfcitxplatforminputcontextplugin.so` 导致麒麟桌面无法输入中文的问题，并将打包流程固化为带强制断言的脚本

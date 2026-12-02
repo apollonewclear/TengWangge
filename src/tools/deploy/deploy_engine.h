@@ -64,14 +64,16 @@ enum class ConfigFileFormat
     Ini = 0,         // INI / CONF（[Section] + Key = Value，原样保留注释与顺序）
     KeyValue = 1,    // Key=Value（.properties / .env 等无节配置）
     TextReplace = 2, // 普通文本替换（.xml / .json / .yaml / .sh 等）
-    RegexReplace = 3 // 正则表达式替换（支持捕获组）
+    RegexReplace = 3, // 正则表达式替换（支持捕获组）
+    HostsMapping = 4  // /etc/hosts 等空白/TAB 分隔映射（左侧 IP + TAB + 右侧主机名）
 };
 
 enum class ConfigModifyAction
 {
-    SetOrAdd = 0,   // 存在则修改，不存在则新增（默认）
-    UpdateOnly = 1, // 仅修改已有项，不存在时报错
-    DeleteKey = 2   // 删除目标键或匹配项
+    SetOrAdd = 0,      // 存在则修改，不存在则新增（默认）
+    UpdateOnly = 1,    // 仅修改已有项，不存在时报错
+    DeleteKey = 2,     // 删除目标键或匹配项
+    InsertComment = 3  // 插入独立注释行（幂等不重复插入，INI 格式支持插入到指定 [Section] 下）
 };
 
 struct ConfigModifyRule
@@ -79,10 +81,11 @@ struct ConfigModifyRule
     bool enabled = true;
     ConfigFileFormat format = ConfigFileFormat::Ini;
     ConfigModifyAction action = ConfigModifyAction::SetOrAdd;
-    QString section; // Ini 为 [Section] 名；Text/Regex 为查找串/正则模式
-    QString key;     // Ini / KeyValue 为键名；Text/Regex 留空
-    QString value;   // 目标值（支持 ${VAR} 方案变量与 ${EXTRACT_DIR}）
+    QString section; // Ini 为 [Section] 名；HostsMapping 为分隔符（空或 "\t" 表示 TAB）；Text/Regex 为查找串/正则
+    QString key;     // Ini/KeyValue 为键名；HostsMapping 为主机名(右侧)；Text/Regex/InsertComment 留空
+    QString value;   // Ini/KV/Text/Regex 为目标值；HostsMapping 为 IP 地址(左侧)；InsertComment 为注释内容
     QString note;
+    QString comment; // 可选：新增/修改配置项时自动在其上方插入的注释行（若无 #/; 前缀自动补 "# "）
 };
 
 struct PlanVariable

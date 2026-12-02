@@ -25,6 +25,7 @@
 #include "tools/compare/text_compare_page.h"
 #include "tools/compare/three_way_merge_page.h"
 #include "tools/deploy/archive_tree_dialog.h"
+#include "tools/deploy/config_rules_dialog.h"
 #include "shell/frozen_views.h"
 #include "shell/page_chrome.h"
 #include "tools/deploy/deploy_config_page.h"
@@ -2127,6 +2128,82 @@ void UiTests::deploy_modifyConfigAndPlanVariables()
     QFile fCheck(iniPath);
     QVERIFY(fCheck.open(QIODevice::ReadOnly));
     QCOMPARE(fCheck.readAll(), origIni);
+
+    // 6. /etc/hosts (IP<TAB>主机名) 读取、修改、新增附带注释、独立插入注释行、校验与回退
+    const QString hostsPath = dir.filePath(QStringLiteral("hosts"));
+    const QByteArray origHosts =
+        "127.0.0.1\tlocalhost\n"
+        "10.0.0.1\tklmy1-old\t# 原备注\n";
+    {
+        QFile hf(hostsPath);
+        QVERIFY(hf.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        hf.write(origHosts);
+        hf.close();
+    }
+    const QVector<dep::ConfigKeyEntry> hostEntries = dep::inspectConfigFileKeys(hostsPath);
+    QCOMPARE(hostEntries.size(), 2);
+    QCOMPARE(hostEntries.at(1).section, QStringLiteral("hosts"));
+    QCOMPARE(hostEntries.at(1).key, QStringLiteral("klmy1-old"));
+    QCOMPARE(hostEntries.at(1).currentValue, QStringLiteral("10.0.0.1"));
+
+    dep::ConfigModifyRule h1;
+    h1.format = dep::ConfigFileFormat::HostsMapping;
+    h1.action = dep::ConfigModifyAction::InsertComment;
+    h1.value = QStringLiteral("平台核心集群节点映射");
+
+    dep::ConfigModifyRule h2;
+    h2.format = dep::ConfigFileFormat::HostsMapping;
+    h2.action = dep::ConfigModifyAction::SetOrAdd;
+    h2.key = QStringLiteral("klmy1-old");
+    h2.value = QStringLiteral("${NODE_IP}");
+
+    dep::ConfigModifyRule h3;
+    h3.format = dep::ConfigFileFormat::HostsMapping;
+    h3.action = dep::ConfigModifyAction::SetOrAdd;
+    h3.key = QStringLiteral("klmy1-new");
+    h3.value = QStringLiteral("${NODE_IP}");
+    h3.comment = QStringLiteral("新增备节点");
+
+    dep::DeployStep hostsStep;
+    hostsStep.id = QStringLiteral("hosts1");
+    hostsStep.name = QStringLiteral("修改 /etc/hosts 映射");
+    hostsStep.type = dep::StepType::ModifyConfig;
+    hostsStep.targetPath = hostsPath;
+    hostsStep.configRules = {h1, h2, h3};
+
+    dep::DeployPlan hostsPlan;
+    hostsPlan.id = QStringLiteral("hosts-plan");
+    hostsPlan.name = QStringLiteral("Hosts修改测试");
+    hostsPlan.variables = vars;
+    hostsPlan.steps = {hostsStep};
+    QVERIFY(dep::preflightCheck(hostsPlan).isEmpty());
+
+    const dep::ConfigPreviewResult hPrev = dep::previewConfigModification(hostsPath, hostsStep.configRules, QString(), vars);
+    QVERIFY2(hPrev.ok, qPrintable(hPrev.error));
+    QVERIFY(hPrev.afterText.contains(QStringLiteral("# 平台核心集群节点映射")));
+    QVERIFY(hPrev.afterText.contains(QStringLiteral("10.20.30.40\tklmy1-old")));
+    QVERIFY(hPrev.afterText.contains(QStringLiteral("# 新增备节点\n10.20.30.40\tklmy1-new")));
+
+    dep::StepExecutionRecord hRec = dep::executeStep(
+        hostsStep, 0, QString(), bakDir, {}, {}, QStringLiteral("1"), QString(), QString(), true, vars);
+    QCOMPARE(hRec.state, dep::StepRunState::Success);
+
+    const dep::VerifyResult hVerify = dep::verifyFullPlan(hostsPlan);
+    QCOMPARE(hVerify.mismatchCount, 0);
+    QCOMPARE(hVerify.missingCount, 0);
+    QCOMPARE(hVerify.passCount, 3);
+
+    // 表单弹窗渲染与截图核验
+    ConfigRulesDialog rulesDlg(hostsPath, hostsStep.configRules, QString(), vars);
+    rulesDlg.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&rulesDlg));
+    shot(&rulesDlg, QStringLiteral("deploy-config-rules-dialog"));
+    rulesDlg.close();
+
+    QVERIFY(dep::rollbackStep(&hRec));
+    QFile hCheck(hostsPath);
+    QVERIFY(hCheck.open(QIODevice::ReadOnly));
+    QCOMPARE(hCheck.readAll(), origHosts);
 }
 
 void UiTests::deploy_crossFileConsistencyAndSqlExecution()
@@ -2178,14 +2255,14 @@ void UiTests::deploy_crossFileConsistencyAndSqlExecution()
     c1.type = dep::StepType::ModifyConfig;
     c1.targetPath = cfg1;
     c1.configRules = {dep::ConfigModifyRule{true, dep::ConfigFileFormat::Ini, dep::ConfigModifyAction::SetOrAdd,
-                                            QStringLiteral("Net"), QStringLiteral("host"), QStringLiteral("${CLUSTER_HOST}"), QString()}};
+                                            QStringLiteral("Net"), QStringLiteral("host"), QStringLiteral("${CLUSTER_HOST}"), QString(), QString()}};
     dep::DeployStep c2;
     c2.id = QStringLiteral("c2");
     c2.name = QStringLiteral("改 svc2.conf");
     c2.type = dep::StepType::ModifyConfig;
     c2.targetPath = cfg2;
     c2.configRules = {dep::ConfigModifyRule{true, dep::ConfigFileFormat::KeyValue, dep::ConfigModifyAction::SetOrAdd,
-                                            QString(), QStringLiteral("peer_host"), QStringLiteral("${CLUSTER_HOST}"), QString()}};
+                                            QString(), QStringLiteral("peer_host"), QStringLiteral("${CLUSTER_HOST}"), QString(), QString()}};
     plan.steps = {c1, c2};
 
     const QMap<QString, QStringList> usage = dep::collectPlanVariableUsage(plan);

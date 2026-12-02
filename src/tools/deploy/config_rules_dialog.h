@@ -7,12 +7,18 @@
 #include <QStringList>
 #include <QVector>
 
+class QCheckBox;
+class QComboBox;
+class QLabel;
+class QLineEdit;
+
 namespace tw {
 
 class FrozenColumnTableWidget;
 
 // 配置修改规则清单编辑弹窗：
-// 支持表格式批量维护 INI/KV/文本/正则规则、从原文件读取键点选、CSV 导入导出及执行前并排 Diff 预览。
+// 采用“上方规则总览表 + 下方动态结构化表单（含实时落盘预览）”联动设计；
+// 支持 INI/KV/Hosts(IP+TAB+主机名)/文本/正则/插入注释行、从原文件读取键、CSV 导入导出及并排 Diff 预览。
 class ConfigRulesDialog : public QDialog
 {
     Q_OBJECT
@@ -34,7 +40,15 @@ public:
                                 QWidget *parent = nullptr);
 
 private:
-    void appendRuleRow(const dep::ConfigModifyRule &rule);
+    void rebuildTable();
+    void loadRuleIntoForm(int row);
+    dep::ConfigModifyRule ruleFromForm() const;
+    void applyFormToCurrentRow();
+    void addRuleFromForm();
+    void addQuickCommentRule();
+    void moveCurrentRow(int delta);
+    void updateFormFieldLabels();
+    void updateRulePreview();
     void importKeysFromTargetFile();
     void importCsv();
     void exportCsv();
@@ -43,7 +57,24 @@ private:
     QString m_targetFilePath;
     QString m_lastExtractDir;
     QVector<dep::PlanVariable> m_planVars;
+    QVector<dep::ConfigModifyRule> m_rules;
+    int m_currentRow = -1;
+    bool m_loadingUi = false;
+
     FrozenColumnTableWidget *m_table = nullptr;
+    QComboBox *m_formatCombo = nullptr;
+    QComboBox *m_actionCombo = nullptr;
+    QCheckBox *m_enabledCheck = nullptr;
+    QLabel *m_secLabel = nullptr;
+    QLineEdit *m_secEdit = nullptr;
+    QLabel *m_keyLabel = nullptr;
+    QLineEdit *m_keyEdit = nullptr;
+    QLabel *m_valLabel = nullptr;
+    QLineEdit *m_valEdit = nullptr;
+    QLabel *m_commentLabel = nullptr;
+    QLineEdit *m_commentEdit = nullptr;
+    QLineEdit *m_noteEdit = nullptr;
+    QLabel *m_rulePreviewLbl = nullptr;
 };
 
 // 方案级环境变量管理弹窗（支持 ${KEY} 跨步骤与多配置文件联动复用，展示跨文件引用位置）。
