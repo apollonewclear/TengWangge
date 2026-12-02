@@ -537,6 +537,8 @@ QJsonObject stepToJson(const DeployStep &s)
         }
         o.insert(QStringLiteral("configRules"), rArr);
     }
+    if (!s.configEncoding.trimmed().isEmpty())
+        o.insert(QStringLiteral("configEncoding"), s.configEncoding.trimmed());
     if (!s.dbProfileId.isEmpty())
         o.insert(QStringLiteral("dbProfileId"), s.dbProfileId);
     if (!s.sqlScripts.isEmpty()) {
@@ -609,6 +611,7 @@ DeployStep stepFromJson(const QJsonObject &o)
         r.comment = ro.value(QStringLiteral("comment")).toString();
         s.configRules.append(r);
     }
+    s.configEncoding = o.value(QStringLiteral("configEncoding")).toString().trimmed();
     s.dbProfileId = o.value(QStringLiteral("dbProfileId")).toString();
     const QJsonArray sArr = o.value(QStringLiteral("sqlScripts")).toArray();
     for (const QJsonValue &sv : sArr) {
@@ -1996,16 +1999,16 @@ bool readHostsIpForHostname(const QString &text, const QString &targetHost, QStr
     return false;
 }
 
-bool readFileTextMaybePrivileged(const QString &filePath,
-                                 const QString &runAsUser,
-                                 const QString &runAsPassword,
-                                 QString *outText,
-                                 QString *outError)
+bool readFileBytesMaybePrivileged(const QString &filePath,
+                                  const QString &runAsUser,
+                                  const QString &runAsPassword,
+                                  QByteArray *outBytes,
+                                  QString *outError)
 {
     QFile f(filePath);
     if (f.exists() && f.open(QIODevice::ReadOnly)) {
-        if (outText)
-            *outText = QString::fromUtf8(f.readAll());
+        if (outBytes)
+            *outBytes = f.readAll();
         f.close();
         return true;
     }
@@ -2015,8 +2018,8 @@ bool readFileTextMaybePrivileged(const QString &filePath,
         QString err;
         const QString cmd = QStringLiteral("cat -- %1").arg(shellQuote(filePath));
         if (runShellAsUser(runAsUser.trimmed(), runAsPassword, cmd, {}, &so, &se, &canceled, &err)) {
-            if (outText)
-                *outText = QString::fromUtf8(so);
+            if (outBytes)
+                *outBytes = so;
             return true;
         }
         if (outError)
@@ -2035,14 +2038,101 @@ bool readFileTextMaybePrivileged(const QString &filePath,
     return false;
 }
 
+bool readFileTextMaybePrivileged(const QString &filePath,
+                                 const QString &runAsUser,
+                                 const QString &runAsPassword,
+                                 QString *outText,
+                                 QString *outError,
+                                 const QString &encoding = QString(),
+                                 QByteArray *outRawBytes = nullptr,
+                                 QString *outDetectedEncoding = nullptr)
+{
+    QByteArray raw;
+    if (!readFileBytesMaybePrivileged(filePath, runAsUser, runAsPassword, &raw, outError))
+        return false;
+    if (outRawBytes)
+        *outRawBytes = raw;
+    if (outText)
+        *outText = decodeBytesWithEncoding(raw, encoding, outDetectedEncoding);
+    else if (outDetectedEncoding)
+        decodeBytesWithEncoding(raw, encoding, outDetectedEncoding);
+    return true;
+}
+
 } // namespace
 
+QString decodeBytesWithEncoding(const QByteArray &raw, const QString &encoding,
+                                QString *outDetectedEncoding)
+{
+    const QString enc = encoding.trimmed().toUpper();
+    const bool hasUtf8Bom = raw.startsWith("\xEF\xBB\xBF");
+
+    if (enc == QLatin1String("GBK") || enc == QLatin1String("GB18030") || enc == QLatin1String("GB2312")) {
+        if (outDetectedEncoding)
+            *outDetectedEncoding = QStringLiteral("GB18030");
+        if (QTextCodec *codec = QTextCodec::codecForName("GB18030"))
+            return codec->toUnicode(raw);
+        return QString::fromLocal8Bit(raw);
+    }
+    if (enc == QLatin1String("ISO-8859-1") || enc == QLatin1String("LATIN1")) {
+        if (outDetectedEncoding)
+            *outDetectedEncoding = QStringLiteral("ISO-8859-1");
+        return QString::fromLatin1(raw);
+    }
+    if (enc == QLatin1String("UTF-8-BOM")) {
+        if (outDetectedEncoding)
+            *outDetectedEncoding = QStringLiteral("UTF-8-BOM");
+        return QString::fromUtf8(hasUtf8Bom ? raw.mid(3) : raw);
+    }
+    if (enc == QLatin1String("UTF-8") || enc == QLatin1String("UTF8")) {
+        if (outDetectedEncoding)
+            *outDetectedEncoding = QStringLiteral("UTF-8");
+        return QString::fromUtf8(hasUtf8Bom ? raw.mid(3) : raw);
+    }
+
+    // 自动识别：先判 UTF-8 BOM -> 严格 UTF-8 解码 -> 非法字节序列则回退 GB18030
+    if (hasUtf8Bom) {
+        if (outDetectedEncoding)
+            *outDetectedEncoding = QStringLiteral("UTF-8-BOM");
+        return QString::fromUtf8(raw.mid(3));
+    }
+    QTextCodec::ConverterState state;
+    QTextCodec *utf8 = QTextCodec::codecForName("UTF-8");
+    const QString decoded = utf8 ? utf8->toUnicode(raw.constData(), raw.size(), &state) : QString::fromUtf8(raw);
+    if (state.invalidChars > 0) {
+        if (QTextCodec *gb = QTextCodec::codecForName("GB18030")) {
+            if (outDetectedEncoding)
+                *outDetectedEncoding = QStringLiteral("GB18030");
+            return gb->toUnicode(raw);
+        }
+    }
+    if (outDetectedEncoding)
+        *outDetectedEncoding = QStringLiteral("UTF-8");
+    return decoded;
+}
+
+QByteArray encodeTextWithEncoding(const QString &text, const QString &encoding)
+{
+    const QString enc = encoding.trimmed().toUpper();
+    if (enc == QLatin1String("GBK") || enc == QLatin1String("GB18030") || enc == QLatin1String("GB2312")) {
+        if (QTextCodec *codec = QTextCodec::codecForName("GB18030"))
+            return codec->fromUnicode(text);
+        return text.toLocal8Bit();
+    }
+    if (enc == QLatin1String("ISO-8859-1") || enc == QLatin1String("LATIN1"))
+        return text.toLatin1();
+    if (enc == QLatin1String("UTF-8-BOM"))
+        return QByteArray("\xEF\xBB\xBF") + text.toUtf8();
+    return text.toUtf8();
+}
+
 QVector<ConfigKeyEntry> inspectConfigFileKeys(const QString &filePath, QString *error,
-                                              const QString &runAsUser, const QString &runAsPassword)
+                                              const QString &runAsUser, const QString &runAsPassword,
+                                              const QString &encoding)
 {
     QVector<ConfigKeyEntry> entries;
     QString text;
-    if (!readFileTextMaybePrivileged(filePath, runAsUser, runAsPassword, &text, error))
+    if (!readFileTextMaybePrivileged(filePath, runAsUser, runAsPassword, &text, error, encoding))
         return entries;
     const QStringList lines = text.split(QLatin1Char('\n'));
     const bool looksLikeHosts = (QFileInfo(filePath).fileName().compare(QStringLiteral("hosts"), Qt::CaseInsensitive) == 0);
@@ -2083,13 +2173,16 @@ ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
                                               const QString &lastExtractDir,
                                               const QVector<PlanVariable> &planVars,
                                               const QString &runAsUser,
-                                              const QString &runAsPassword)
+                                              const QString &runAsPassword,
+                                              const QString &encoding)
 {
     ConfigPreviewResult res;
     const QString resolvedPath = resolveStepPath(targetFilePath, lastExtractDir, planVars);
     QString rawText;
-    if (!readFileTextMaybePrivileged(resolvedPath, runAsUser, runAsPassword, &rawText, &res.error))
+    if (!readFileTextMaybePrivileged(resolvedPath, runAsUser, runAsPassword, &rawText, &res.error,
+                                     encoding, &res.beforeBytes, &res.detectedEncoding)) {
         return res;
+    }
     res.beforeText = rawText;
 
     const QString lineEnding = rawText.contains(QStringLiteral("\r\n"))
@@ -2361,6 +2454,8 @@ ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
     res.afterText = lines.join(lineEnding);
     if (hadTrailingNewline)
         res.afterText.append(lineEnding);
+    const QString writeEnc = encoding.trimmed().isEmpty() ? res.detectedEncoding : encoding.trimmed();
+    res.afterBytes = encodeTextWithEncoding(res.afterText, writeEnc);
     res.ok = true;
     return res;
 }
@@ -3008,7 +3103,8 @@ StepExecutionRecord executeStep(
         const ConfigPreviewResult prev = previewConfigModification(
             dst, step.configRules, lastExtractDir, planVars,
             usePrivileged ? step.runAsUser.trimmed() : QString(),
-            usePrivileged ? step.runAsPassword : QString());
+            usePrivileged ? step.runAsPassword : QString(),
+            step.configEncoding);
         if (!prev.ok) {
             rec.state = StepRunState::Failed;
             rec.errorMessage = prev.error;
@@ -3038,7 +3134,7 @@ StepExecutionRecord executeStep(
                 rec.endTime = QDateTime::currentDateTime();
                 return rec;
             }
-            bf.write(prev.beforeText.toUtf8());
+            bf.write(prev.beforeBytes);
             bf.close();
         } else if (!backupExistingTarget(dst, stepBackupRoot, &bakPath, &err)) {
             rec.state = StepRunState::Failed;
@@ -3064,7 +3160,7 @@ StepExecutionRecord executeStep(
                 rec.endTime = QDateTime::currentDateTime();
                 return rec;
             }
-            tf.write(prev.afterText.toUtf8());
+            tf.write(prev.afterBytes);
             tf.close();
             // 使用 cat > dst 原位覆写，完整保留原文件 inode、属主(uid/gid)、权限位与麒麟安全上下文(KYSEC/SELinux)
             const QString cmd = QStringLiteral("cat -- %1 > %2 && rm -f -- %1")
@@ -3094,7 +3190,7 @@ StepExecutionRecord executeStep(
                 rec.endTime = QDateTime::currentDateTime();
                 return rec;
             }
-            sf.write(prev.afterText.toUtf8());
+            sf.write(prev.afterBytes);
             if (!sf.commit()) {
                 rec.state = StepRunState::Failed;
                 rec.errorMessage = QStringLiteral("提交保存配置文件失败：%1").arg(sf.errorString());
@@ -3841,7 +3937,7 @@ void verifyConfigStepRules(const FlattenedStep &fs,
     const QString targetPath = normalizeCleanPath(resolveStepPath(s.targetPath, lastExtractDir, planVars));
     QString content;
     QString readErr;
-    const bool fileOk = readFileTextMaybePrivileged(targetPath, s.runAsUser, s.runAsPassword, &content, &readErr);
+    const bool fileOk = readFileTextMaybePrivileged(targetPath, s.runAsUser, s.runAsPassword, &content, &readErr, s.configEncoding);
 
     for (const ConfigModifyRule &r : s.configRules) {
         if (!r.enabled)
@@ -4077,11 +4173,8 @@ void verifyCrossFileSharedVariables(const QVector<QPair<FlattenedStep, QString>>
         for (const auto &pair : configSteps) {
             const DeployStep &s = pair.first.step;
             const QString target = normalizeCleanPath(resolveStepPath(s.targetPath, pair.second, plan.variables));
-            QFile f(target);
-            const bool fileExists = f.exists() && f.open(QIODevice::ReadOnly);
-            const QString content = fileExists ? QString::fromUtf8(f.readAll()) : QString();
-            if (fileExists)
-                f.close();
+            QString content;
+            const bool fileExists = readFileTextMaybePrivileged(target, s.runAsUser, s.runAsPassword, &content, nullptr, s.configEncoding);
 
             for (const ConfigModifyRule &r : s.configRules) {
                 if (!r.enabled || r.action == ConfigModifyAction::DeleteKey

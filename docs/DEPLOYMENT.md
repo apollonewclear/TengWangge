@@ -84,7 +84,7 @@ cd TengWangge-0.1.0-kylin-<arch>
 
 ---
 
-## 5. 发布规范与当前发布记录（v0.1.0，含配置修改 `root` 等特权文件全链路策略、`/etc/hosts` 与动态表单）
+## 5. 发布规范与当前发布记录（v0.1.0，含配置文件多编码读写与 CSV 导入导出编码选择）
 
 > **强制发布规范**：每次代码改动完成后，必须同步刷新并校验 **`x86_64`（全量 + 轻量）与 `ARM64`（全量）双架构免源码部署包**，同步更新本表 SHA-256 与 [docs/CHANGELOG.md](CHANGELOG.md)。
 
@@ -92,6 +92,6 @@ cd TengWangge-0.1.0-kylin-<arch>
 
 | 产物 | 架构 | SHA-256 | 验证状态 |
 | --- | --- | --- | --- |
-| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `2e7f42a9f47a2c688082edc799eab0c17b93844eeb841263b98cffab1dd99f7d` | KylinSec 3.5 双模式 + `fcitx-qt5` + 全量 CTest（含 `root` 文件权限预检单测）通过 |
-| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `4621bab6dac68778764eb77e2b431789ad03083edbf542542b045d063d7fa87a` | KylinSec 3.5 系统 Qt5 实测通过 |
-| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `47763ea8ca106e7f43ebe2e20edccf08d6578c42096d26cde85e14e979732e49` | openEuler 22.03 ARM64 + `fcitx-qt5` 中文输入法插件 0 missing libs + `bin/qt.conf` 零泄漏通过 |
+| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `e1211ac843e258c3309e2f2cacad4eec8fd11e60fcebbdb6e86e9447272419b7` | KylinSec 3.5 双模式 + `fcitx-qt5` + 全量 CTest（含 GB18030/UTF-8 BOM 编码单测）通过 |
+| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `7d84ca251f31c8e5c19ca5191f2ead68eb776f355c9cef638712398f38e4d9b1` | KylinSec 3.5 系统 Qt5 实测通过 |
+| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `ae1f0305941944191ce33fc019d6f52acf2cf02849ccbc380eef325209998474` | openEuler 22.03 ARM64 + `fcitx-qt5` 中文输入法插件 0 missing libs + `bin/qt.conf` 零泄漏通过 |

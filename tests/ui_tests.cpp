@@ -2221,6 +2221,79 @@ void UiTests::deploy_modifyConfigAndPlanVariables()
         etcPlan.steps[0].runAsUser = QStringLiteral("root");
         QVERIFY(dep::preflightCheck(etcPlan).isEmpty());
     }
+
+    // 8. GB18030 / GBK 与 UTF-8 BOM 编解码、保编码读写、校验与回退测试
+    const QString gbkPath = dir.filePath(QStringLiteral("gbk_app.ini"));
+    const QString gbkOrigText = QStringLiteral("# 中文GBK注释\n[节点]\n名称 = 旧节点\n");
+    const QByteArray gbkOrigBytes = dep::encodeTextWithEncoding(gbkOrigText, QStringLiteral("GB18030"));
+    QVERIFY(gbkOrigBytes != gbkOrigText.toUtf8()); // 确认确实为 GB18030 字节而非 UTF-8
+    {
+        QFile gf(gbkPath);
+        QVERIFY(gf.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        gf.write(gbkOrigBytes);
+        gf.close();
+    }
+    const QVector<dep::ConfigKeyEntry> gbkKeys = dep::inspectConfigFileKeys(gbkPath);
+    QCOMPARE(gbkKeys.size(), 1);
+    QCOMPARE(gbkKeys.first().section, QStringLiteral("节点"));
+    QCOMPARE(gbkKeys.first().key, QStringLiteral("名称"));
+    QCOMPARE(gbkKeys.first().currentValue, QStringLiteral("旧节点"));
+
+    dep::ConfigModifyRule gbkRule;
+    gbkRule.format = dep::ConfigFileFormat::Ini;
+    gbkRule.action = dep::ConfigModifyAction::SetOrAdd;
+    gbkRule.section = QStringLiteral("节点");
+    gbkRule.key = QStringLiteral("名称");
+    gbkRule.value = QStringLiteral("新麒麟节点");
+
+    dep::DeployStep gbkStep;
+    gbkStep.id = QStringLiteral("gbk1");
+    gbkStep.name = QStringLiteral("修改 GBK 配置");
+    gbkStep.type = dep::StepType::ModifyConfig;
+    gbkStep.targetPath = gbkPath;
+    gbkStep.configEncoding.clear(); // 自动识别并保持原 GB18030 编码
+    gbkStep.configRules = {gbkRule};
+
+    const dep::ConfigPreviewResult gbkPrev = dep::previewConfigModification(gbkPath, gbkStep.configRules);
+    QVERIFY2(gbkPrev.ok, qPrintable(gbkPrev.error));
+    QCOMPARE(gbkPrev.detectedEncoding, QStringLiteral("GB18030"));
+    QVERIFY(gbkPrev.afterBytes != gbkPrev.afterText.toUtf8());
+
+    dep::StepExecutionRecord gbkRec = dep::executeStep(gbkStep, 0, QString(), bakDir);
+    QCOMPARE(gbkRec.state, dep::StepRunState::Success);
+
+    // 验证磁盘文件仍保持 GB18030 编码且中文未乱码
+    {
+        QFile gf(gbkPath);
+        QVERIFY(gf.open(QIODevice::ReadOnly));
+        const QByteArray diskBytes = gf.readAll();
+        QString diskEnc;
+        const QString diskText = dep::decodeBytesWithEncoding(diskBytes, QString(), &diskEnc);
+        QCOMPARE(diskEnc, QStringLiteral("GB18030"));
+        QVERIFY(diskText.contains(QStringLiteral("# 中文GBK注释")));
+        QVERIFY(diskText.contains(QStringLiteral("名称 = 新麒麟节点")));
+    }
+
+    dep::DeployPlan gbkPlan;
+    gbkPlan.id = QStringLiteral("gbk-plan");
+    gbkPlan.name = QStringLiteral("GBK编码校验");
+    gbkPlan.steps = {gbkStep};
+    const dep::VerifyResult gbkVerify = dep::verifyFullPlan(gbkPlan);
+    QCOMPARE(gbkVerify.passCount, 1);
+    QCOMPARE(gbkVerify.mismatchCount, 0);
+
+    // UTF-8 BOM 编码往返验证（CSV Excel 兼容）
+    const QByteArray bomBytes = dep::encodeTextWithEncoding(QStringLiteral("格式,备注\nINI,中文\n"), QStringLiteral("UTF-8-BOM"));
+    QVERIFY(bomBytes.startsWith("\xEF\xBB\xBF"));
+    QString bomDet;
+    QCOMPARE(dep::decodeBytesWithEncoding(bomBytes, QString(), &bomDet), QStringLiteral("格式,备注\nINI,中文\n"));
+    QCOMPARE(bomDet, QStringLiteral("UTF-8-BOM"));
+
+    // 回退 GBK 配置文件字节级完全还原
+    QVERIFY(dep::rollbackStep(&gbkRec));
+    QFile gfCheck(gbkPath);
+    QVERIFY(gfCheck.open(QIODevice::ReadOnly));
+    QCOMPARE(gfCheck.readAll(), gbkOrigBytes);
 }
 
 void UiTests::deploy_crossFileConsistencyAndSqlExecution()

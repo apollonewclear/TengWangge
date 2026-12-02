@@ -30,7 +30,8 @@ public:
                       const QVector<dep::PlanVariable> &planVars,
                       QWidget *parent = nullptr,
                       const QString &runAsUser = QString(),
-                      const QString &runAsPassword = QString());
+                      const QString &runAsPassword = QString(),
+                      const QString &fileEncoding = QString());
 
     QVector<dep::ConfigModifyRule> rules() const;
 
@@ -41,7 +42,8 @@ public:
                                 const QVector<dep::PlanVariable> &planVars,
                                 QWidget *parent = nullptr,
                                 const QString &runAsUser = QString(),
-                                const QString &runAsPassword = QString());
+                                const QString &runAsPassword = QString(),
+                                const QString &fileEncoding = QString());
 
 private:
     void rebuildTable();
@@ -63,11 +65,13 @@ private:
     QVector<dep::PlanVariable> m_planVars;
     QString m_runAsUser;
     QString m_runAsPassword;
+    QString m_fileEncoding;
     QVector<dep::ConfigModifyRule> m_rules;
     int m_currentRow = -1;
     bool m_loadingUi = false;
 
     FrozenColumnTableWidget *m_table = nullptr;
+    QComboBox *m_csvEncodingCombo = nullptr;
     QComboBox *m_formatCombo = nullptr;
     QComboBox *m_actionCombo = nullptr;
     QCheckBox *m_enabledCheck = nullptr;

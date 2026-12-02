@@ -154,6 +154,8 @@ private:
     QComboBox *m_dirModeCombo = nullptr;
     QPushButton *m_editRulesBtn = nullptr;
     QPushButton *m_previewDiffBtn = nullptr;
+    QLabel *m_cfgEncodingLabel = nullptr;
+    QComboBox *m_cfgEncodingCombo = nullptr;
     QVector<dep::ConfigModifyRule> m_editingConfigRules;
     QLabel *m_dbProfileLabel = nullptr;
     QComboBox *m_dbProfileCombo = nullptr;

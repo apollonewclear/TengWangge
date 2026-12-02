@@ -78,13 +78,15 @@ ConfigRulesDialog::ConfigRulesDialog(const QString &targetFilePath,
                                      const QVector<dep::PlanVariable> &planVars,
                                      QWidget *parent,
                                      const QString &runAsUser,
-                                     const QString &runAsPassword)
+                                     const QString &runAsPassword,
+                                     const QString &fileEncoding)
     : QDialog(parent)
     , m_targetFilePath(targetFilePath)
     , m_lastExtractDir(lastExtractDir)
     , m_planVars(planVars)
     , m_runAsUser(runAsUser)
     , m_runAsPassword(runAsPassword)
+    , m_fileEncoding(fileEncoding)
     , m_rules(rules)
 {
     setWindowTitle(QStringLiteral("配置修改规则清单（支持 /etc/hosts TAB 映射、动态表单与插入注释行）"));
@@ -114,6 +116,12 @@ ConfigRulesDialog::ConfigRulesDialog(const QString &targetFilePath,
     QPushButton *delBtn = ui::makeActionButton(QStringLiteral("删除选中"), QStringLiteral("delete"));
     QPushButton *impCsvBtn = new QPushButton(QStringLiteral("导入 CSV"));
     QPushButton *expCsvBtn = new QPushButton(QStringLiteral("导出 CSV"));
+    m_csvEncodingCombo = new QComboBox;
+    m_csvEncodingCombo->addItem(QStringLiteral("CSV: 自动(UTF-8/GBK)"), QString());
+    m_csvEncodingCombo->addItem(QStringLiteral("CSV: UTF-8"), QStringLiteral("UTF-8"));
+    m_csvEncodingCombo->addItem(QStringLiteral("CSV: UTF-8 BOM (Excel)"), QStringLiteral("UTF-8-BOM"));
+    m_csvEncodingCombo->addItem(QStringLiteral("CSV: GB18030 / GBK"), QStringLiteral("GB18030"));
+    m_csvEncodingCombo->setToolTip(QStringLiteral("指定导入/导出 CSV 规则清单时的字符编码（兼容 Windows Excel/WPS 的 GBK 与 UTF-8 BOM）"));
     QPushButton *diffBtn = ui::makeActionButton(QStringLiteral("预览修改差异 (Diff)"), QStringLiteral("compare"));
     toolRow->addWidget(addCommentBtn);
     toolRow->addWidget(readBtn);
@@ -121,6 +129,7 @@ ConfigRulesDialog::ConfigRulesDialog(const QString &targetFilePath,
     toolRow->addWidget(downBtn);
     toolRow->addWidget(delBtn);
     toolRow->addSpacing(6);
+    toolRow->addWidget(m_csvEncodingCombo);
     toolRow->addWidget(impCsvBtn);
     toolRow->addWidget(expCsvBtn);
     toolRow->addStretch(1);
@@ -544,7 +553,8 @@ void ConfigRulesDialog::importKeysFromTargetFile()
 {
     const QString resolved = dep::resolveStepPath(m_targetFilePath, m_lastExtractDir, m_planVars);
     QString err;
-    const QVector<dep::ConfigKeyEntry> keys = dep::inspectConfigFileKeys(resolved, &err, m_runAsUser, m_runAsPassword);
+    const QVector<dep::ConfigKeyEntry> keys = dep::inspectConfigFileKeys(
+        resolved, &err, m_runAsUser, m_runAsPassword, m_fileEncoding);
     if (keys.isEmpty()) {
         QMessageBox::information(this, QStringLiteral("读取配置文件键"),
                                  err.isEmpty()
@@ -618,7 +628,10 @@ void ConfigRulesDialog::importCsv()
         QMessageBox::warning(this, QStringLiteral("导入失败"), QStringLiteral("无法读取 CSV：%1").arg(path));
         return;
     }
-    const QStringList lines = QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    const QString csvEnc = m_csvEncodingCombo ? m_csvEncodingCombo->currentData().toString() : QString();
+    QString detectedEnc;
+    const QString decoded = dep::decodeBytesWithEncoding(f.readAll(), csvEnc, &detectedEnc);
+    const QStringList lines = decoded.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     int imported = 0;
     for (int i = 0; i < lines.size(); ++i) {
         QString ln = lines.at(i).trimmed();
@@ -655,7 +668,10 @@ void ConfigRulesDialog::importCsv()
     rebuildTable();
     if (!m_rules.isEmpty())
         loadRuleIntoForm(m_rules.size() - 1);
-    QMessageBox::information(this, QStringLiteral("导入完成"), QStringLiteral("成功导入 %1 条配置修改规则。").arg(imported));
+    QMessageBox::information(this, QStringLiteral("导入完成"),
+                             QStringLiteral("成功导入 %1 条配置修改规则（解码方式：%2）。")
+                                 .arg(imported)
+                                 .arg(detectedEnc.isEmpty() ? QStringLiteral("UTF-8") : detectedEnc));
 }
 
 void ConfigRulesDialog::exportCsv()
@@ -670,8 +686,8 @@ void ConfigRulesDialog::exportCsv()
         QMessageBox::warning(this, QStringLiteral("导出失败"), QStringLiteral("无法写入：%1").arg(path));
         return;
     }
-    QTextStream ts(&sf);
-    ts.setCodec("UTF-8");
+    QString csvText;
+    QTextStream ts(&csvText);
     ts << QStringLiteral("格式,节/分隔符/模式,键名/主机名,目标值/IP/注释,上方注释行,备注\n");
     for (const dep::ConfigModifyRule &r : m_rules) {
         ts << dep::configFormatName(r.format) << ','
@@ -681,12 +697,16 @@ void ConfigRulesDialog::exportCsv()
            << r.comment << ','
            << r.note << '\n';
     }
+    const QString chosenEnc = m_csvEncodingCombo ? m_csvEncodingCombo->currentData().toString() : QString();
+    const QString writeEnc = chosenEnc.isEmpty() ? QStringLiteral("UTF-8-BOM") : chosenEnc;
+    sf.write(dep::encodeTextWithEncoding(csvText, writeEnc));
     sf.commit();
 }
 
 void ConfigRulesDialog::previewDiff()
 {
-    showDiffPreview(m_targetFilePath, m_rules, m_lastExtractDir, m_planVars, this, m_runAsUser, m_runAsPassword);
+    showDiffPreview(m_targetFilePath, m_rules, m_lastExtractDir, m_planVars, this,
+                    m_runAsUser, m_runAsPassword, m_fileEncoding);
 }
 
 void ConfigRulesDialog::showDiffPreview(const QString &targetFilePath,
@@ -695,10 +715,11 @@ void ConfigRulesDialog::showDiffPreview(const QString &targetFilePath,
                                         const QVector<dep::PlanVariable> &planVars,
                                         QWidget *parent,
                                         const QString &runAsUser,
-                                        const QString &runAsPassword)
+                                        const QString &runAsPassword,
+                                        const QString &fileEncoding)
 {
     const dep::ConfigPreviewResult prev = dep::previewConfigModification(
-        targetFilePath, rules, lastExtractDir, planVars, runAsUser, runAsPassword);
+        targetFilePath, rules, lastExtractDir, planVars, runAsUser, runAsPassword, fileEncoding);
     if (!prev.ok) {
         QMessageBox::warning(parent, QStringLiteral("预览失败"), prev.error);
         return;
@@ -721,7 +742,12 @@ void ConfigRulesDialog::showDiffPreview(const QString &targetFilePath,
     }
 
     QDialog dlg(parent);
-    dlg.setWindowTitle(QStringLiteral("配置修改 Diff 预览（未写入磁盘，生效 %1 条规则）").arg(prev.appliedRuleCount));
+    const QString encTag = prev.detectedEncoding.isEmpty()
+        ? QString()
+        : QStringLiteral("，编码：%1").arg(fileEncoding.trimmed().isEmpty() ? prev.detectedEncoding : fileEncoding.trimmed());
+    dlg.setWindowTitle(QStringLiteral("配置修改 Diff 预览（未写入磁盘，生效 %1 条规则%2）")
+                           .arg(prev.appliedRuleCount)
+                           .arg(encTag));
     dlg.resize(960, 560);
     auto *lay = new QVBoxLayout(&dlg);
     lay->setContentsMargins(10, 10, 10, 10);

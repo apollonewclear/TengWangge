@@ -273,6 +273,14 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     m_editRulesBtn->setToolTip(QStringLiteral("打开结构化配置修改规则清单表，支持从原文件读取键、插入共享变量与 CSV 导入导出"));
     m_previewDiffBtn = ui::makeActionButton(QStringLiteral("预览 Diff"), QStringLiteral("compare"));
     m_previewDiffBtn->setToolTip(QStringLiteral("内存中推演修改前/修改后差异，不修改磁盘文件"));
+    m_cfgEncodingLabel = makeFieldLbl(QStringLiteral("编码:"));
+    m_cfgEncodingCombo = new QComboBox;
+    m_cfgEncodingCombo->addItem(QStringLiteral("自动(保原编码)"), QString());
+    m_cfgEncodingCombo->addItem(QStringLiteral("UTF-8"), QStringLiteral("UTF-8"));
+    m_cfgEncodingCombo->addItem(QStringLiteral("UTF-8 BOM"), QStringLiteral("UTF-8-BOM"));
+    m_cfgEncodingCombo->addItem(QStringLiteral("GB18030 / GBK"), QStringLiteral("GB18030"));
+    m_cfgEncodingCombo->addItem(QStringLiteral("ISO-8859-1"), QStringLiteral("ISO-8859-1"));
+    m_cfgEncodingCombo->setToolTip(QStringLiteral("指定目标配置文件读写编码；默认自动识别并保持原文件编码与 BOM"));
 
     m_dbProfileLabel = makeFieldLbl(QStringLiteral("数据源:"));
     m_dbProfileCombo = new QComboBox;
@@ -338,6 +346,8 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     modeBox->addWidget(m_dirModeCombo, 1);
     modeBox->addWidget(m_editRulesBtn);
     modeBox->addWidget(m_previewDiffBtn);
+    modeBox->addWidget(m_cfgEncodingLabel);
+    modeBox->addWidget(m_cfgEncodingCombo);
     modeBox->addWidget(m_dbProfileLabel);
     modeBox->addWidget(m_dbProfileCombo, 1);
     modeBox->addWidget(m_editSqlScriptsBtn);
@@ -846,6 +856,8 @@ void DeployConfigPage::loadStepIntoEditor(const QVector<int> &path)
     m_runAsPwdEdit->setText(s->runAsPassword);
     m_noteEdit->setText(s->note);
     m_editingConfigRules = s->configRules;
+    const int encIdx = m_cfgEncodingCombo->findData(s->configEncoding.trimmed());
+    m_cfgEncodingCombo->setCurrentIndex(encIdx >= 0 ? encIdx : 0);
     m_editingSqlScripts = s->sqlScripts;
     m_editingSqlExpandVars = s->sqlExpandVars;
     m_editingSqlStopOnError = s->sqlStopOnError;
@@ -890,6 +902,8 @@ void DeployConfigPage::updateEditorVisibility()
     m_browseDstBtn->setVisible(!isGrp && !isExecSql);
     m_editRulesBtn->setVisible(isModifyCfg);
     m_previewDiffBtn->setVisible(isModifyCfg);
+    m_cfgEncodingLabel->setVisible(isModifyCfg);
+    m_cfgEncodingCombo->setVisible(isModifyCfg);
     m_dbProfileLabel->setVisible(isExecSql);
     m_dbProfileCombo->setVisible(isExecSql);
     m_editSqlScriptsBtn->setVisible(isExecSql);
@@ -1277,6 +1291,9 @@ void DeployConfigPage::saveCurrentStep()
     s->configRules = (s->type == dep::StepType::ModifyConfig)
         ? m_editingConfigRules
         : QVector<dep::ConfigModifyRule>{};
+    s->configEncoding = (s->type == dep::StepType::ModifyConfig)
+        ? m_cfgEncodingCombo->currentData().toString()
+        : QString();
     if (s->type == dep::StepType::ExecuteSql) {
         s->dbProfileId = m_dbProfileCombo->currentData().toString();
         s->sqlScripts = m_editingSqlScripts;
@@ -1847,7 +1864,8 @@ void DeployConfigPage::editConfigRules()
     const QString targetPath = m_dstEdit->text().trimmed();
     const QString runUser = currentRunAsUserValue();
     const QString runPwd = dep::isCurrentSystemUser(runUser) ? QString() : m_runAsPwdEdit->text();
-    ConfigRulesDialog dlg(targetPath, m_editingConfigRules, extractDir, vars, this, runUser, runPwd);
+    const QString fileEnc = m_cfgEncodingCombo ? m_cfgEncodingCombo->currentData().toString() : QString();
+    ConfigRulesDialog dlg(targetPath, m_editingConfigRules, extractDir, vars, this, runUser, runPwd, fileEnc);
     if (dlg.exec() == QDialog::Accepted) {
         m_editingConfigRules = dlg.rules();
         updateConfigRulesButtonText();
@@ -1871,7 +1889,8 @@ void DeployConfigPage::previewConfigDiff()
     }
     const QString runUser = currentRunAsUserValue();
     const QString runPwd = dep::isCurrentSystemUser(runUser) ? QString() : m_runAsPwdEdit->text();
-    ConfigRulesDialog::showDiffPreview(targetPath, m_editingConfigRules, extractDir, vars, this, runUser, runPwd);
+    const QString fileEnc = m_cfgEncodingCombo ? m_cfgEncodingCombo->currentData().toString() : QString();
+    ConfigRulesDialog::showDiffPreview(targetPath, m_editingConfigRules, extractDir, vars, this, runUser, runPwd, fileEnc);
 }
 
 void DeployConfigPage::persistAndNotify(const QString &statusMsg)

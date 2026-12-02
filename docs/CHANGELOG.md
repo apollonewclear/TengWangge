@@ -4,6 +4,28 @@
 
 ---
 
+## 2026-12-02 · 第二十批改进（配置修改支持多编码保编码读写，CSV 导入/导出支持编码选择）
+
+**主题**：在「配置修改」流程中增加目标文件字符编码设置与 CSV 规则清单导入/导出编码选择，彻底解决 GBK/GB18030 老配置文件及 Excel/WPS 导出 CSV 中文乱码问题
+
+### 修改前备份
+- **本地 Git 备份分支**：`backup/pre-cfg-encoding-0cba845`
+
+### 主要改动
+1. **配置文件多编码自动识别与保编码读写**（`deploy_engine.{h,cpp}`、`deploy_config_page.{h,cpp}`）
+   - 新增 `DeployStep::configEncoding`（配置页「编码:」下拉框），支持：`自动(保原编码)`、`UTF-8`、`UTF-8 BOM`、`GB18030 / GBK`、`ISO-8859-1`；
+   - 默认「自动(保原编码)」模式在读取时自动识别 UTF-8 BOM / 严格 UTF-8 / GB18030，**写回时保持原文件编码与 BOM 不变**，确保 GBK 配置文件改完仍是 GBK，且原始字节无损备份与字节级回退；
+   - Diff 预览窗口标题实时显示实际读写编码，结果校验与跨文件一致性校验同步按目标编码解码。
+2. **CSV 规则清单导入 / 导出编码选择**（`config_rules_dialog.{h,cpp}`）
+   - 规则清单弹窗工具栏新增「`CSV: 自动(UTF-8/GBK)` / `UTF-8` / `UTF-8 BOM (Excel)` / `GB18030 / GBK`」编码下拉框：导入 Windows Excel/WPS 保存的 GBK CSV 不乱码，导出默认兼容 Excel/WPS（UTF-8 BOM）或按用户指定编码导出。
+
+### 双架构免源码部署包（全量 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `e1211ac843e258c3309e2f2cacad4eec8fd11e60fcebbdb6e86e9447272419b7`）
+- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `7d84ca251f31c8e5c19ca5191f2ead68eb776f355c9cef638712398f38e4d9b1`）
+- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `ae1f0305941944191ce33fc019d6f52acf2cf02849ccbc380eef325209998474`）
+
+---
+
 ## 2026-12-02 · 第十九批改进（配置修改流程完善 `root` 等其他用户文件的全链路特权策略）
 
 **主题**：针对 `/etc/hosts`、`0600 root:root` 或 `dmdba` 等其他用户属主的配置文件，打通「读取键 → Diff 预览 → 特权备份 → 原位特权覆写 → 结果校验 → 特权回退」全链路并增加无写权限自动预警

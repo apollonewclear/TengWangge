@@ -132,6 +132,7 @@ struct DeployStep
     QString runAsUser;     // 指定执行用户（空或等于当前系统用户时免密直接执行，如 "root"）
     QString runAsPassword; // 仅内存会话态保存，绝不持久化写入 plans.json 或日志
     QVector<ConfigModifyRule> configRules; // 仅 type == StepType::ModifyConfig 时有效
+    QString configEncoding; // 目标配置文件编码（空=自动识别并保持原编码；可选 UTF-8 / UTF-8-BOM / GB18030 / ISO-8859-1）
     // 以下仅 type == StepType::ExecuteSql 时有效
     QString dbProfileId;             // 关联的方案级数据库连接配置 id
     QVector<SqlScriptItem> sqlScripts; // 待按序执行的 .sql / .sh 脚本清单（支持自然版本号排序）
@@ -356,22 +357,32 @@ struct ConfigPreviewResult
     bool ok = false;
     QString beforeText;
     QString afterText;
+    QString detectedEncoding; // 实际读取/写入使用的编码（UTF-8 / UTF-8-BOM / GB18030 / ISO-8859-1）
+    QByteArray beforeBytes;   // 原始字节（用于无损备份）
+    QByteArray afterBytes;    // 按目标编码转换后的待落盘字节
     int appliedRuleCount = 0;
     QStringList changeDetails;
     QString error;
 };
 
-// 从已有 INI / Key-Value / Hosts 配置文件读取全部键，支持指定特权用户（如 root）读取 0600 文件。
+// 通用文本编解码辅助（支持 自动(UTF-8/BOM/GB18030)、UTF-8、UTF-8-BOM、GB18030/GBK、ISO-8859-1）。
+QString decodeBytesWithEncoding(const QByteArray &raw, const QString &encoding = QString(),
+                                QString *outDetectedEncoding = nullptr);
+QByteArray encodeTextWithEncoding(const QString &text, const QString &encoding);
+
+// 从已有 INI / Key-Value / Hosts 配置文件读取全部键，支持指定特权用户（如 root）读取 0600 文件及编码选择。
 QVector<ConfigKeyEntry> inspectConfigFileKeys(const QString &filePath, QString *error = nullptr,
                                               const QString &runAsUser = QString(),
-                                              const QString &runAsPassword = QString());
-// 内存中推演配置修改结果（不落盘），供执行前并排 Diff 预览使用（支持特权用户读取受保护文件）。
+                                              const QString &runAsPassword = QString(),
+                                              const QString &encoding = QString());
+// 内存中推演配置修改结果（不落盘），供执行前并排 Diff 预览使用（支持特权用户读取与保编码写入）。
 ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
                                               const QVector<ConfigModifyRule> &rules,
                                               const QString &lastExtractDir = QString(),
                                               const QVector<PlanVariable> &planVars = {},
                                               const QString &runAsUser = QString(),
-                                              const QString &runAsPassword = QString());
+                                              const QString &runAsPassword = QString(),
+                                              const QString &encoding = QString());
 
 QString computeDigestOrLink(const QString &path, qint64 *outSize = nullptr, bool *ok = nullptr);
 bool listArchiveEntries(const QString &archivePath, QStringList *entries, QString *error = nullptr,
