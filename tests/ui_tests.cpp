@@ -2204,6 +2204,23 @@ void UiTests::deploy_modifyConfigAndPlanVariables()
     QFile hCheck(hostsPath);
     QVERIFY(hCheck.open(QIODevice::ReadOnly));
     QCOMPARE(hCheck.readAll(), origHosts);
+
+    // 7. 特权文件（如 /etc/hosts，属主 root）预检自动预警与指定 root 后放行校验
+    if (QFileInfo::exists(QStringLiteral("/etc/hosts")) && !dep::isFileWritableByCurrentUser(QStringLiteral("/etc/hosts"))) {
+        QCOMPARE(dep::fileOwnerName(QStringLiteral("/etc/hosts")), QStringLiteral("root"));
+        dep::DeployStep etcHostsStep = hostsStep;
+        etcHostsStep.targetPath = QStringLiteral("/etc/hosts");
+        etcHostsStep.runAsUser.clear();
+        dep::DeployPlan etcPlan = hostsPlan;
+        etcPlan.steps = {etcHostsStep};
+        const QStringList permIssues = dep::preflightCheck(etcPlan);
+        QVERIFY(!permIssues.isEmpty());
+        QVERIFY(permIssues.first().contains(QStringLiteral("无写权限")));
+
+        // 指定执行用户为 root 后，预检不再报无写权限告警
+        etcPlan.steps[0].runAsUser = QStringLiteral("root");
+        QVERIFY(dep::preflightCheck(etcPlan).isEmpty());
+    }
 }
 
 void UiTests::deploy_crossFileConsistencyAndSqlExecution()

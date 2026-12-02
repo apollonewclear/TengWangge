@@ -76,11 +76,15 @@ ConfigRulesDialog::ConfigRulesDialog(const QString &targetFilePath,
                                      const QVector<dep::ConfigModifyRule> &rules,
                                      const QString &lastExtractDir,
                                      const QVector<dep::PlanVariable> &planVars,
-                                     QWidget *parent)
+                                     QWidget *parent,
+                                     const QString &runAsUser,
+                                     const QString &runAsPassword)
     : QDialog(parent)
     , m_targetFilePath(targetFilePath)
     , m_lastExtractDir(lastExtractDir)
     , m_planVars(planVars)
+    , m_runAsUser(runAsUser)
+    , m_runAsPassword(runAsPassword)
     , m_rules(rules)
 {
     setWindowTitle(QStringLiteral("配置修改规则清单（支持 /etc/hosts TAB 映射、动态表单与插入注释行）"));
@@ -540,7 +544,7 @@ void ConfigRulesDialog::importKeysFromTargetFile()
 {
     const QString resolved = dep::resolveStepPath(m_targetFilePath, m_lastExtractDir, m_planVars);
     QString err;
-    const QVector<dep::ConfigKeyEntry> keys = dep::inspectConfigFileKeys(resolved, &err);
+    const QVector<dep::ConfigKeyEntry> keys = dep::inspectConfigFileKeys(resolved, &err, m_runAsUser, m_runAsPassword);
     if (keys.isEmpty()) {
         QMessageBox::information(this, QStringLiteral("读取配置文件键"),
                                  err.isEmpty()
@@ -682,17 +686,19 @@ void ConfigRulesDialog::exportCsv()
 
 void ConfigRulesDialog::previewDiff()
 {
-    showDiffPreview(m_targetFilePath, m_rules, m_lastExtractDir, m_planVars, this);
+    showDiffPreview(m_targetFilePath, m_rules, m_lastExtractDir, m_planVars, this, m_runAsUser, m_runAsPassword);
 }
 
 void ConfigRulesDialog::showDiffPreview(const QString &targetFilePath,
                                         const QVector<dep::ConfigModifyRule> &rules,
                                         const QString &lastExtractDir,
                                         const QVector<dep::PlanVariable> &planVars,
-                                        QWidget *parent)
+                                        QWidget *parent,
+                                        const QString &runAsUser,
+                                        const QString &runAsPassword)
 {
     const dep::ConfigPreviewResult prev = dep::previewConfigModification(
-        targetFilePath, rules, lastExtractDir, planVars);
+        targetFilePath, rules, lastExtractDir, planVars, runAsUser, runAsPassword);
     if (!prev.ok) {
         QMessageBox::warning(parent, QStringLiteral("预览失败"), prev.error);
         return;

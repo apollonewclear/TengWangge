@@ -299,9 +299,11 @@ bool executeSqlQueryForVerify(const DbConnectionProfile &profile,
                               QString *outValue,
                               QString *outError = nullptr);
 
-// 获取当前系统登录用户名（如 nusp），以及判断指定用户是否为当前免密用户。
+// 获取当前系统登录用户名（如 nusp），以及判断指定用户是否为当前免密用户、查询文件属主与写权限。
 QString currentSystemUser();
 bool isCurrentSystemUser(const QString &user);
+QString fileOwnerName(const QString &path);
+bool isFileWritableByCurrentUser(const QString &path);
 
 // 深度克隆节点（含大流程下全部嵌套子节点），为所有克隆节点重新分配唯一 id。
 DeployStep cloneStepWithNewIds(const DeployStep &step, bool appendCopySuffix = true);
@@ -359,13 +361,17 @@ struct ConfigPreviewResult
     QString error;
 };
 
-// 从已有 INI / Key-Value 配置文件读取全部键，供配置规则弹窗点选导入。
-QVector<ConfigKeyEntry> inspectConfigFileKeys(const QString &filePath, QString *error = nullptr);
-// 内存中推演配置修改结果（不落盘），供执行前并排 Diff 预览使用。
+// 从已有 INI / Key-Value / Hosts 配置文件读取全部键，支持指定特权用户（如 root）读取 0600 文件。
+QVector<ConfigKeyEntry> inspectConfigFileKeys(const QString &filePath, QString *error = nullptr,
+                                              const QString &runAsUser = QString(),
+                                              const QString &runAsPassword = QString());
+// 内存中推演配置修改结果（不落盘），供执行前并排 Diff 预览使用（支持特权用户读取受保护文件）。
 ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
                                               const QVector<ConfigModifyRule> &rules,
                                               const QString &lastExtractDir = QString(),
-                                              const QVector<PlanVariable> &planVars = {});
+                                              const QVector<PlanVariable> &planVars = {},
+                                              const QString &runAsUser = QString(),
+                                              const QString &runAsPassword = QString());
 
 QString computeDigestOrLink(const QString &path, qint64 *outSize = nullptr, bool *ok = nullptr);
 bool listArchiveEntries(const QString &archivePath, QStringList *entries, QString *error = nullptr,

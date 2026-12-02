@@ -4,6 +4,29 @@
 
 ---
 
+## 2026-12-02 · 第十九批改进（配置修改流程完善 `root` 等其他用户文件的全链路特权策略）
+
+**主题**：针对 `/etc/hosts`、`0600 root:root` 或 `dmdba` 等其他用户属主的配置文件，打通「读取键 → Diff 预览 → 特权备份 → 原位特权覆写 → 结果校验 → 特权回退」全链路并增加无写权限自动预警
+
+### 修改前备份
+- **本地 Git 备份分支**：`backup/pre-cfg-priv-b2aa8b6`
+
+### 主要改动
+1. **特权读取与 Diff 预览（兼容 `0600` 受保护文件）**（`deploy_engine.{h,cpp}`、`config_rules_dialog.{h,cpp}`、`deploy_config_page.cpp`）
+   - `inspectConfigFileKeys()`、`previewConfigModification()` 与 `verifyConfigStepRules()` 在当前用户无读权限时，自动通过已指定的 `runAsUser`（如 `root`）+ 会话密码以 `cat -- <path>` 读取原文件，使 `0600 root:root` 文件也能正常点选导入键、预览 Diff 与校验。
+2. **特权原位覆写与特权回退（保留属主、权限位与麒麟 KYSEC 安全上下文）**（`deploy_engine.cpp`）
+   - 执行特权配置修改时直接落盘备份原文件原文，并以指定用户执行 `cat -- <tmp> > <dst>` 原位覆写，完整保留原文件 inode、属主（`uid/gid`）、权限位与 KYSEC/SELinux 安全标签；
+   - 修复 `rollbackStep()` 回退特权文件时以当前用户覆盖导致无权限的问题：对特权步骤自动通过 `runShellAsUser()` 执行原位恢复与清理。
+3. **无写权限自动识别属主并预警**（`deploy_engine.{h,cpp}`、`deploy_config_page.cpp`）
+   - 新增 `fileOwnerName()` 与 `isFileWritableByCurrentUser()`：配置页预览栏与执行前预检自动识别 `/etc/hosts` 等不可写文件的实际属主（如 `root`），提示切换「执行用户」。
+
+### 双架构免源码部署包（全量 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `2e7f42a9f47a2c688082edc799eab0c17b93844eeb841263b98cffab1dd99f7d`）
+- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `4621bab6dac68778764eb77e2b431789ad03083edbf542542b045d063d7fa87a`）
+- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `47763ea8ca106e7f43ebe2e20edccf08d6578c42096d26cde85e14e979732e49`）
+
+---
+
 ## 2026-12-02 · 第十八批改进（新增 `/etc/hosts` TAB 映射修改、配置规则动态表单与插入注释行）
 
 **主题**：在「平台部署 -> 配置修改」中原生支持 `/etc/hosts` 类 `IP<TAB>主机名` 配置文件，并将规则弹窗升级为「上方总览表 + 下方按格式动态切换的表单编辑器（含实时落盘预览与注释行插入）」

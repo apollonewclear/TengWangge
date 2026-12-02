@@ -28,7 +28,9 @@ public:
                       const QVector<dep::ConfigModifyRule> &rules,
                       const QString &lastExtractDir,
                       const QVector<dep::PlanVariable> &planVars,
-                      QWidget *parent = nullptr);
+                      QWidget *parent = nullptr,
+                      const QString &runAsUser = QString(),
+                      const QString &runAsPassword = QString());
 
     QVector<dep::ConfigModifyRule> rules() const;
 
@@ -37,7 +39,9 @@ public:
                                 const QVector<dep::ConfigModifyRule> &rules,
                                 const QString &lastExtractDir,
                                 const QVector<dep::PlanVariable> &planVars,
-                                QWidget *parent = nullptr);
+                                QWidget *parent = nullptr,
+                                const QString &runAsUser = QString(),
+                                const QString &runAsPassword = QString());
 
 private:
     void rebuildTable();
@@ -57,6 +61,8 @@ private:
     QString m_targetFilePath;
     QString m_lastExtractDir;
     QVector<dep::PlanVariable> m_planVars;
+    QString m_runAsUser;
+    QString m_runAsPassword;
     QVector<dep::ConfigModifyRule> m_rules;
     int m_currentRow = -1;
     bool m_loadingUi = false;

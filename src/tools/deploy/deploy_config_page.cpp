@@ -983,10 +983,21 @@ void DeployConfigPage::updatePreviewLabel()
                 if (r.enabled)
                     ++enabledRules;
             }
-            m_previewLabel->setText(QStringLiteral("预览 %1配置修改（%2 条启用规则）：%3（可点击“Diff 预览”查看改前/改后对比）")
+            QString permWarn;
+            const QVector<dep::PlanVariable> vars = (m_currentPlanIdx >= 0 && m_currentPlanIdx < m_plans.size())
+                ? m_plans.at(m_currentPlanIdx).variables
+                : QVector<dep::PlanVariable>{};
+            const QString resolvedDst = dep::resolveStepPath(dst, currentLastExtractDir(), vars);
+            if (dep::isCurrentSystemUser(u) && QFileInfo::exists(resolvedDst)
+                && !dep::isFileWritableByCurrentUser(resolvedDst)) {
+                const QString owner = dep::fileOwnerName(resolvedDst);
+                permWarn = QStringLiteral("  ⚠ 当前用户无写权限（属主：%1），请在上方“执行用户”切换为 %1")
+                               .arg(owner.isEmpty() ? QStringLiteral("root") : owner);
+            }
+            m_previewLabel->setText(QStringLiteral("预览 %1配置修改（%2 条启用规则）：%3%4")
                                         .arg(uTag)
                                         .arg(enabledRules)
-                                        .arg(dst));
+                                        .arg(dst, permWarn));
             m_previewLabel->setToolTip(m_previewLabel->text());
         }
         return;
@@ -1834,7 +1845,9 @@ void DeployConfigPage::editConfigRules()
         : QVector<dep::PlanVariable>{};
     const QString extractDir = currentLastExtractDir();
     const QString targetPath = m_dstEdit->text().trimmed();
-    ConfigRulesDialog dlg(targetPath, m_editingConfigRules, extractDir, vars, this);
+    const QString runUser = currentRunAsUserValue();
+    const QString runPwd = dep::isCurrentSystemUser(runUser) ? QString() : m_runAsPwdEdit->text();
+    ConfigRulesDialog dlg(targetPath, m_editingConfigRules, extractDir, vars, this, runUser, runPwd);
     if (dlg.exec() == QDialog::Accepted) {
         m_editingConfigRules = dlg.rules();
         updateConfigRulesButtonText();
@@ -1856,7 +1869,9 @@ void DeployConfigPage::previewConfigDiff()
         m_services.showStatus(StatusState::Error, QStringLiteral("请先填写目标配置文件路径"));
         return;
     }
-    ConfigRulesDialog::showDiffPreview(targetPath, m_editingConfigRules, extractDir, vars, this);
+    const QString runUser = currentRunAsUserValue();
+    const QString runPwd = dep::isCurrentSystemUser(runUser) ? QString() : m_runAsPwdEdit->text();
+    ConfigRulesDialog::showDiffPreview(targetPath, m_editingConfigRules, extractDir, vars, this, runUser, runPwd);
 }
 
 void DeployConfigPage::persistAndNotify(const QString &statusMsg)

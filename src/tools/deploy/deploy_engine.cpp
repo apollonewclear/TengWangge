@@ -911,6 +911,33 @@ bool isCurrentSystemUser(const QString &user)
     return u.isEmpty() || u == currentSystemUser();
 }
 
+QString fileOwnerName(const QString &path)
+{
+#ifdef Q_OS_UNIX
+    struct stat st;
+    const QByteArray b = QFile::encodeName(path);
+    if (::stat(b.constData(), &st) == 0) {
+        if (struct passwd *pw = ::getpwuid(st.st_uid)) {
+            if (pw->pw_name && pw->pw_name[0] != '\0')
+                return QString::fromLocal8Bit(pw->pw_name);
+        }
+        return QString::number(static_cast<qulonglong>(st.st_uid));
+    }
+#else
+    Q_UNUSED(path);
+#endif
+    return {};
+}
+
+bool isFileWritableByCurrentUser(const QString &path)
+{
+    const QFileInfo fi(path);
+    if (fi.exists())
+        return fi.isWritable();
+    const QFileInfo dirFi(fi.dir().absolutePath());
+    return dirFi.exists() && dirFi.isWritable();
+}
+
 DeployStep cloneStepWithNewIds(const DeployStep &step, bool appendCopySuffix)
 {
     DeployStep copy = step;
@@ -1969,18 +1996,54 @@ bool readHostsIpForHostname(const QString &text, const QString &targetHost, QStr
     return false;
 }
 
+bool readFileTextMaybePrivileged(const QString &filePath,
+                                 const QString &runAsUser,
+                                 const QString &runAsPassword,
+                                 QString *outText,
+                                 QString *outError)
+{
+    QFile f(filePath);
+    if (f.exists() && f.open(QIODevice::ReadOnly)) {
+        if (outText)
+            *outText = QString::fromUtf8(f.readAll());
+        f.close();
+        return true;
+    }
+    if (!isCurrentSystemUser(runAsUser) && !runAsPassword.isEmpty()) {
+        QByteArray so, se;
+        bool canceled = false;
+        QString err;
+        const QString cmd = QStringLiteral("cat -- %1").arg(shellQuote(filePath));
+        if (runShellAsUser(runAsUser.trimmed(), runAsPassword, cmd, {}, &so, &se, &canceled, &err)) {
+            if (outText)
+                *outText = QString::fromUtf8(so);
+            return true;
+        }
+        if (outError)
+            *outError = QStringLiteral("以用户 %1 读取配置文件失败：%2").arg(runAsUser.trimmed(), err);
+        return false;
+    }
+    if (outError) {
+        if (QFileInfo::exists(filePath)) {
+            const QString owner = fileOwnerName(filePath);
+            *outError = QStringLiteral("当前用户无权读取配置文件（属主：%1）：%2，请指定执行用户并输入密码")
+                            .arg(owner.isEmpty() ? QStringLiteral("其他用户") : owner, filePath);
+        } else {
+            *outError = QStringLiteral("目标配置文件不存在或不可读：%1").arg(filePath);
+        }
+    }
+    return false;
+}
+
 } // namespace
 
-QVector<ConfigKeyEntry> inspectConfigFileKeys(const QString &filePath, QString *error)
+QVector<ConfigKeyEntry> inspectConfigFileKeys(const QString &filePath, QString *error,
+                                              const QString &runAsUser, const QString &runAsPassword)
 {
     QVector<ConfigKeyEntry> entries;
-    QFile f(filePath);
-    if (!f.exists() || !f.open(QIODevice::ReadOnly)) {
-        if (error)
-            *error = QStringLiteral("无法读取配置文件：%1").arg(filePath);
+    QString text;
+    if (!readFileTextMaybePrivileged(filePath, runAsUser, runAsPassword, &text, error))
         return entries;
-    }
-    const QString text = QString::fromUtf8(f.readAll());
     const QStringList lines = text.split(QLatin1Char('\n'));
     const bool looksLikeHosts = (QFileInfo(filePath).fileName().compare(QStringLiteral("hosts"), Qt::CaseInsensitive) == 0);
     QString curSec;
@@ -2018,17 +2081,15 @@ QVector<ConfigKeyEntry> inspectConfigFileKeys(const QString &filePath, QString *
 ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
                                               const QVector<ConfigModifyRule> &rules,
                                               const QString &lastExtractDir,
-                                              const QVector<PlanVariable> &planVars)
+                                              const QVector<PlanVariable> &planVars,
+                                              const QString &runAsUser,
+                                              const QString &runAsPassword)
 {
     ConfigPreviewResult res;
     const QString resolvedPath = resolveStepPath(targetFilePath, lastExtractDir, planVars);
-    QFile f(resolvedPath);
-    if (!f.exists() || !f.open(QIODevice::ReadOnly)) {
-        res.error = QStringLiteral("目标配置文件不存在或不可读：%1").arg(resolvedPath);
+    QString rawText;
+    if (!readFileTextMaybePrivileged(resolvedPath, runAsUser, runAsPassword, &rawText, &res.error))
         return res;
-    }
-    const QString rawText = QString::fromUtf8(f.readAll());
-    f.close();
     res.beforeText = rawText;
 
     const QString lineEnding = rawText.contains(QStringLiteral("\r\n"))
@@ -2690,6 +2751,12 @@ QStringList preflightCheck(const DeployPlan &plan)
             continue;
         if (s.type == StepType::ModifyConfig) {
             checkUndefinedVars(s.targetPath, prefix);
+            const QString cfgTarget = resolveStepPath(s.targetPath, simulatedExtractDir, plan.variables);
+            if (isCurrentSystemUser(s.runAsUser) && QFileInfo::exists(cfgTarget) && !isFileWritableByCurrentUser(cfgTarget)) {
+                const QString owner = fileOwnerName(cfgTarget);
+                issues.append(QStringLiteral("%1：目标配置文件当前用户无写权限（属主：%2），请在流程配置中将“执行用户”设为 %2")
+                                  .arg(prefix, owner.isEmpty() ? QStringLiteral("root") : owner));
+            }
             int enabledRules = 0;
             for (int ri = 0; ri < s.configRules.size(); ++ri) {
                 const ConfigModifyRule &r = s.configRules.at(ri);
@@ -2929,7 +2996,19 @@ StepExecutionRecord executeStep(
     }
 
     if (step.type == StepType::ModifyConfig) {
-        const ConfigPreviewResult prev = previewConfigModification(dst, step.configRules, lastExtractDir, planVars);
+        if (usePrivileged && step.runAsPassword.isEmpty()) {
+            rec.state = StepRunState::Failed;
+            rec.errorMessage = QStringLiteral("指定以用户 %1 执行，但未输入密码").arg(step.runAsUser.trimmed());
+            rec.summary = rec.errorMessage;
+            log(QStringLiteral("失败：%1").arg(rec.errorMessage));
+            rec.elapsedMs = timer.elapsed();
+            rec.endTime = QDateTime::currentDateTime();
+            return rec;
+        }
+        const ConfigPreviewResult prev = previewConfigModification(
+            dst, step.configRules, lastExtractDir, planVars,
+            usePrivileged ? step.runAsUser.trimmed() : QString(),
+            usePrivileged ? step.runAsPassword : QString());
         if (!prev.ok) {
             rec.state = StepRunState::Failed;
             rec.errorMessage = prev.error;
@@ -2940,10 +3019,28 @@ StepExecutionRecord executeStep(
             return rec;
         }
 
-        // 先备份原配置文件，确保单步/全部回退可原样还原（含注释与权限）
+        // 先备份原配置文件（特权 0600 文件直接将已读取的原文落盘备份，保证单步/全部回退零权限障碍）
         QString bakPath;
         QString err;
-        if (!backupExistingTarget(dst, stepBackupRoot, &bakPath, &err)) {
+        if (usePrivileged && !stepBackupRoot.isEmpty()) {
+            const QString relName = QStringLiteral("%1_%2")
+                                        .arg(QFileInfo(dst).fileName(),
+                                             QUuid::createUuid().toString(QUuid::WithoutBraces).left(6));
+            QDir().mkpath(stepBackupRoot);
+            bakPath = QDir(stepBackupRoot).filePath(relName);
+            QFile bf(bakPath);
+            if (!bf.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                rec.state = StepRunState::Failed;
+                rec.errorMessage = QStringLiteral("无法写入特权原文件备份：%1").arg(bakPath);
+                rec.summary = rec.errorMessage;
+                log(QStringLiteral("失败：%1").arg(rec.errorMessage));
+                rec.elapsedMs = timer.elapsed();
+                rec.endTime = QDateTime::currentDateTime();
+                return rec;
+            }
+            bf.write(prev.beforeText.toUtf8());
+            bf.close();
+        } else if (!backupExistingTarget(dst, stepBackupRoot, &bakPath, &err)) {
             rec.state = StepRunState::Failed;
             rec.errorMessage = err;
             rec.summary = err;
@@ -2955,15 +3052,6 @@ StepExecutionRecord executeStep(
         rec.rollbackRootDir = QFileInfo(dst).dir().absolutePath();
 
         if (usePrivileged) {
-            if (step.runAsPassword.isEmpty()) {
-                rec.state = StepRunState::Failed;
-                rec.errorMessage = QStringLiteral("指定以用户 %1 执行，但未输入密码").arg(step.runAsUser.trimmed());
-                rec.summary = rec.errorMessage;
-                log(QStringLiteral("失败：%1").arg(rec.errorMessage));
-                rec.elapsedMs = timer.elapsed();
-                rec.endTime = QDateTime::currentDateTime();
-                return rec;
-            }
             const QString tmpPath = QDir::temp().filePath(
                 QStringLiteral("tw_cfg_%1.tmp").arg(QUuid::createUuid().toString(QUuid::WithoutBraces).left(8)));
             QFile tf(tmpPath);
@@ -2978,7 +3066,8 @@ StepExecutionRecord executeStep(
             }
             tf.write(prev.afterText.toUtf8());
             tf.close();
-            const QString cmd = QStringLiteral("cp -f %1 %2 && rm -f %1")
+            // 使用 cat > dst 原位覆写，完整保留原文件 inode、属主(uid/gid)、权限位与麒麟安全上下文(KYSEC/SELinux)
+            const QString cmd = QStringLiteral("cat -- %1 > %2 && rm -f -- %1")
                                     .arg(shellQuote(tmpPath), shellQuote(dst));
             QByteArray so, se;
             bool canceled = false;
@@ -3645,6 +3734,7 @@ bool rollbackStep(StepExecutionRecord *record,
             .arg(record->hierarchyNo, record->stepName)
             .arg(record->rollbackEntries.size()));
 
+    const bool usePrivRollback = !isCurrentSystemUser(record->runAsUser);
     for (int i = record->rollbackEntries.size() - 1; i >= 0; --i) {
         const FileRollbackEntry &e = record->rollbackEntries.at(i);
         const QFileInfo curFi(e.targetPath);
@@ -3654,21 +3744,33 @@ bool rollbackStep(StepExecutionRecord *record,
                 log(QStringLiteral("警告：未找到原文件备份，跳过恢复 %1（请确保开启“覆盖前备份”）").arg(e.targetPath));
                 continue;
             }
-            if (curFi.exists() || curFi.isSymLink())
-                QFile::remove(e.targetPath);
-            const QFileInfo bakFi(e.backupPath);
-            if (!curFi.dir().exists())
-                curFi.dir().mkpath(QStringLiteral("."));
             bool ok = false;
-            if (bakFi.isSymLink()) {
-                ok = QFile::link(bakFi.symLinkTarget(), e.targetPath);
-                if (ok)
-                    copyPosixAttributes(e.backupPath, e.targetPath);
+            if (usePrivRollback) {
+                // 特权用户原位恢复，完整保留 root 等属主、权限位与 KYSEC 上下文
+                const QString cmd = QStringLiteral("cat -- %1 > %2")
+                                        .arg(shellQuote(e.backupPath), shellQuote(e.targetPath));
+                QByteArray so, se;
+                bool canceled = false;
+                QString err;
+                ok = runShellAsUser(record->runAsUser, record->runAsPassword, cmd, {}, &so, &se, &canceled, &err);
+                if (!ok)
+                    log(QStringLiteral("以用户 %1 恢复失败：%2").arg(record->runAsUser, err));
             } else {
-                ok = QFile::copy(e.backupPath, e.targetPath);
-                if (ok) {
-                    QFile::setPermissions(e.targetPath, bakFi.permissions());
-                    copyPosixAttributes(e.backupPath, e.targetPath);
+                if (curFi.exists() || curFi.isSymLink())
+                    QFile::remove(e.targetPath);
+                const QFileInfo bakFi(e.backupPath);
+                if (!curFi.dir().exists())
+                    curFi.dir().mkpath(QStringLiteral("."));
+                if (bakFi.isSymLink()) {
+                    ok = QFile::link(bakFi.symLinkTarget(), e.targetPath);
+                    if (ok)
+                        copyPosixAttributes(e.backupPath, e.targetPath);
+                } else {
+                    ok = QFile::copy(e.backupPath, e.targetPath);
+                    if (ok) {
+                        QFile::setPermissions(e.targetPath, bakFi.permissions());
+                        copyPosixAttributes(e.backupPath, e.targetPath);
+                    }
                 }
             }
             if (ok) {
@@ -3678,7 +3780,18 @@ bool rollbackStep(StepExecutionRecord *record,
                 log(QStringLiteral("恢复失败：%1 <- %2").arg(e.targetPath, e.backupPath));
             }
         } else {
-            if (curFi.exists() || curFi.isSymLink()) {
+            if (usePrivRollback) {
+                const QString cmd = QStringLiteral("rm -f -- %1").arg(shellQuote(e.targetPath));
+                QByteArray so, se;
+                bool canceled = false;
+                QString err;
+                if (runShellAsUser(record->runAsUser, record->runAsPassword, cmd, {}, &so, &se, &canceled, &err)) {
+                    ++removedCount;
+                } else {
+                    ++warnCount;
+                    log(QStringLiteral("以用户 %1 删除新增文件失败：%2").arg(record->runAsUser, err));
+                }
+            } else if (curFi.exists() || curFi.isSymLink()) {
                 if (QFile::remove(e.targetPath)) {
                     ++removedCount;
                 } else {
@@ -3726,11 +3839,9 @@ void verifyConfigStepRules(const FlattenedStep &fs,
 {
     const DeployStep &s = fs.step;
     const QString targetPath = normalizeCleanPath(resolveStepPath(s.targetPath, lastExtractDir, planVars));
-    QFile f(targetPath);
-    const bool fileOk = f.exists() && f.open(QIODevice::ReadOnly);
-    const QString content = fileOk ? QString::fromUtf8(f.readAll()) : QString();
-    if (fileOk)
-        f.close();
+    QString content;
+    QString readErr;
+    const bool fileOk = readFileTextMaybePrivileged(targetPath, s.runAsUser, s.runAsPassword, &content, &readErr);
 
     for (const ConfigModifyRule &r : s.configRules) {
         if (!r.enabled)
@@ -3747,10 +3858,13 @@ void verifyConfigStepRules(const FlattenedStep &fs,
         const QString expVal = expandPlanVariables(r.value, lastExtractDir, planVars);
 
         if (!fileOk) {
-            item.status = VerifyItemStatus::Missing;
+            item.status = QFileInfo::exists(targetPath) ? VerifyItemStatus::Error : VerifyItemStatus::Missing;
             item.expectedDigest = expVal;
-            item.detail = QStringLiteral("目标配置文件不存在：%1").arg(targetPath);
-            ++res->missingCount;
+            item.detail = readErr.isEmpty() ? QStringLiteral("目标配置文件不存在：%1").arg(targetPath) : readErr;
+            if (item.status == VerifyItemStatus::Error)
+                ++res->errorCount;
+            else
+                ++res->missingCount;
             res->items.append(item);
             continue;
         }
