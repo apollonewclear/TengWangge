@@ -5,6 +5,7 @@
 #include "shell/theme.h"
 #include "tools/deploy/archive_tree_dialog.h"
 #include "tools/deploy/config_rules_dialog.h"
+#include "tools/deploy/db_sql_dialog.h"
 
 #include <QBrush>
 #include <QCheckBox>
@@ -141,8 +142,10 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     m_stopOnErrorCheck->setChecked(true);
     m_autoBackupCheck = new QCheckBox(QStringLiteral("覆盖前备份"));
     m_autoBackupCheck->setChecked(true);
-    m_planVarsBtn = ui::makeActionButton(QStringLiteral("方案变量 (0)"), QStringLiteral("info"));
-    m_planVarsBtn->setToolTip(QStringLiteral("配置方案级环境变量（如 ${HOST_IP}、${APP_PORT}），换机部署一键联动"));
+    m_planVarsBtn = ui::makeActionButton(QStringLiteral("环境变量 (0)"), QStringLiteral("info"));
+    m_planVarsBtn->setToolTip(QStringLiteral("配置方案级共享环境变量（如 ${NODE_HOST}、${APP_PORT}），多配置文件联动一致"));
+    m_dbProfilesBtn = ui::makeActionButton(QStringLiteral("数据源 (0)"), QStringLiteral("settings"));
+    m_dbProfilesBtn->setToolTip(QStringLiteral("管理方案级数据库连接（达梦 DM8 disql / 人大金仓 ksql / Shell / SQLite）"));
     QPushButton *saveMetaBtn = ui::makeActionButton(QStringLiteral("保存方案"), QStringLiteral("save"));
     QLabel *planNameLbl = ui::makeLabel(QStringLiteral("方案名:"), "fieldLabel");
     planNameLbl->setWordWrap(false);
@@ -151,6 +154,7 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     metaRow->addWidget(m_stopOnErrorCheck);
     metaRow->addWidget(m_autoBackupCheck);
     metaRow->addWidget(m_planVarsBtn);
+    metaRow->addWidget(m_dbProfilesBtn);
     metaRow->addWidget(saveMetaBtn);
     rightLayout->addLayout(metaRow);
 
@@ -227,6 +231,7 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     m_stepTypeCombo->addItem(QStringLiteral("目录迁移 (mv)"), static_cast<int>(dep::StepType::MoveDirectory));
     m_stepTypeCombo->addItem(QStringLiteral("新建目录 (mkdir)"), static_cast<int>(dep::StepType::CreateDirectory));
     m_stepTypeCombo->addItem(QStringLiteral("配置修改"), static_cast<int>(dep::StepType::ModifyConfig));
+    m_stepTypeCombo->addItem(QStringLiteral("数据库 / SQL脚本"), static_cast<int>(dep::StepType::ExecuteSql));
     m_stepTypeCombo->addItem(QStringLiteral("文件拷贝"), static_cast<int>(dep::StepType::CopyFile));
 
     m_stepNameEdit = new QLineEdit;
@@ -265,9 +270,15 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     m_dirModeCombo->addItem(QStringLiteral("合并目录内容到目标"), static_cast<int>(dep::DirCopyMode::MergeContents));
 
     m_editRulesBtn = ui::makeActionButton(QStringLiteral("编辑修改规则 (0条)"), QStringLiteral("add"));
-    m_editRulesBtn->setToolTip(QStringLiteral("打开结构化配置修改规则清单表，支持从原文件读取键与 CSV 导入导出"));
+    m_editRulesBtn->setToolTip(QStringLiteral("打开结构化配置修改规则清单表，支持从原文件读取键、插入共享变量与 CSV 导入导出"));
     m_previewDiffBtn = ui::makeActionButton(QStringLiteral("预览 Diff"), QStringLiteral("compare"));
     m_previewDiffBtn->setToolTip(QStringLiteral("内存中推演修改前/修改后差异，不修改磁盘文件"));
+
+    m_dbProfileLabel = makeFieldLbl(QStringLiteral("数据源:"));
+    m_dbProfileCombo = new QComboBox;
+    m_dbProfileCombo->setMinimumWidth(200);
+    m_editSqlScriptsBtn = ui::makeActionButton(QStringLiteral("编排 SQL/Shell 脚本 (0个)"), QStringLiteral("add"));
+    m_editSqlScriptsBtn->setToolTip(QStringLiteral("添加单个或多个 .sql / .sh（含 disql 包装脚本），支持目录扫描自然排序、高危检测与回退断言"));
 
     m_runAsUserLabel = makeFieldLbl(QStringLiteral("执行用户:"));
     m_runAsUserCombo = new QComboBox;
@@ -327,6 +338,9 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     modeBox->addWidget(m_dirModeCombo, 1);
     modeBox->addWidget(m_editRulesBtn);
     modeBox->addWidget(m_previewDiffBtn);
+    modeBox->addWidget(m_dbProfileLabel);
+    modeBox->addWidget(m_dbProfileCombo, 1);
+    modeBox->addWidget(m_editSqlScriptsBtn);
     grid->addLayout(modeBox, 2, 5);
 
     grid->addWidget(m_runAsUserLabel, 3, 0);
@@ -359,6 +373,11 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     connect(saveMetaBtn, &QPushButton::clicked, this, &DeployConfigPage::savePlanMeta);
     connect(m_editRulesBtn, &QPushButton::clicked, this, &DeployConfigPage::editConfigRules);
     connect(m_previewDiffBtn, &QPushButton::clicked, this, &DeployConfigPage::previewConfigDiff);
+    connect(m_dbProfilesBtn, &QPushButton::clicked, this, &DeployConfigPage::editDbProfiles);
+    connect(m_editSqlScriptsBtn, &QPushButton::clicked, this, &DeployConfigPage::editSqlScripts);
+    connect(m_dbProfileCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+        updatePreviewLabel();
+    });
 
     connect(addGroupBtn, &QPushButton::clicked, this, &DeployConfigPage::addTopGroup);
     connect(addSubGroupBtn, &QPushButton::clicked, this, &DeployConfigPage::addChildGroup);
@@ -584,7 +603,7 @@ bool DeployConfigPage::loadSamplePlan()
         m_revertSampleBtn->setEnabled(true);
     rebuildPlanTable();
     selectPlan(m_currentPlanIdx);
-    persistAndNotify(QStringLiteral("已载入 4 大流程 / 5 子步骤的平台升级演示方案（含环境变量与配置修改）"));
+    persistAndNotify(QStringLiteral("已载入 5 大流程 / 7 子步骤的平台升级演示方案（含共享变量一致性校验与 SQL 脚本升级）"));
     return true;
 }
 
@@ -669,6 +688,8 @@ void DeployConfigPage::selectPlan(int planIndex)
 
     m_currentStepPath = p.steps.isEmpty() ? QVector<int>{} : QVector<int>{0};
     updatePlanVarsButtonText();
+    updateDbProfilesButtonText();
+    rebuildDbProfileCombo();
     rebuildStepTree();
     loadStepIntoEditor(m_currentStepPath);
     emit plansChanged(m_plans, m_currentPlanIdx);
@@ -713,11 +734,26 @@ void DeployConfigPage::populateTreeNodes(QTreeWidgetItem *parentItem,
             populateTreeNodes(item, s.children, myPath, myNo);
         } else {
             const bool noSource = (s.type == dep::StepType::CreateDirectory
-                                   || s.type == dep::StepType::ModifyConfig);
+                                   || s.type == dep::StepType::ModifyConfig
+                                   || s.type == dep::StepType::ExecuteSql);
             item->setText(3, noSource ? QStringLiteral("—") : s.sourcePath);
             item->setToolTip(3, noSource ? QString() : s.sourcePath);
-            item->setText(4, s.targetPath);
-            item->setToolTip(4, s.targetPath);
+            if (s.type == dep::StepType::ExecuteSql) {
+                QString dbLabel = QStringLiteral("（未关联数据源）");
+                if (m_currentPlanIdx >= 0 && m_currentPlanIdx < m_plans.size()) {
+                    for (const dep::DbConnectionProfile &dp : m_plans.at(m_currentPlanIdx).dbProfiles) {
+                        if (dp.id == s.dbProfileId) {
+                            dbLabel = QStringLiteral("[%1] %2").arg(dep::dbEngineName(dp.engine), dp.name);
+                            break;
+                        }
+                    }
+                }
+                item->setText(4, dbLabel);
+                item->setToolTip(4, dbLabel);
+            } else {
+                item->setText(4, s.targetPath);
+                item->setToolTip(4, s.targetPath);
+            }
             QString policy;
             if (s.type == dep::StepType::CopyDirectory)
                 policy = dep::dirCopyModeName(s.dirCopyMode);
@@ -727,6 +763,8 @@ void DeployConfigPage::populateTreeNodes(QTreeWidgetItem *parentItem,
                 policy = QStringLiteral("递归创建");
             else if (s.type == dep::StepType::ModifyConfig)
                 policy = QStringLiteral("修改 %1 条规则").arg(s.configRules.size());
+            else if (s.type == dep::StepType::ExecuteSql)
+                policy = QStringLiteral("执行 %1 个脚本").arg(s.sqlScripts.size());
             else if (s.type == dep::StepType::CopyFile)
                 policy = s.overwrite ? QStringLiteral("覆盖写入") : QStringLiteral("跳过已有");
             else
@@ -767,7 +805,15 @@ void DeployConfigPage::loadStepIntoEditor(const QVector<int> &path)
         m_dstEdit->clear();
         m_noteEdit->clear();
         m_editingConfigRules.clear();
+        m_editingSqlScripts.clear();
+        m_editingSqlExpandVars = false;
+        m_editingSqlStopOnError = true;
+        m_editingSqlRollback.clear();
+        m_editingSqlVerifyQuery.clear();
+        m_editingSqlVerifyExpected.clear();
+        m_editingShellArgs.clear();
         updateConfigRulesButtonText();
+        updateSqlScriptsButtonText();
         updateEditorVisibility();
         updatePreviewLabel();
         return;
@@ -800,7 +846,18 @@ void DeployConfigPage::loadStepIntoEditor(const QVector<int> &path)
     m_runAsPwdEdit->setText(s->runAsPassword);
     m_noteEdit->setText(s->note);
     m_editingConfigRules = s->configRules;
+    m_editingSqlScripts = s->sqlScripts;
+    m_editingSqlExpandVars = s->sqlExpandVars;
+    m_editingSqlStopOnError = s->sqlStopOnError;
+    m_editingSqlRollback = s->sqlRollbackScript;
+    m_editingSqlVerifyQuery = s->sqlVerifyQuery;
+    m_editingSqlVerifyExpected = s->sqlVerifyExpected;
+    m_editingShellArgs = s->shellArgs;
+    const int dbIdx = m_dbProfileCombo->findData(s->dbProfileId);
+    if (dbIdx >= 0)
+        m_dbProfileCombo->setCurrentIndex(dbIdx);
     updateConfigRulesButtonText();
+    updateSqlScriptsButtonText();
     if (QTreeWidgetItem *sel = findItemByPath(path))
         m_stepTree->setCurrentItem(sel);
     m_loadingUi = false;
@@ -820,30 +877,35 @@ void DeployConfigPage::updateEditorVisibility()
     const bool isGrp = (type == dep::StepType::Group);
     const bool isMkdir = (type == dep::StepType::CreateDirectory);
     const bool isModifyCfg = (type == dep::StepType::ModifyConfig);
+    const bool isExecSql = (type == dep::StepType::ExecuteSql);
 
-    m_stepOverwriteCheck->setVisible(!isGrp && !isMkdir && !isModifyCfg);
+    m_stepOverwriteCheck->setVisible(!isGrp && !isMkdir && !isModifyCfg && !isExecSql);
     m_errorPolicyLabel->setVisible(!isGrp);
     m_errorPolicyCombo->setVisible(!isGrp);
-    m_srcLabel->setVisible(!isGrp && !isMkdir && !isModifyCfg);
-    m_srcEdit->setVisible(!isGrp && !isMkdir && !isModifyCfg);
-    m_browseSrcBtn->setVisible(!isGrp && !isMkdir && !isModifyCfg);
-    m_dstLabel->setVisible(!isGrp);
-    m_dstEdit->setVisible(!isGrp);
-    m_browseDstBtn->setVisible(!isGrp);
+    m_srcLabel->setVisible(!isGrp && !isMkdir && !isModifyCfg && !isExecSql);
+    m_srcEdit->setVisible(!isGrp && !isMkdir && !isModifyCfg && !isExecSql);
+    m_browseSrcBtn->setVisible(!isGrp && !isMkdir && !isModifyCfg && !isExecSql);
+    m_dstLabel->setVisible(!isGrp && !isExecSql);
+    m_dstEdit->setVisible(!isGrp && !isExecSql);
+    m_browseDstBtn->setVisible(!isGrp && !isExecSql);
     m_editRulesBtn->setVisible(isModifyCfg);
     m_previewDiffBtn->setVisible(isModifyCfg);
+    m_dbProfileLabel->setVisible(isExecSql);
+    m_dbProfileCombo->setVisible(isExecSql);
+    m_editSqlScriptsBtn->setVisible(isExecSql);
 
     const bool supportsRunAs = (type == dep::StepType::CopyDirectory
                                 || type == dep::StepType::MoveDirectory
                                 || type == dep::StepType::CreateDirectory
                                 || type == dep::StepType::CopyFile
-                                || type == dep::StepType::ModifyConfig);
+                                || type == dep::StepType::ModifyConfig
+                                || type == dep::StepType::ExecuteSql);
     m_runAsUserLabel->setVisible(supportsRunAs);
     m_runAsUserCombo->setVisible(supportsRunAs);
     m_runAsPwdLabel->setVisible(supportsRunAs);
     m_runAsPwdEdit->setVisible(supportsRunAs);
 
-    if (isGrp || isMkdir || isModifyCfg) {
+    if (isGrp || isMkdir || isModifyCfg || isExecSql) {
         if (isMkdir)
             m_dstLabel->setText(QStringLiteral("新建目录路径:"));
         else if (isModifyCfg)
@@ -927,6 +989,23 @@ void DeployConfigPage::updatePreviewLabel()
                                         .arg(dst));
             m_previewLabel->setToolTip(m_previewLabel->text());
         }
+        return;
+    }
+    if (type == dep::StepType::ExecuteSql) {
+        const QString dbName = m_dbProfileCombo->currentText().isEmpty()
+            ? QStringLiteral("未选择数据源")
+            : m_dbProfileCombo->currentText();
+        int enabledScripts = 0;
+        for (const dep::SqlScriptItem &si : m_editingSqlScripts) {
+            if (si.enabled)
+                ++enabledScripts;
+        }
+        m_previewLabel->setText(QStringLiteral("预览 数据库/SQL：%1 | %2 个脚本%3%4")
+                                    .arg(dbName)
+                                    .arg(enabledScripts)
+                                    .arg(m_editingSqlRollback.isEmpty() ? QString() : QStringLiteral(" | 含配对回退"))
+                                    .arg(m_editingSqlVerifyQuery.isEmpty() ? QString() : QStringLiteral(" | 含SQL校验")));
+        m_previewLabel->setToolTip(m_previewLabel->text());
         return;
     }
     if (src.isEmpty() || dst.isEmpty()) {
@@ -1172,10 +1251,13 @@ void DeployConfigPage::saveCurrentStep()
     s->enabled = m_stepEnabledCheck->isChecked();
     s->overwrite = m_stepOverwriteCheck->isChecked();
     s->sourcePath = (s->isGroup() || s->type == dep::StepType::CreateDirectory
-                     || s->type == dep::StepType::ModifyConfig)
+                     || s->type == dep::StepType::ModifyConfig
+                     || s->type == dep::StepType::ExecuteSql)
         ? QString()
         : m_srcEdit->text().trimmed();
-    s->targetPath = s->isGroup() ? QString() : m_dstEdit->text().trimmed();
+    s->targetPath = (s->isGroup() || s->type == dep::StepType::ExecuteSql)
+        ? QString()
+        : m_dstEdit->text().trimmed();
     s->dirCopyMode = static_cast<dep::DirCopyMode>(m_dirModeCombo->currentData().toInt());
     s->errorPolicy = static_cast<dep::StepErrorPolicy>(m_errorPolicyCombo->currentData().toInt());
     const QString u = currentRunAsUserValue();
@@ -1184,6 +1266,23 @@ void DeployConfigPage::saveCurrentStep()
     s->configRules = (s->type == dep::StepType::ModifyConfig)
         ? m_editingConfigRules
         : QVector<dep::ConfigModifyRule>{};
+    if (s->type == dep::StepType::ExecuteSql) {
+        s->dbProfileId = m_dbProfileCombo->currentData().toString();
+        s->sqlScripts = m_editingSqlScripts;
+        s->sqlExpandVars = m_editingSqlExpandVars;
+        s->sqlStopOnError = m_editingSqlStopOnError;
+        s->sqlRollbackScript = m_editingSqlRollback;
+        s->sqlVerifyQuery = m_editingSqlVerifyQuery;
+        s->sqlVerifyExpected = m_editingSqlVerifyExpected;
+        s->shellArgs = m_editingShellArgs;
+    } else {
+        s->dbProfileId.clear();
+        s->sqlScripts.clear();
+        s->sqlRollbackScript.clear();
+        s->sqlVerifyQuery.clear();
+        s->sqlVerifyExpected.clear();
+        s->shellArgs.clear();
+    }
     s->note = m_noteEdit->text().trimmed();
 
     rebuildPlanTable();
@@ -1627,11 +1726,104 @@ void DeployConfigPage::editPlanVariables()
     if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
         return;
     dep::DeployPlan &plan = m_plans[m_currentPlanIdx];
-    PlanVariablesDialog dlg(plan.variables, this);
+    const QMap<QString, QStringList> usage = dep::collectPlanVariableUsage(plan);
+    PlanVariablesDialog dlg(plan.variables, usage, this);
     if (dlg.exec() == QDialog::Accepted) {
         plan.variables = dlg.variables();
         updatePlanVarsButtonText();
         persistAndNotify(QStringLiteral("已更新方案环境变量（共 %1 项）").arg(plan.variables.size()));
+    }
+}
+
+void DeployConfigPage::updateDbProfilesButtonText()
+{
+    if (!m_dbProfilesBtn)
+        return;
+    const int n = (m_currentPlanIdx >= 0 && m_currentPlanIdx < m_plans.size())
+        ? m_plans.at(m_currentPlanIdx).dbProfiles.size()
+        : 0;
+    m_dbProfilesBtn->setText(n > 0 ? QStringLiteral("数据源 (%1)").arg(n)
+                                   : QStringLiteral("数据源"));
+}
+
+void DeployConfigPage::updateSqlScriptsButtonText()
+{
+    if (!m_editSqlScriptsBtn)
+        return;
+    int enabledCount = 0;
+    for (const dep::SqlScriptItem &si : m_editingSqlScripts) {
+        if (si.enabled)
+            ++enabledCount;
+    }
+    m_editSqlScriptsBtn->setText(QStringLiteral("编排 SQL/Shell 脚本 (%1/%2)")
+                                     .arg(enabledCount)
+                                     .arg(m_editingSqlScripts.size()));
+}
+
+void DeployConfigPage::rebuildDbProfileCombo()
+{
+    if (!m_dbProfileCombo)
+        return;
+    const QString prevId = m_dbProfileCombo->currentData().toString();
+    m_dbProfileCombo->clear();
+    if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
+        return;
+    const dep::DeployPlan &plan = m_plans.at(m_currentPlanIdx);
+    for (const dep::DbConnectionProfile &dp : plan.dbProfiles) {
+        m_dbProfileCombo->addItem(
+            QStringLiteral("%1 [%2]").arg(dp.name, dep::dbEngineName(dp.engine)),
+            dp.id);
+    }
+    if (!prevId.isEmpty()) {
+        const int idx = m_dbProfileCombo->findData(prevId);
+        if (idx >= 0)
+            m_dbProfileCombo->setCurrentIndex(idx);
+    }
+}
+
+void DeployConfigPage::editDbProfiles()
+{
+    if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
+        return;
+    dep::DeployPlan &plan = m_plans[m_currentPlanIdx];
+    DbProfilesDialog dlg(plan.dbProfiles, plan.variables, this);
+    if (dlg.exec() == QDialog::Accepted) {
+        plan.dbProfiles = dlg.profiles();
+        updateDbProfilesButtonText();
+        rebuildDbProfileCombo();
+        rebuildStepTree();
+        persistAndNotify(QStringLiteral("已更新方案数据源配置（共 %1 个）").arg(plan.dbProfiles.size()));
+    }
+}
+
+void DeployConfigPage::editSqlScripts()
+{
+    const QVector<dep::PlanVariable> vars = (m_currentPlanIdx >= 0 && m_currentPlanIdx < m_plans.size())
+        ? m_plans.at(m_currentPlanIdx).variables
+        : QVector<dep::PlanVariable>{};
+    dep::DeployStep tmp;
+    tmp.sqlScripts = m_editingSqlScripts;
+    tmp.sqlExpandVars = m_editingSqlExpandVars;
+    tmp.sqlStopOnError = m_editingSqlStopOnError;
+    tmp.sqlRollbackScript = m_editingSqlRollback;
+    tmp.sqlVerifyQuery = m_editingSqlVerifyQuery;
+    tmp.sqlVerifyExpected = m_editingSqlVerifyExpected;
+    tmp.shellArgs = m_editingShellArgs;
+
+    SqlStepConfigDialog dlg(tmp, currentLastExtractDir(), vars, this);
+    if (dlg.exec() == QDialog::Accepted) {
+        m_editingSqlScripts = dlg.sqlScripts();
+        m_editingSqlExpandVars = dlg.sqlExpandVars();
+        m_editingSqlStopOnError = dlg.sqlStopOnError();
+        m_editingSqlRollback = dlg.sqlRollbackScript();
+        m_editingSqlVerifyQuery = dlg.sqlVerifyQuery();
+        m_editingSqlVerifyExpected = dlg.sqlVerifyExpected();
+        m_editingShellArgs = dlg.shellArgs();
+        updateSqlScriptsButtonText();
+        updatePreviewLabel();
+        m_services.showStatus(StatusState::Info,
+                              QStringLiteral("已更新 %1 个 SQL/Shell 脚本（请点击“保存节点”写入方案）")
+                                  .arg(m_editingSqlScripts.size()));
     }
 }
 

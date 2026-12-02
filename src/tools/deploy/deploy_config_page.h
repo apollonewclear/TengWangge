@@ -65,10 +65,15 @@ private:
     void exportPlan();
     void savePlanMeta();
     void editPlanVariables();
+    void editDbProfiles();
     void editConfigRules();
     void previewConfigDiff();
+    void editSqlScripts();
     void updatePlanVarsButtonText();
+    void updateDbProfilesButtonText();
     void updateConfigRulesButtonText();
+    void updateSqlScriptsButtonText();
+    void rebuildDbProfileCombo();
 
     void addTopGroup();
     void addChildGroup();
@@ -126,6 +131,7 @@ private:
     QCheckBox *m_stopOnErrorCheck = nullptr;
     QCheckBox *m_autoBackupCheck = nullptr;
     QPushButton *m_planVarsBtn = nullptr;
+    QPushButton *m_dbProfilesBtn = nullptr;
     FrozenColumnTreeWidget *m_stepTree = nullptr;
 
     QComboBox *m_stepTypeCombo = nullptr;
@@ -149,6 +155,16 @@ private:
     QPushButton *m_editRulesBtn = nullptr;
     QPushButton *m_previewDiffBtn = nullptr;
     QVector<dep::ConfigModifyRule> m_editingConfigRules;
+    QLabel *m_dbProfileLabel = nullptr;
+    QComboBox *m_dbProfileCombo = nullptr;
+    QPushButton *m_editSqlScriptsBtn = nullptr;
+    QVector<dep::SqlScriptItem> m_editingSqlScripts;
+    bool m_editingSqlExpandVars = false;
+    bool m_editingSqlStopOnError = true;
+    QString m_editingSqlRollback;
+    QString m_editingSqlVerifyQuery;
+    QString m_editingSqlVerifyExpected;
+    QString m_editingShellArgs;
     QLabel *m_runAsUserLabel = nullptr;
     QComboBox *m_runAsUserCombo = nullptr;
     QLabel *m_runAsPwdLabel = nullptr;

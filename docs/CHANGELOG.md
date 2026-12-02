@@ -4,6 +4,33 @@
 
 ---
 
+## 2026-12-02 · 第十六批改进（多配置文件共享参数一致性校验 + 平台部署第三步「达梦 disql / 金仓 ksql / Shell SQL 执行」）
+
+**主题**：完善多配置文件共享参数联动与跨文件一致性自动校验；完整落地平台部署第三步「数据库/SQL 与 `disql` Shell 脚本批量执行」
+
+### 修改前备份
+- **本地 Git 备份分支**：`backup/pre-batch-b-4723d03`
+
+### 主要改动
+1. **多配置文件共享参数联动与跨文件一致性校验**（`config_rules_dialog.{h,cpp}`、`deploy_engine.{h,cpp}`）
+   - 规则清单弹窗新增「**插入变量**」下拉菜单，一键填入方案级 `${VAR}`，避免多文件手打拼写不一致；
+   - 方案环境变量弹窗新增「**跨文件引用追踪**」列，实时显示每个变量被哪些配置文件与步骤引用；
+   - 执行前预检自动拦截未定义的 `${VAR}` 引用；执行后「结果校验」页自动对被 ≥2 个配置文件引用的共享变量执行**跨文件一致性交叉核验**，任一文件偏离立即标红定位。
+2. **平台部署第三步「数据库 / SQL 与 `disql` Shell 脚本执行」（`StepType::ExecuteSql`）**（`deploy_engine.{h,cpp}`、`db_sql_dialog.{h,cpp}`、`deploy_config_page.{h,cpp}`、`deploy_execute_page.{h,cpp}`）
+   - **方案级数据源管理（`DeployPlan::dbProfiles`）**：集中维护多步骤共用的数据库连接，密码 `*` 防窥且仅会话内存缓存、绝不落盘 JSON；支持「测试连接 / 探测客户端」；
+   - **达梦 DM8 (`disql`) 原生适配**：自动探测 `$DM_HOME/bin/disql`、`/opt/dmdbms/bin/disql` 等路径并补齐 `LD_LIBRARY_PATH`；通过 `disql /nolog` + stdin `CONN user/"pwd"@host:port` 隐藏命令行密码；自动注入 `WHENEVER SQLERROR EXIT SQL.SQLCODE` 并结合 `[-XXXX]:` 错误码正则双重判定，彻底杜绝假阳性；
+   - **Shell 脚本（含内部调用 `disql`）模式**：自动向子进程注入 `DM_HOME`、`DISQL_BIN`、`DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PWD` 及全部方案级 `${VAR}` 环境变量，并支持指定系统用户（如 `dmdba`/`root`）执行与 `disql` 输出错误捕获；
+   - **人大金仓 (`ksql`) / SQLite3 / 自定义 CLI 扩展**：支持 `PGPASSWORD` + `ON_ERROR_STOP=1`、零依赖 SQLite3 与可扩展命令模板；
+   - **批量编排、风险防控与闭环验证**：支持整目录扫描导入并按**自然版本号排序**（`V1.0.2.sql` < `V1.0.10.sql`）、UTF-8/GB18030 自动编码识别、高危 SQL（`DROP`/`TRUNCATE`/无 `WHERE` `DELETE`/`UPDATE`）预检标红、执行后 **SQL 校验断言**（并入结果校验页）以及**配对回退脚本**事务级回退；
+   - 演示方案升级为 **5 大流程 / 7 子步骤**（含 `fileA.ini` + `app.conf` 共享 `${NODE_HOST}` 跨文件一致校验，以及 SQLite3 真实多 `.sql` 执行、断言校验与配对回退，同时预置达梦 DM8 主库模板数据源）。
+
+### 双架构免源码部署包（全量 CTest + SHA-256 校验通过）
+- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `d309185340c3ce4f7ba9a3c104ce6e1c5d15931fa977da775a395205317672b8`）
+- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `bb6594ac84be8d5902bb7f9a7abe5bdde3c038f270da52ea1688955c4014ccca`）
+- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `3e9794be08067b829292a78f6b9ab102efc0fdb46653ddf46bee3f7ddb84dd69`）
+
+---
+
 ## 2026-12-01 · 第十五批改进（平台部署第二步「配置文件修改」与方案级环境变量）
 
 **主题**：在「平台部署」中完整落地第二步「配置文件修改 (`ModifyConfig`)」与方案级环境变量（`${VAR}`），提供结构化规则清单、从原文件点选读取、执行前并排 Diff 预览、逐项结果校验与事务级字节还原回退

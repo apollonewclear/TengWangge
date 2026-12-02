@@ -10,6 +10,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -112,12 +113,45 @@ ConfigRulesDialog::ConfigRulesDialog(const QString &targetFilePath,
     QPushButton *addBtn = ui::makeActionButton(QStringLiteral("新增规则"), QStringLiteral("add"));
     QPushButton *readBtn = ui::makeActionButton(QStringLiteral("从原文件读取键"), QStringLiteral("search"));
     readBtn->setToolTip(QStringLiteral("读取目标配置文件现有的 [Section] 与键名，点选导入避免手打出错"));
+    QPushButton *insertVarBtn = ui::makeActionButton(QStringLiteral("插入变量"), QStringLiteral("settings"));
+    insertVarBtn->setToolTip(QStringLiteral("将方案级共享变量 ${VAR} 填入当前选中行的目标值，保证多配置文件值一致"));
+    auto *varMenu = new QMenu(insertVarBtn);
+    if (m_planVars.isEmpty()) {
+        QAction *emptyAct = varMenu->addAction(QStringLiteral("（当前方案暂无环境变量，请先在方案栏点击“环境变量”添加）"));
+        emptyAct->setEnabled(false);
+    } else {
+        for (const dep::PlanVariable &v : m_planVars) {
+            if (v.key.trimmed().isEmpty())
+                continue;
+            const QString token = QStringLiteral("${%1}").arg(v.key.trimmed());
+            const QString label = v.note.isEmpty()
+                ? QStringLiteral("%1  =  %2").arg(token, v.value)
+                : QStringLiteral("%1  =  %2  (%3)").arg(token, v.value, v.note);
+            varMenu->addAction(label, this, [this, token]() {
+                int row = m_table->currentRow();
+                if (row < 0) {
+                    appendRuleRow(dep::ConfigModifyRule{});
+                    row = m_table->rowCount() - 1;
+                }
+                QTableWidgetItem *it = m_table->item(row, 5);
+                if (!it) {
+                    it = new QTableWidgetItem;
+                    m_table->setItem(row, 5, it);
+                }
+                const QString cur = it->text();
+                it->setText(cur.isEmpty() ? token : (cur + token));
+                m_table->setCurrentCell(row, 5);
+            });
+        }
+    }
+    insertVarBtn->setMenu(varMenu);
     QPushButton *delBtn = ui::makeActionButton(QStringLiteral("删除选中"), QStringLiteral("delete"));
     QPushButton *impCsvBtn = new QPushButton(QStringLiteral("导入 CSV"));
     QPushButton *expCsvBtn = new QPushButton(QStringLiteral("导出 CSV"));
     QPushButton *diffBtn = ui::makeActionButton(QStringLiteral("预览修改差异 (Diff)"), QStringLiteral("compare"));
     toolRow->addWidget(addBtn);
     toolRow->addWidget(readBtn);
+    toolRow->addWidget(insertVarBtn);
     toolRow->addWidget(delBtn);
     toolRow->addSpacing(6);
     toolRow->addWidget(impCsvBtn);
@@ -413,18 +447,21 @@ void ConfigRulesDialog::showDiffPreview(const QString &targetFilePath,
 // PlanVariablesDialog
 // ============================================================================
 
-PlanVariablesDialog::PlanVariablesDialog(const QVector<dep::PlanVariable> &vars, QWidget *parent)
+PlanVariablesDialog::PlanVariablesDialog(const QVector<dep::PlanVariable> &vars,
+                                         const QMap<QString, QStringList> &usageMap,
+                                         QWidget *parent)
     : QDialog(parent)
+    , m_usageMap(usageMap)
 {
-    setWindowTitle(QStringLiteral("方案级环境变量管理"));
-    resize(640, 400);
+    setWindowTitle(QStringLiteral("方案级环境变量管理（多配置文件共享参数）"));
+    resize(780, 420);
 
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(10, 10, 10, 10);
     root->setSpacing(6);
 
     root->addWidget(ui::makeLabel(
-        QStringLiteral("在步骤路径或配置修改目标值中用 ${变量名} 引用；换机部署时只需修改此处变量值即可全局联动。"),
+        QStringLiteral("在多个配置文件的修改规则中用 ${变量名} 引用同一参数，既可一次修改全局联动，又会在“结果校验”页自动做跨文件一致性校验。"),
         "hint"));
 
     auto *toolRow = new QHBoxLayout;
@@ -436,12 +473,17 @@ PlanVariablesDialog::PlanVariablesDialog(const QVector<dep::PlanVariable> &vars,
     root->addLayout(toolRow);
 
     m_table = new FrozenColumnTableWidget(1);
-    ui::configureDataTable(m_table, {QStringLiteral("变量名 (如 HOST_IP)"), QStringLiteral("变量值"), QStringLiteral("说明")});
+    ui::configureDataTable(m_table,
+                           {QStringLiteral("变量名 (如 NODE_HOST)"),
+                            QStringLiteral("变量值"),
+                            QStringLiteral("说明"),
+                            QStringLiteral("跨文件引用追踪")});
     m_table->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::SelectedClicked
                              | QAbstractItemView::EditKeyPressed);
-    m_table->setColumnWidth(0, 170);
-    m_table->setColumnWidth(1, 220);
-    m_table->setColumnWidth(2, 210);
+    m_table->setColumnWidth(0, 160);
+    m_table->setColumnWidth(1, 180);
+    m_table->setColumnWidth(2, 160);
+    m_table->setColumnWidth(3, 230);
     m_table->syncFrozenColumns();
     root->addWidget(m_table, 1);
 
@@ -476,6 +518,14 @@ void PlanVariablesDialog::appendVarRow(const dep::PlanVariable &var)
     m_table->setItem(row, 0, new QTableWidgetItem(var.key));
     m_table->setItem(row, 1, new QTableWidgetItem(var.value));
     m_table->setItem(row, 2, new QTableWidgetItem(var.note));
+    const QStringList refs = m_usageMap.value(var.key.trimmed());
+    const QString refText = refs.isEmpty()
+        ? QStringLiteral("尚未被引用")
+        : QStringLiteral("%1 处：%2").arg(refs.size()).arg(refs.join(QStringLiteral(", ")));
+    auto *refItem = new QTableWidgetItem(refText);
+    refItem->setFlags(refItem->flags() & ~Qt::ItemIsEditable);
+    refItem->setToolTip(refText);
+    m_table->setItem(row, 3, refItem);
 }
 
 QVector<dep::PlanVariable> PlanVariablesDialog::variables() const

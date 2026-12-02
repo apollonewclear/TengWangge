@@ -3,6 +3,8 @@
 #include "tools/deploy/deploy_engine.h"
 
 #include <QDialog>
+#include <QMap>
+#include <QStringList>
 #include <QVector>
 
 namespace tw {
@@ -44,19 +46,22 @@ private:
     FrozenColumnTableWidget *m_table = nullptr;
 };
 
-// 方案级环境变量管理弹窗（支持 ${KEY} 跨步骤与配置规则联动复用）。
+// 方案级环境变量管理弹窗（支持 ${KEY} 跨步骤与多配置文件联动复用，展示跨文件引用位置）。
 class PlanVariablesDialog : public QDialog
 {
     Q_OBJECT
 
 public:
-    explicit PlanVariablesDialog(const QVector<dep::PlanVariable> &vars, QWidget *parent = nullptr);
+    explicit PlanVariablesDialog(const QVector<dep::PlanVariable> &vars,
+                                 const QMap<QString, QStringList> &usageMap = {},
+                                 QWidget *parent = nullptr);
 
     QVector<dep::PlanVariable> variables() const;
 
 private:
     void appendVarRow(const dep::PlanVariable &var);
 
+    QMap<QString, QStringList> m_usageMap;
     FrozenColumnTableWidget *m_table = nullptr;
 };
 

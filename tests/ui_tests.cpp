@@ -295,6 +295,7 @@ private slots:
     void deploy_attributeCopyFrozenTableAndSampleRevert();
     void deploy_copyPasteMoveDirAndRunAsSecurity();
     void deploy_modifyConfigAndPlanVariables();
+    void deploy_crossFileConsistencyAndSqlExecution();
     void deploy_uiWorkflowAndScreenshots();
 };
 
@@ -1532,15 +1533,18 @@ void UiTests::deploy_engineExecuteAndOverrideVerify()
     dep::DeployPlan plan;
     QString err;
     QVERIFY2(dep::createSampleDeployPlan(dir.path(), &plan, &err), qPrintable(err));
-    QCOMPARE(plan.steps.size(), 4); // 4 个顶层大流程（含配置修改）
+    QCOMPARE(plan.steps.size(), 5); // 5 个顶层大流程（含多文件配置修改与数据库脚本升级）
     QVERIFY(plan.variables.size() >= 2);
+    QVERIFY(plan.dbProfiles.size() >= 2);
     const QVector<dep::FlattenedStep> flat = dep::flattenPlanSteps(plan);
-    QCOMPARE(flat.size(), 5);       // 展平后 5 个可执行子步骤
+    QCOMPARE(flat.size(), 7);       // 展平后 7 个可执行子步骤
     QCOMPARE(flat.at(0).hierarchyNo, QStringLiteral("1.1"));
     QCOMPARE(flat.at(1).hierarchyNo, QStringLiteral("2.1"));
     QCOMPARE(flat.at(2).hierarchyNo, QStringLiteral("2.2"));
     QCOMPARE(flat.at(3).hierarchyNo, QStringLiteral("3.1"));
     QCOMPARE(flat.at(4).hierarchyNo, QStringLiteral("4.1"));
+    QCOMPARE(flat.at(5).hierarchyNo, QStringLiteral("4.2"));
+    QCOMPARE(flat.at(6).hierarchyNo, QStringLiteral("5.1"));
 
     // 0. 压缩包结构预检：识别解压后的顶层目录名、子目录与顶层文件名 + 安全清理目录校验
     const dep::ArchiveInspectResult arcInfo = dep::inspectArchiveLayout(flat.at(0).step.sourcePath);
@@ -1580,17 +1584,17 @@ void UiTests::deploy_engineExecuteAndOverrideVerify()
     QVERIFY2(dep::saveDeployPlans(dir.path(), {plan}, &err), qPrintable(err));
     const QVector<dep::DeployPlan> loaded = dep::loadDeployPlans(dir.path());
     QCOMPARE(loaded.size(), 1);
-    QCOMPARE(loaded.first().steps.size(), 4);
-    QCOMPARE(dep::countPlanLeafSteps(loaded.first()), 5);
+    QCOMPARE(loaded.first().steps.size(), 5);
+    QCOMPARE(dep::countPlanLeafSteps(loaded.first()), 7);
 
-    // 2. 按顺序执行全部 5 个子步骤（含覆盖前自动备份与环境变量替换）
+    // 2. 按顺序执行全部 7 个子步骤（含覆盖前自动备份、环境变量替换与 SQLite 示例 SQL）
     const QString backupDir = dir.filePath(QStringLiteral("bak"));
     for (const dep::FlattenedStep &fs : flat) {
         const QString lastExtract = dep::findExtractDirBeforeStep(plan, fs.flatIndex);
         const dep::StepExecutionRecord rec = dep::executeStep(
             fs.step, fs.flatIndex, lastExtract, backupDir, {}, {},
             fs.hierarchyNo, fs.groupPath, fs.topGroupName, fs.effectiveEnabled,
-            plan.variables);
+            plan.variables, plan.dbProfiles);
         QCOMPARE(rec.state, dep::StepRunState::Success);
     }
 
@@ -1598,13 +1602,13 @@ void UiTests::deploy_engineExecuteAndOverrideVerify()
     const QString workerPath = dir.filePath(QStringLiteral("sample_deploy/target/var/bin/worker.sh"));
     QVERIFY(QFileInfo(workerPath).isExecutable());
 
-    // 3. 全量校验（Last-Writer-Wins 覆盖推演）：步骤 2 的 app.conf 与步骤 4 的 fileA.ini 应被标为 Overridden，其余全部通过
+    // 3. 全量校验（Last-Writer-Wins 覆盖推演 + 跨文件共享变量一致性 + SQL 断言校验）
     const dep::VerifyResult full = dep::verifyFullPlan(plan);
     QCOMPARE(full.mismatchCount, 0);
     QCOMPARE(full.missingCount, 0);
     QCOMPARE(full.errorCount, 0);
-    QCOMPARE(full.overriddenCount, 2);
-    QVERIFY(full.passCount >= 9);
+    QCOMPARE(full.overriddenCount, 3);
+    QVERIFY(full.passCount >= 11);
 
     // 4. 单步校验步骤 2（dirA）：app.conf 已被步骤 3 覆盖，应明确提示“覆盖”
     const dep::VerifyResult single = dep::verifySingleStep(plan, 1);
@@ -2125,6 +2129,192 @@ void UiTests::deploy_modifyConfigAndPlanVariables()
     QCOMPARE(fCheck.readAll(), origIni);
 }
 
+void UiTests::deploy_crossFileConsistencyAndSqlExecution()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    // 1. 自然版本号排序（V1.0.2.sql 必须排在 V1.0.10.sql 前面）
+    const QStringList sorted = dep::naturalSortStrings(
+        {QStringLiteral("V1.0.10_patch.sql"), QStringLiteral("V1.0.2_init.sql"), QStringLiteral("V1.0.100_final.sql")});
+    QCOMPARE(sorted, (QStringList{QStringLiteral("V1.0.2_init.sql"), QStringLiteral("V1.0.10_patch.sql"), QStringLiteral("V1.0.100_final.sql")}));
+
+    // 2. 高危 SQL 风险扫描 + 达梦 disql 错误码判定
+    const QString riskySql = dir.filePath(QStringLiteral("risky.sql"));
+    {
+        QFile f(riskySql);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("DROP TABLE t_old;\nTRUNCATE TABLE t_cache;\nDELETE FROM t_users;\n");
+        f.close();
+    }
+    const QStringList risks = dep::scanSqlRiskWarnings(riskySql);
+    QVERIFY(risks.size() >= 3);
+    QVERIFY(dep::hasDamengDisqlError(QStringLiteral("[-2106]: 第1 行附近出现错误:\n无效的表或视图名")));
+    QVERIFY(!dep::hasDamengDisqlError(QStringLiteral("操作已执行\n已用时间: 1.234(毫秒)")));
+
+    // 3. 多配置文件共享变量一致性校验与偏离捕获
+    const QString cfg1 = dir.filePath(QStringLiteral("svc1.ini"));
+    const QString cfg2 = dir.filePath(QStringLiteral("svc2.conf"));
+    {
+        QFile f1(cfg1);
+        QVERIFY(f1.open(QIODevice::WriteOnly));
+        f1.write("[Net]\nhost = old1\n");
+        f1.close();
+        QFile f2(cfg2);
+        QVERIFY(f2.open(QIODevice::WriteOnly));
+        f2.write("peer_host = old2\n");
+        f2.close();
+    }
+    dep::DeployPlan plan;
+    plan.id = QStringLiteral("cons-sql");
+    plan.name = QStringLiteral("跨文件一致与数据库执行测试");
+    plan.variables = {
+        {QStringLiteral("CLUSTER_HOST"), QStringLiteral("10.99.88.77"), QStringLiteral("集群统一主机")}
+    };
+
+    dep::DeployStep c1;
+    c1.id = QStringLiteral("c1");
+    c1.name = QStringLiteral("改 svc1.ini");
+    c1.type = dep::StepType::ModifyConfig;
+    c1.targetPath = cfg1;
+    c1.configRules = {dep::ConfigModifyRule{true, dep::ConfigFileFormat::Ini, dep::ConfigModifyAction::SetOrAdd,
+                                            QStringLiteral("Net"), QStringLiteral("host"), QStringLiteral("${CLUSTER_HOST}"), QString()}};
+    dep::DeployStep c2;
+    c2.id = QStringLiteral("c2");
+    c2.name = QStringLiteral("改 svc2.conf");
+    c2.type = dep::StepType::ModifyConfig;
+    c2.targetPath = cfg2;
+    c2.configRules = {dep::ConfigModifyRule{true, dep::ConfigFileFormat::KeyValue, dep::ConfigModifyAction::SetOrAdd,
+                                            QString(), QStringLiteral("peer_host"), QStringLiteral("${CLUSTER_HOST}"), QString()}};
+    plan.steps = {c1, c2};
+
+    const QMap<QString, QStringList> usage = dep::collectPlanVariableUsage(plan);
+    QCOMPARE(usage.value(QStringLiteral("CLUSTER_HOST")).size(), 2);
+
+    const QString bakDir = dir.filePath(QStringLiteral("bak"));
+    QCOMPARE(dep::executeStep(c1, 0, QString(), bakDir, {}, {}, QStringLiteral("1"), QString(), QString(), true, plan.variables).state,
+             dep::StepRunState::Success);
+    QCOMPARE(dep::executeStep(c2, 1, QString(), bakDir, {}, {}, QStringLiteral("2"), QString(), QString(), true, plan.variables).state,
+             dep::StepRunState::Success);
+
+    const dep::VerifyResult vOk = dep::verifyFullPlan(plan);
+    QCOMPARE(vOk.mismatchCount, 0);
+    bool sawConsistencyPass = false;
+    for (const dep::VerifyItem &it : vOk.items) {
+        if (it.sourceHierarchyNo == QStringLiteral("一致") && it.status == dep::VerifyItemStatus::Pass)
+            sawConsistencyPass = true;
+    }
+    QVERIFY(sawConsistencyPass);
+
+    // 人为改偏 svc2.conf 后，跨文件一致性校验应立刻标红捕获
+    {
+        QFile f2(cfg2);
+        QVERIFY(f2.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f2.write("peer_host = 192.168.0.1\n");
+        f2.close();
+    }
+    const dep::VerifyResult vDrift = dep::verifyFullPlan(plan);
+    bool sawConsistencyDrift = false;
+    for (const dep::VerifyItem &it : vDrift.items) {
+        if (it.sourceHierarchyNo == QStringLiteral("一致") && it.status == dep::VerifyItemStatus::Mismatch)
+            sawConsistencyDrift = true;
+    }
+    QVERIFY(sawConsistencyDrift);
+
+    // 4. Shell 脚本模式（模拟 disql 包装脚本）自动注入 DB_HOST/DB_USER/DB_PWD 及方案变量 + 密码绝不落盘
+    const QString shScript = dir.filePath(QStringLiteral("run_disql_wrapper.sh"));
+    const QString shOut = dir.filePath(QStringLiteral("sh_env_capture.txt"));
+    {
+        QFile f(shScript);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QStringLiteral("#!/bin/sh\necho \"$DB_HOST|$DB_PORT|$DB_USER|$DB_PWD|$CLUSTER_HOST\" > %1\n").arg(shOut).toUtf8());
+        f.close();
+    }
+    dep::DbConnectionProfile shProf;
+    shProf.id = QStringLiteral("p-sh");
+    shProf.name = QStringLiteral("Shell disql 包装环境");
+    shProf.engine = dep::DbEngineType::ShellDisql;
+    shProf.host = QStringLiteral("10.1.2.3");
+    shProf.port = 5236;
+    shProf.username = QStringLiteral("SYSDBA");
+    shProf.password = QStringLiteral("DmSecret_NeverPersist!");
+
+    dep::DeployStep shStep;
+    shStep.id = QStringLiteral("sh1");
+    shStep.name = QStringLiteral("执行 disql Shell 脚本");
+    shStep.type = dep::StepType::ExecuteSql;
+    shStep.dbProfileId = shProf.id;
+    shStep.sqlScripts = {dep::SqlScriptItem{true, shScript, QString(), QString()}};
+
+    const dep::StepExecutionRecord shRec = dep::executeStep(
+        shStep, 0, QString(), QString(), {}, {}, QStringLiteral("1"), QString(), QString(), true,
+        plan.variables, {shProf});
+    QCOMPARE(shRec.state, dep::StepRunState::Success);
+    QFile cap(shOut);
+    QVERIFY(cap.open(QIODevice::ReadOnly));
+    QCOMPARE(QString::fromUtf8(cap.readAll()).trimmed(),
+             QStringLiteral("10.1.2.3|5236|SYSDBA|DmSecret_NeverPersist!|10.99.88.77"));
+
+    // 数据源密码绝不落盘 JSON
+    plan.dbProfiles = {shProf};
+    const QString secDir = dir.filePath(QStringLiteral("db_sec"));
+    QVERIFY(dep::saveDeployPlans(secDir, {plan}));
+    QFile jf(QDir(secDir).filePath(QStringLiteral("deploy/plans.json")));
+    QVERIFY(jf.open(QIODevice::ReadOnly));
+    const QByteArray jsonBytes = jf.readAll();
+    QVERIFY(jsonBytes.contains("\"dbProfiles\""));
+    QVERIFY(!jsonBytes.contains("DmSecret_NeverPersist"));
+
+    // 5. SQLite3 真实多 SQL 执行 + 断言校验 + 配对回退脚本
+    const QString dbFile = dir.filePath(QStringLiteral("test_exec.db"));
+    const QString s1 = dir.filePath(QStringLiteral("01_create.sql"));
+    const QString s2 = dir.filePath(QStringLiteral("02_insert.sql"));
+    const QString sRb = dir.filePath(QStringLiteral("rb_drop.sql"));
+    {
+        QFile f1(s1); QVERIFY(f1.open(QIODevice::WriteOnly)); f1.write("CREATE TABLE t_cfg(k TEXT, v TEXT);\n"); f1.close();
+        QFile f2(s2); QVERIFY(f2.open(QIODevice::WriteOnly)); f2.write("INSERT INTO t_cfg VALUES('host', '${CLUSTER_HOST}');\n"); f2.close();
+        QFile fr(sRb); QVERIFY(fr.open(QIODevice::WriteOnly)); fr.write("DROP TABLE IF EXISTS t_cfg;\n"); fr.close();
+    }
+    dep::DbConnectionProfile sqProf;
+    sqProf.id = QStringLiteral("p-sq");
+    sqProf.name = QStringLiteral("SQLite3 测试库");
+    sqProf.engine = dep::DbEngineType::Sqlite3;
+    sqProf.database = dbFile;
+
+    dep::DeployStep sqlStep;
+    sqlStep.id = QStringLiteral("sq1");
+    sqlStep.name = QStringLiteral("执行 SQLite 升级");
+    sqlStep.type = dep::StepType::ExecuteSql;
+    sqlStep.dbProfileId = sqProf.id;
+    sqlStep.sqlScripts = {dep::SqlScriptItem{true, s1, QString(), QString()}, dep::SqlScriptItem{true, s2, QString(), QString()}};
+    sqlStep.sqlExpandVars = true;
+    sqlStep.sqlRollbackScript = sRb;
+    sqlStep.sqlVerifyQuery = QStringLiteral("SELECT v FROM t_cfg WHERE k='host';");
+    sqlStep.sqlVerifyExpected = QStringLiteral("${CLUSTER_HOST}");
+
+    dep::StepExecutionRecord sqRec = dep::executeStep(
+        sqlStep, 0, QString(), QString(), {}, {}, QStringLiteral("1"), QString(), QString(), true,
+        plan.variables, {sqProf});
+    QCOMPARE(sqRec.state, dep::StepRunState::Success);
+    QVERIFY(sqRec.canRollback());
+
+    dep::DeployPlan sqlPlan;
+    sqlPlan.id = QStringLiteral("sq-plan");
+    sqlPlan.name = QStringLiteral("SQL校验测试");
+    sqlPlan.variables = plan.variables;
+    sqlPlan.dbProfiles = {sqProf};
+    sqlPlan.steps = {sqlStep};
+    const dep::VerifyResult sqVerify = dep::verifyFullPlan(sqlPlan);
+    QCOMPARE(sqVerify.passCount, 1);
+    QCOMPARE(sqVerify.mismatchCount, 0);
+
+    // 回退后表被删除，校验查询应报错
+    QVERIFY(dep::rollbackStep(&sqRec));
+    QCOMPARE(sqRec.state, dep::StepRunState::RolledBack);
+    const dep::VerifyResult sqAfterRb = dep::verifyFullPlan(sqlPlan);
+    QCOMPARE(sqAfterRb.errorCount, 1);
+}
+
 void UiTests::deploy_uiWorkflowAndScreenshots()
 {
     QTemporaryDir dir;
@@ -2145,7 +2335,7 @@ void UiTests::deploy_uiWorkflowAndScreenshots()
 
     QVERIFY(window.selectPageById(QStringLiteral("execute")));
     depTool->executePage()->executeFullSyncForTest();
-    QCOMPARE(depTool->executePage()->records().size(), 5);
+    QCOMPARE(depTool->executePage()->records().size(), 7);
     for (const dep::StepExecutionRecord &r : depTool->executePage()->records())
         QCOMPARE(r.state, dep::StepRunState::Success);
     shot(&window, QStringLiteral("deploy-execute"));
@@ -2153,7 +2343,7 @@ void UiTests::deploy_uiWorkflowAndScreenshots()
     QVERIFY(window.selectPageById(QStringLiteral("verify")));
     depTool->verifyPage()->verifyFullSyncForTest();
     QCOMPARE(depTool->verifyPage()->result().mismatchCount, 0);
-    QCOMPARE(depTool->verifyPage()->result().overriddenCount, 2);
+    QCOMPARE(depTool->verifyPage()->result().overriddenCount, 3);
     shot(&window, QStringLiteral("deploy-verify"));
 }
 

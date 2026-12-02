@@ -549,8 +549,48 @@ void DeployExecutePage::startSelectedStep()
 
 void DeployExecutePage::startStepsExecution(const QVector<int> &stepIndices, const QString &taskTitle)
 {
-    const dep::DeployPlan plan = m_plans.at(m_currentPlanIdx);
+    dep::DeployPlan plan = m_plans.at(m_currentPlanIdx);
     QVector<dep::FlattenedStep> flat = dep::flattenPlanSteps(plan);
+
+    // 校验数据库步骤对应的数据源密码（达梦/金仓/Shell 等需要认证的数据源，密码仅会话内存缓存绝不落盘）
+    for (int idx : stepIndices) {
+        if (idx < 0 || idx >= flat.size())
+            continue;
+        const dep::FlattenedStep &fs = flat.at(idx);
+        if (!fs.effectiveEnabled || fs.step.type != dep::StepType::ExecuteSql)
+            continue;
+        for (dep::DbConnectionProfile &dp : plan.dbProfiles) {
+            if (dp.id != fs.step.dbProfileId)
+                continue;
+            const bool needsPwd = (dp.engine == dep::DbEngineType::DamengDisql
+                                   || dp.engine == dep::DbEngineType::KingbaseKsql);
+            if (!needsPwd)
+                break;
+            if (!dp.password.isEmpty()) {
+                m_sessionDbPasswords.insert(dp.id, dp.password);
+            } else if (m_sessionDbPasswords.contains(dp.id)) {
+                dp.password = m_sessionDbPasswords.value(dp.id);
+            } else {
+                bool ok = false;
+                const QString pwd = QInputDialog::getText(
+                    this,
+                    QStringLiteral("输入数据库密码"),
+                    QStringLiteral("步骤 #%1 (%2) 使用数据源 “%3” (%4@%5:%6)。\n请输入数据库密码（防窥显示，仅本会话内存保存）：")
+                        .arg(fs.hierarchyNo, fs.step.name, dp.name, dp.username, dp.host)
+                        .arg(dp.port),
+                    QLineEdit::Password,
+                    QString(),
+                    &ok);
+                if (!ok) {
+                    m_services.showStatus(StatusState::Info, QStringLiteral("已取消执行：未提供数据源 %1 的密码").arg(dp.name));
+                    return;
+                }
+                m_sessionDbPasswords.insert(dp.id, pwd);
+                dp.password = pwd;
+            }
+            break;
+        }
+    }
 
     // 校验指定非当前用户的步骤密码：优先取配置页内存密码或会话缓存，缺失时弹窗防窥输入（绝不落盘）
     for (int idx : stepIndices) {
@@ -631,7 +671,7 @@ void DeployExecutePage::startStepsExecution(const QVector<int> &stepIndices, con
                             appendLogLine(line);
                         }, Qt::QueuedConnection);
                     },
-                    fs.hierarchyNo, fs.groupPath, fs.topGroupName, fs.effectiveEnabled, plan.variables);
+                    fs.hierarchyNo, fs.groupPath, fs.topGroupName, fs.effectiveEnabled, plan.variables, plan.dbProfiles);
 
                 QMetaObject::invokeMethod(this, [this, idx, rec]() {
                     if (idx >= 0 && idx < m_records.size()) {
@@ -687,7 +727,7 @@ void DeployExecutePage::executeFullSyncForTest()
         dep::StepExecutionRecord rec = dep::executeStep(
             fs.step, i, lastExtract, backupRoot, {},
             [this](const QString &line) { appendLogLine(line); },
-            fs.hierarchyNo, fs.groupPath, fs.topGroupName, fs.effectiveEnabled, plan.variables);
+            fs.hierarchyNo, fs.groupPath, fs.topGroupName, fs.effectiveEnabled, plan.variables, plan.dbProfiles);
         m_records[i] = rec;
         if (rec.state == dep::StepRunState::Failed) {
             const bool shouldStop = (fs.step.errorPolicy == dep::StepErrorPolicy::StopOnError)

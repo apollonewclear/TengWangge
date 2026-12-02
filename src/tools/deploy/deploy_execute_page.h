@@ -70,7 +70,8 @@ private:
     QVector<dep::DeployPlan> m_plans;
     int m_currentPlanIdx = -1;
     QVector<dep::StepExecutionRecord> m_records;
-    QHash<QString, QString> m_sessionUserPasswords; // 仅本会话内存缓存，绝不落盘
+    QHash<QString, QString> m_sessionUserPasswords;
+    QHash<QString, QString> m_sessionDbPasswords; // 仅本会话内存缓存，绝不落盘
     QString m_lastBackupDir;
     bool m_loadingUi = false;
 

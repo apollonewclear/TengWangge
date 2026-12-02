@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -22,7 +23,40 @@ enum class StepType
     Group = 3,          // 流程组 / 大流程（容器节点，可包含任意层子步骤或子流程组）
     MoveDirectory = 4,   // 目录迁移（mv，支持同盘原子迁移与跨分区属性保留迁移）
     CreateDirectory = 5, // 新建目录（mkdir -p，幂等递归创建，回退时仅安全删除本次新建空目录）
-    ModifyConfig = 6     // 配置修改（支持 INI/KV/文本/正则多规则批量修改、Diff 预览、逐项校验与事务回退）
+    ModifyConfig = 6,    // 配置修改（支持 INI/KV/文本/正则多规则批量修改、Diff 预览、逐项校验与事务回退）
+    ExecuteSql = 7       // 数据库/SQL脚本执行（支持达梦 DM8 disql、人大金仓 ksql、Shell/disql 包装脚本、SQLite 与自定义 CLI）
+};
+
+enum class DbEngineType
+{
+    DamengDisql = 0,  // 达梦 DM8（disql /nolog + stdin CONN 隐藏密码 + WHENEVER SQLERROR EXIT）
+    KingbaseKsql = 1, // 人大金仓（ksql + PGPASSWORD + ON_ERROR_STOP=1）
+    ShellDisql = 2,   // Shell 脚本（.sh，自动注入 DM_HOME/DB_HOST/DB_PORT/DB_USER/DB_PWD 及全部方案变量）
+    Sqlite3 = 3,      // SQLite3（轻量零依赖，便于单机与演示闭环）
+    CustomCli = 4     // 自定义 CLI 命令模板（后续扩展 MySQL/PG/Oracle 等）
+};
+
+struct DbConnectionProfile
+{
+    QString id;
+    QString name;
+    DbEngineType engine = DbEngineType::DamengDisql;
+    QString host = QStringLiteral("127.0.0.1");
+    int port = 5236; // 达梦默认 5236，金仓默认 54321
+    QString database; // 库名 / 模式名 / SQLite 文件路径
+    QString username;
+    QString password; // 仅内存会话态保存，绝不持久化写入 plans.json 或日志
+    QString clientPath; // 可选：disql / ksql / sqlite3 绝对路径（留空则自动探测 $DM_HOME/bin/disql 与 PATH）
+    QString charset = QStringLiteral("UTF-8");
+    QString customCommandTemplate; // 仅 CustomCli：支持 {host} {port} {database} {user} {password} {script}
+};
+
+struct SqlScriptItem
+{
+    bool enabled = true;
+    QString path;     // .sql 或 .sh 路径（支持 ${EXTRACT_DIR} 与 ${VAR}）
+    QString encoding; // 留空自动检测（UTF-8 / GB18030）
+    QString note;
 };
 
 enum class ConfigFileFormat
@@ -95,6 +129,15 @@ struct DeployStep
     QString runAsUser;     // 指定执行用户（空或等于当前系统用户时免密直接执行，如 "root"）
     QString runAsPassword; // 仅内存会话态保存，绝不持久化写入 plans.json 或日志
     QVector<ConfigModifyRule> configRules; // 仅 type == StepType::ModifyConfig 时有效
+    // 以下仅 type == StepType::ExecuteSql 时有效
+    QString dbProfileId;             // 关联的方案级数据库连接配置 id
+    QVector<SqlScriptItem> sqlScripts; // 待按序执行的 .sql / .sh 脚本清单（支持自然版本号排序）
+    bool sqlExpandVars = false;      // 是否在执行前替换脚本内的 ${VAR} 占位符（默认关闭以免影响 PL/SQL）
+    bool sqlStopOnError = true;      // 多脚本中遇错即停（默认开启）
+    QString sqlRollbackScript;       // 成对回退脚本路径（.sql 或 .sh，用于事务回退）
+    QString sqlVerifyQuery;          // 执行后结果校验 SQL（如 SELECT COUNT(*) FROM ...）
+    QString sqlVerifyExpected;       // 校验 SQL 预期包含/匹配的值（如 1）
+    QString shellArgs;               // Shell 脚本模式下的附加命令行参数
     QString note;
     QVector<DeployStep> children; // 仅 type == StepType::Group 时有效，支持多层嵌套
 
@@ -109,7 +152,8 @@ struct DeployPlan
     QString description;
     bool stopOnError = true;
     bool autoBackup = true;
-    QVector<PlanVariable> variables; // 方案级环境变量（支持 ${KEY} 引用，多机部署一键切换）
+    QVector<PlanVariable> variables;          // 方案级环境变量（支持 ${KEY} 引用，多配置文件共享联动）
+    QVector<DbConnectionProfile> dbProfiles;  // 方案级数据库连接配置（达梦/金仓/Shell/SQLite 等）
     QVector<DeployStep> steps;
 };
 
@@ -156,12 +200,18 @@ struct StepExecutionRecord
     QStringList createdDirs; // 仅 CreateDirectory 精准回退使用（浅到深记录本次实际新建的目录层级）
     QString runAsUser;
     QString runAsPassword;
+    // 仅 ExecuteSql 配对回退使用
+    QString sqlRollbackScript;
+    DbConnectionProfile sqlRollbackProfile;
+    bool sqlRollbackExpandVars = false;
+    QVector<PlanVariable> sqlRollbackPlanVars;
 
     bool canRollback() const
     {
         return (!rollbackEntries.isEmpty()
                 || (!movedFromPath.isEmpty() && !movedToPath.isEmpty())
-                || !createdDirs.isEmpty())
+                || !createdDirs.isEmpty()
+                || !sqlRollbackScript.isEmpty())
             && (state == StepRunState::Success || state == StepRunState::Failed || state == StepRunState::Canceled);
     }
 };
@@ -222,7 +272,29 @@ QString dirCopyModeName(DirCopyMode mode);
 QString errorPolicyName(StepErrorPolicy policy);
 QString configFormatName(ConfigFileFormat fmt);
 QString configActionName(ConfigModifyAction action);
+QString dbEngineName(DbEngineType engine);
 QString verifyStatusName(VerifyItemStatus status);
+
+// 自然版本号比较与排序（使 V1.0.2.sql 排在 V1.0.10.sql 前面）。
+int naturalCompare(const QString &a, const QString &b);
+QStringList naturalSortStrings(QStringList list);
+
+// 统计方案级环境变量在各个配置修改/SQL步骤中的跨文件引用位置。
+QMap<QString, QStringList> collectPlanVariableUsage(const DeployPlan &plan);
+
+// 数据库客户端自动探测（$DM_HOME/bin/disql、/opt/dmdbms/bin/disql、PATH 等）、目录扫描与高危 SQL 风险检测。
+QString detectDbClientPath(DbEngineType engine, const QString &configuredPath = QString());
+QStringList scanSqlDirectory(const QString &dirPath, bool includeShell = false, bool recursive = false);
+QStringList scanSqlRiskWarnings(const QString &filePath);
+bool hasDamengDisqlError(const QString &output);
+bool testDbConnection(const DbConnectionProfile &profile,
+                      const QVector<PlanVariable> &planVars,
+                      QString *messageOut = nullptr);
+bool executeSqlQueryForVerify(const DbConnectionProfile &profile,
+                              const QString &query,
+                              const QVector<PlanVariable> &planVars,
+                              QString *outValue,
+                              QString *outError = nullptr);
 
 // 获取当前系统登录用户名（如 nusp），以及判断指定用户是否为当前免密用户。
 QString currentSystemUser();
@@ -314,7 +386,8 @@ StepExecutionRecord executeStep(
     const QString &groupPath = QString(),
     const QString &topGroupName = QString(),
     bool effectiveEnabled = true,
-    const QVector<PlanVariable> &planVars = {});
+    const QVector<PlanVariable> &planVars = {},
+    const QVector<DbConnectionProfile> &dbProfiles = {});
 
 // 事务级单步回退：逆序恢复被覆盖的原有文件，并删除该步骤新增的文件及空目录。
 bool rollbackStep(
