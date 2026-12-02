@@ -4,6 +4,21 @@
 
 ---
 
+## 2026-12-02 · 第十七批改进（修复 ARM64 便携包中文输入法插件缺失并固化打包校验）
+
+**主题**：修复 `ARM64` 便携包缺失 `libfcitxplatforminputcontextplugin.so` 导致麒麟桌面无法输入中文的问题，并将打包流程固化为带强制断言的脚本
+
+### 主要改动
+- 新增版本受控打包脚本 [build_arm64_bundle.sh](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/scripts/build_arm64_bundle.sh)：在 openEuler 22.03 ARM64 构建时固定安装 `fcitx-qt5`，打包进 `plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so` 及全部依赖库，并对插件存在性与 `0 missing libs` 做强制断言，杜绝后续迭代遗漏。
+- 加固 [TengWangge.sh](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/scripts/TengWangge.sh)：当 `QT_IM_MODULE` 为空或为 `xim` 且检测到 `fcitx`/`fcitx5` 进程时自动切换为原生 `fcitx`/`fcitx5` 模块。
+
+### 双架构免源码部署包（SHA-256 校验通过）
+- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `7990ce465529fbc53e17440d3a9d638ca7fdff5d2135bd520bfe4ec12ede6ef0`）
+- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `3ef4692fa0a8d00682354c1590db2cb38bcc86722eb9c4ecfcbc593a24976496`）
+- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `cdb75701af1eb0561846f31197be7609a238f2c7230a066451af31e0f594661f`）
+
+---
+
 ## 2026-12-02 · 第十六批改进（多配置文件共享参数一致性校验 + 平台部署第三步「达梦 disql / 金仓 ksql / Shell SQL 执行」）
 
 **主题**：完善多配置文件共享参数联动与跨文件一致性自动校验；完整落地平台部署第三步「数据库/SQL 与 `disql` Shell 脚本批量执行」

@@ -3,10 +3,10 @@ set -euo pipefail
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # 1. 自动保留并探测中文输入法（fcitx5 / fcitx / ibus），便携包已内置同源 Qt5 输入法插件
-if [ -z "${QT_IM_MODULE:-}" ]; then
-    if pgrep -x fcitx5 >/dev/null 2>&1; then
+if [ -z "${QT_IM_MODULE:-}" ] || [ "${QT_IM_MODULE:-}" = "xim" ]; then
+    if pgrep -x fcitx5 >/dev/null 2>&1 || pgrep -f "/fcitx5" >/dev/null 2>&1; then
         export QT_IM_MODULE=fcitx5
-    elif pgrep -x fcitx >/dev/null 2>&1 || echo "${XMODIFIERS:-}" | grep -qi fcitx; then
+    elif pgrep -x fcitx >/dev/null 2>&1 || pgrep -f "/fcitx" >/dev/null 2>&1 || echo "${XMODIFIERS:-}" | grep -qi fcitx; then
         export QT_IM_MODULE=fcitx
     elif pgrep -x ibus-daemon >/dev/null 2>&1 || echo "${XMODIFIERS:-}" | grep -qi ibus; then
         export QT_IM_MODULE=ibus
