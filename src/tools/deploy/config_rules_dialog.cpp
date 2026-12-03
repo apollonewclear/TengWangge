@@ -571,9 +571,9 @@ void ConfigRulesDialog::updateRulePreview()
         preview = QStringLiteral("落盘预览：%1%2%3%4").arg(cmtPrefix, expVal, sep, expKey);
     } else if (r.format == dep::ConfigFileFormat::Ini) {
         const QString sec = r.section.trimmed().isEmpty() ? QString() : QStringLiteral("[%1] ").arg(r.section.trimmed());
-        preview = QStringLiteral("落盘预览：%1%2%3 = %4").arg(cmtPrefix, sec, expKey, expVal);
+        preview = QStringLiteral("落盘预览：%1%2%3=%4").arg(cmtPrefix, sec, expKey, expVal);
     } else if (r.format == dep::ConfigFileFormat::KeyValue) {
-        preview = QStringLiteral("落盘预览：%1%2 = %3").arg(cmtPrefix, expKey, expVal);
+        preview = QStringLiteral("落盘预览：%1%2=%3").arg(cmtPrefix, expKey, expVal);
     } else {
         preview = QStringLiteral("落盘预览：替换 “%1” → “%2”").arg(r.section, expVal);
     }

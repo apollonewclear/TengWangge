@@ -2094,7 +2094,7 @@ void UiTests::deploy_modifyConfigAndPlanVariables()
     QVERIFY(prev.afterText.contains(QStringLiteral("host = 10.20.30.40")));
     QVERIFY(prev.afterText.contains(QStringLiteral("port = 8443")));
     QVERIFY(!prev.afterText.contains(QStringLiteral("obsolete")));
-    QVERIFY(prev.afterText.contains(QStringLiteral("max_mb = 256")));
+    QVERIFY(prev.afterText.contains(QStringLiteral("max_mb=256")));
     QVERIFY(prev.afterText.contains(QStringLiteral("level = WARN")));
 
     // 4. 方案 JSON 持久化往返（variables + configRules）

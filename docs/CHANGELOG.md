@@ -4,6 +4,21 @@
 
 ---
 
+## 2026-12-03 · 第二十三批改进（INI/CONF 新增配置项改为紧密格式 `key=value`）
+
+**主题**：修复 INI/CONF 与 Key=Value 规则在新增配置项时等号两侧多出空格（`key = value`）的问题
+
+### 主要改动
+- 修复 [deploy_engine.cpp](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/src/tools/deploy/deploy_engine.cpp)：`SetOrAdd` 新增 INI/CONF 配置行时默认输出无空格紧密格式 `key=value`（已有配置行修改仍原样保留原等号空格样式）；
+- 同步更新 [config_rules_dialog.cpp](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/src/tools/deploy/config_rules_dialog.cpp) 落盘预览文案及 [ui_tests.cpp](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/tests/ui_tests.cpp) 单测断言。
+
+### 双架构免源码部署包（全量 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `b4c1906e77b14f7f20d916ad6fa1b73172f365ae0093baccada4c9468b7309ba`）
+- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `d0392b71eabe316b941a39f838e2031b5eeda0b0bfe7a88ebecb3a7b4edf237b`）
+- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `168b2c4a3d4b0ac9c4d68c2afb1b06a6ca112992acc24ca94e250059c81d8ecf`）
+
+---
+
 ## 2026-12-03 · 第二十二批改进（配置修改支持任意深层多层级 XML 解析、路径条件定位与属性修改）
 
 **主题**：在「平台部署 -> 配置修改」中新增零额外依赖的多层级 XML 解析、路径定位、节点/属性增删改、XML 注释插入、原文件树状读取与落盘/跨文件一致性校验

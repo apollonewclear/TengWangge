@@ -92,6 +92,6 @@ cd TengWangge-0.1.0-kylin-<arch>
 
 | 产物 | 架构 | SHA-256 | 验证状态 |
 | --- | --- | --- | --- |
-| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `11c75ecefb01caed68ae99418106c96f57e5350fddb6a9a887867e6a72d97263` | KylinSec 3.5 双模式 + `fcitx-qt5` + 全量 CTest（含 5 层嵌套 XML 解析/修改/校验/回退单测）通过 |
-| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `b3c66d072905a3eae9563fbf1e018a744dc6c3e9ac67f8c086e00b7b2246c6de` | KylinSec 3.5 系统 Qt5 实测通过 |
-| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `e82e4b35233cf7731768ec70039db544b0bbb5d3055058abc8795a741ab80e7b` | openEuler 22.03 ARM64 + `fcitx-qt5` 中文输入法插件 0 missing libs + `bin/qt.conf` 零泄漏通过 |
+| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `b4c1906e77b14f7f20d916ad6fa1b73172f365ae0093baccada4c9468b7309ba` | KylinSec 3.5 双模式 + `fcitx-qt5` + 全量 CTest（含 INI/CONF 新增紧密 `key=value` 与多层级 XML 单测）通过 |
+| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `d0392b71eabe316b941a39f838e2031b5eeda0b0bfe7a88ebecb3a7b4edf237b` | KylinSec 3.5 系统 Qt5 实测通过 |
+| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `168b2c4a3d4b0ac9c4d68c2afb1b06a6ca112992acc24ca94e250059c81d8ecf` | openEuler 22.03 ARM64 + `fcitx-qt5` 中文输入法插件 0 missing libs + `bin/qt.conf` 零泄漏通过 |

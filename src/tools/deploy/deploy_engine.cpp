@@ -2964,8 +2964,8 @@ ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
                                 .arg(checkSection ? QStringLiteral("[%1] ").arg(expandedSec) : QString(), expandedKey);
                 return res;
             } else {
-                // SetOrAdd：不存在则新增
-                const QString newLine = QStringLiteral("%1 = %2").arg(expandedKey, expandedVal);
+                // SetOrAdd：不存在则新增（默认紧密格式 key=value，避免破坏 .conf/.env 等配置解析）
+                const QString newLine = QStringLiteral("%1=%2").arg(expandedKey, expandedVal);
                 if (checkSection) {
                     if (secHeaderLine >= 0) {
                         int insertPos = secLastContentLine + 1;
@@ -2990,7 +2990,7 @@ ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
                     lines.append(newLine);
                 }
                 ++res.appliedRuleCount;
-                res.changeDetails.append(QStringLiteral("新增 %1%2 = %3")
+                res.changeDetails.append(QStringLiteral("新增 %1%2=%3")
                                              .arg(checkSection ? QStringLiteral("[%1] ").arg(expandedSec) : QString(),
                                                   expandedKey, expandedVal));
             }
