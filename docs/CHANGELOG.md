@@ -4,6 +4,38 @@
 
 ---
 
+## 2026-12-03 · 第二十二批改进（配置修改支持任意深层多层级 XML 解析、路径条件定位与属性修改）
+
+**主题**：在「平台部署 -> 配置修改」中新增零额外依赖的多层级 XML 解析、路径定位、节点/属性增删改、XML 注释插入、原文件树状读取与落盘/跨文件一致性校验
+
+### 修改前备份
+- **本地 Git 备份分支**：`backup/pre-xml-config-e4aefe3`
+
+### 主要改动
+1. **零新增运行库依赖的多层级 XML 引擎**（`deploy_engine.{h,cpp}`）
+   - 新增 `ConfigFileFormat::Xml = 5`，复用 `Qt5::Core` 内置 `QXmlStreamReader` / `QXmlStreamWriter`（无需引入 `libQt5Xml.so.5`，保持双架构部署包零增量依赖）；
+   - 支持任意深度嵌套 XML 文档的完整 DOM 树解析与回写（完整保留 XML 声明、注释、CDATA、处理指令与属性顺序）；
+   - 支持类 XPath 节点路径语法：
+     - 嵌套节点路径：`Server/Service/Engine/Host/Context`
+     - 属性条件定位同名兄弟节点：`Server/Service/Connector[protocol="HTTP/1.1"]`、`Connection[id="primary"]/Host`
+     - 下标定位同名兄弟节点（1-based）：`Connection[2]/Port`
+     - 修改或删除节点属性（键名以 `@` 开头，如 `@port`、`@maxThreads`）与节点文本（键名留空或填 `#text`）
+     - 路径中缺失的中间嵌套节点与属性条件自动创建；支持在指定父节点内或根节点内插入 `<!-- ... -->` XML 注释；
+   - 自动格式识别支持按 `*.xml` 扩展名及文件内容探测；结果校验（`verifyConfigStepRules`）与跨文件共享变量一致性校验（`verifyCrossFileSharedVariables`）全面支持 XML。
+2. **配置规则弹窗与原文件读取升级**（`config_rules_dialog.cpp`）
+   - 「格式:」下拉框新增 `XML 节点/属性`（选择 `.xml` 目标文件时自动切换）；右侧结构化表单实时切换为「节点路径（如 `Server/Service/Connector[protocol="HTTP/1.1"]`）」与「属性/文本（留空改文本，`@属性名` 改属性）」，预览栏实时展示对应 XML 变更片段；
+   - 「从原文件读取键」递归遍历整棵 XML 树，自动为同名兄弟节点生成 `[id="..."]` / `[name="..."]` / `[protocol="..."]` / `[2]` 精准路径，并在弹窗顶部新增**关键字实时检索框**，一键过滤深层 XML 的成百上千个节点与属性；
+   - CSV 规则导入支持识别 `xml` 格式字段。
+3. **5 层嵌套 XML 全链路单测**（`tests/ui_tests.cpp`）
+   - 在 `deploy_modifyConfigAndPlanVariables()` 中新增 5 层深层 XML 测试场景，覆盖递归读取键、属性条件/下标修改节点文本与属性、删除属性、自动创建多级新节点、插入 XML 注释、预检、Diff 预览、执行落盘、完整结果校验及字节级原样回退。
+
+### 双架构免源码部署包（全量 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `11c75ecefb01caed68ae99418106c96f57e5350fddb6a9a887867e6a72d97263`）
+- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `b3c66d072905a3eae9563fbf1e018a744dc6c3e9ac67f8c086e00b7b2246c6de`）
+- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `e82e4b35233cf7731768ec70039db544b0bbb5d3055058abc8795a741ab80e7b`）
+
+---
+
 ## 2026-12-02 · 第二十一批改进（修复冻结列表格与「新增变量」时变量名不可编辑的问题）
 
 **主题**：修复 `FrozenColumnTableWidget` 冻结列浮层禁止编辑导致环境变量弹窗第 1 列（变量名）无法修改的问题

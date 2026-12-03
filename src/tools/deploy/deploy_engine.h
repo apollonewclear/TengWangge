@@ -65,7 +65,8 @@ enum class ConfigFileFormat
     KeyValue = 1,    // Key=Value（.properties / .env 等无节配置）
     TextReplace = 2, // 普通文本替换（.xml / .json / .yaml / .sh 等）
     RegexReplace = 3, // 正则表达式替换（支持捕获组）
-    HostsMapping = 4  // /etc/hosts 等空白/TAB 分隔映射（左侧 IP + TAB + 右侧主机名）
+    HostsMapping = 4, // /etc/hosts 等空白/TAB 分隔映射（左侧 IP + TAB + 右侧主机名）
+    Xml = 5           // 多层级 XML（支持 XPath 风格路径、属性条件 [id="x"]、序号 [2]、节点文本与 @属性修改）
 };
 
 enum class ConfigModifyAction

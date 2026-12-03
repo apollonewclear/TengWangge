@@ -22,6 +22,8 @@
 #include <QTextCodec>
 #include <QTextStream>
 #include <QUuid>
+#include <QXmlStreamReader>
+#include <QXmlStreamWriter>
 
 #ifdef Q_OS_UNIX
 #include <fcntl.h>
@@ -601,7 +603,7 @@ DeployStep stepFromJson(const QJsonObject &o)
         ConfigModifyRule r;
         r.enabled = ro.value(QStringLiteral("enabled")).toBool(true);
         const int fmt = ro.value(QStringLiteral("format")).toInt(0);
-        r.format = (fmt >= 0 && fmt <= 4) ? static_cast<ConfigFileFormat>(fmt) : ConfigFileFormat::Ini;
+        r.format = (fmt >= 0 && fmt <= 5) ? static_cast<ConfigFileFormat>(fmt) : ConfigFileFormat::Ini;
         const int act = ro.value(QStringLiteral("action")).toInt(0);
         r.action = (act >= 0 && act <= 3) ? static_cast<ConfigModifyAction>(act) : ConfigModifyAction::SetOrAdd;
         r.section = ro.value(QStringLiteral("section")).toString();
@@ -994,6 +996,7 @@ QString configFormatName(ConfigFileFormat fmt)
     case ConfigFileFormat::TextReplace: return QStringLiteral("文本替换");
     case ConfigFileFormat::RegexReplace: return QStringLiteral("正则替换");
     case ConfigFileFormat::HostsMapping: return QStringLiteral("Hosts / TAB映射");
+    case ConfigFileFormat::Xml: return QStringLiteral("XML 节点/属性");
     }
     return QStringLiteral("INI / CONF");
 }
@@ -2059,6 +2062,474 @@ bool readFileTextMaybePrivileged(const QString &filePath,
     return true;
 }
 
+// ============================================================================
+// 零依赖多层级 XML 解析 / XPath 风格路径匹配 / 序列化引擎（基于 Qt5::Core QXmlStream）
+// ============================================================================
+
+struct XmlDomNode
+{
+    enum class Kind { Document, Element, Text, CData, Comment, ProcessingInstruction, Dtd };
+    Kind kind = Kind::Element;
+    QString name;
+    QString text;
+    QVector<QPair<QString, QString>> attributes;
+    QVector<XmlDomNode> children;
+
+    int findAttrIndex(const QString &attrName) const
+    {
+        for (int i = 0; i < attributes.size(); ++i) {
+            if (attributes.at(i).first == attrName)
+                return i;
+        }
+        return -1;
+    }
+
+    QString attrValue(const QString &attrName, bool *exists = nullptr) const
+    {
+        const int idx = findAttrIndex(attrName);
+        if (idx >= 0) {
+            if (exists)
+                *exists = true;
+            return attributes.at(idx).second;
+        }
+        if (exists)
+            *exists = false;
+        return {};
+    }
+
+    void setAttr(const QString &attrName, const QString &val)
+    {
+        const int idx = findAttrIndex(attrName);
+        if (idx >= 0)
+            attributes[idx].second = val;
+        else
+            attributes.append({attrName, val});
+    }
+
+    bool removeAttr(const QString &attrName)
+    {
+        const int idx = findAttrIndex(attrName);
+        if (idx < 0)
+            return false;
+        attributes.removeAt(idx);
+        return true;
+    }
+
+    bool hasElementChildren() const
+    {
+        for (const XmlDomNode &c : children) {
+            if (c.kind == Kind::Element)
+                return true;
+        }
+        return false;
+    }
+
+    QString leafText() const
+    {
+        QString out;
+        for (const XmlDomNode &c : children) {
+            if (c.kind == Kind::Text || c.kind == Kind::CData)
+                out += c.text;
+        }
+        return out.trimmed();
+    }
+
+    void setLeafText(const QString &val)
+    {
+        for (int i = children.size() - 1; i >= 0; --i) {
+            if (children.at(i).kind == Kind::Text || children.at(i).kind == Kind::CData)
+                children.removeAt(i);
+        }
+        XmlDomNode t;
+        t.kind = Kind::Text;
+        t.text = val;
+        children.append(t);
+    }
+};
+
+struct XmlDocumentInfo
+{
+    bool hasXmlDecl = false;
+    QString version = QStringLiteral("1.0");
+    QString encoding;
+    XmlDomNode root;
+};
+
+bool parseXmlDocument(const QString &text, XmlDocumentInfo *outDoc, QString *outError)
+{
+    XmlDocumentInfo doc;
+    doc.root.kind = XmlDomNode::Kind::Document;
+
+    QXmlStreamReader xr(text);
+    QVector<XmlDomNode *> stack;
+    stack.append(&doc.root);
+
+    while (!xr.atEnd()) {
+        const auto tok = xr.readNext();
+        if (tok == QXmlStreamReader::StartDocument) {
+            if (!xr.documentVersion().isEmpty() || text.trimmed().startsWith(QStringLiteral("<?xml"))) {
+                doc.hasXmlDecl = true;
+                if (!xr.documentVersion().isEmpty())
+                    doc.version = xr.documentVersion().toString();
+                if (!xr.documentEncoding().isEmpty())
+                    doc.encoding = xr.documentEncoding().toString();
+            }
+        } else if (tok == QXmlStreamReader::StartElement) {
+            XmlDomNode elem;
+            elem.kind = XmlDomNode::Kind::Element;
+            elem.name = xr.qualifiedName().toString();
+            for (const QXmlStreamAttribute &a : xr.attributes())
+                elem.attributes.append({a.qualifiedName().toString(), a.value().toString()});
+            stack.last()->children.append(elem);
+            stack.append(&stack.last()->children.last());
+        } else if (tok == QXmlStreamReader::EndElement) {
+            if (stack.size() > 1)
+                stack.removeLast();
+        } else if (tok == QXmlStreamReader::Characters) {
+            if (xr.isCDATA()) {
+                XmlDomNode cd;
+                cd.kind = XmlDomNode::Kind::CData;
+                cd.text = xr.text().toString();
+                stack.last()->children.append(cd);
+            } else if (!xr.isWhitespace()) {
+                XmlDomNode tn;
+                tn.kind = XmlDomNode::Kind::Text;
+                tn.text = xr.text().toString();
+                stack.last()->children.append(tn);
+            }
+        } else if (tok == QXmlStreamReader::Comment) {
+            XmlDomNode cm;
+            cm.kind = XmlDomNode::Kind::Comment;
+            cm.text = xr.text().toString();
+            stack.last()->children.append(cm);
+        } else if (tok == QXmlStreamReader::ProcessingInstruction) {
+            XmlDomNode pi;
+            pi.kind = XmlDomNode::Kind::ProcessingInstruction;
+            pi.name = xr.processingInstructionTarget().toString();
+            pi.text = xr.processingInstructionData().toString();
+            stack.last()->children.append(pi);
+        } else if (tok == QXmlStreamReader::DTD) {
+            XmlDomNode dt;
+            dt.kind = XmlDomNode::Kind::Dtd;
+            dt.text = xr.text().toString();
+            stack.last()->children.append(dt);
+        }
+    }
+
+    if (xr.hasError()) {
+        if (outError) {
+            *outError = QStringLiteral("XML 解析失败（第 %1 行，第 %2 列）：%3")
+                            .arg(xr.lineNumber())
+                            .arg(xr.columnNumber())
+                            .arg(xr.errorString());
+        }
+        return false;
+    }
+    if (outDoc)
+        *outDoc = std::move(doc);
+    return true;
+}
+
+void writeXmlDomNode(QXmlStreamWriter &xw, const XmlDomNode &node)
+{
+    switch (node.kind) {
+    case XmlDomNode::Kind::Document:
+        for (const XmlDomNode &c : node.children)
+            writeXmlDomNode(xw, c);
+        break;
+    case XmlDomNode::Kind::Element:
+        xw.writeStartElement(node.name);
+        for (const auto &a : node.attributes)
+            xw.writeAttribute(a.first, a.second);
+        for (const XmlDomNode &c : node.children)
+            writeXmlDomNode(xw, c);
+        xw.writeEndElement();
+        break;
+    case XmlDomNode::Kind::Text:
+        xw.writeCharacters(node.text);
+        break;
+    case XmlDomNode::Kind::CData:
+        xw.writeCDATA(node.text);
+        break;
+    case XmlDomNode::Kind::Comment:
+        xw.writeComment(node.text);
+        break;
+    case XmlDomNode::Kind::ProcessingInstruction:
+        xw.writeProcessingInstruction(node.name, node.text);
+        break;
+    case XmlDomNode::Kind::Dtd:
+        xw.writeDTD(node.text);
+        break;
+    }
+}
+
+QString serializeXmlDocument(const XmlDocumentInfo &doc, const QString &lineEnding)
+{
+    QString out;
+    QXmlStreamWriter xw(&out);
+    xw.setAutoFormatting(true);
+    xw.setAutoFormattingIndent(2);
+    if (doc.hasXmlDecl) {
+        if (!doc.encoding.isEmpty())
+            out += QStringLiteral("<?xml version=\"%1\" encoding=\"%2\"?>\n").arg(doc.version, doc.encoding);
+        else
+            out += QStringLiteral("<?xml version=\"%1\"?>\n").arg(doc.version);
+    }
+    writeXmlDomNode(xw, doc.root);
+    if (out.startsWith(QLatin1Char('\n')))
+        out.remove(0, 1);
+    if (!out.endsWith(QLatin1Char('\n')))
+        out.append(QLatin1Char('\n'));
+    if (lineEnding == QStringLiteral("\r\n"))
+        out.replace(QLatin1Char('\n'), QStringLiteral("\r\n"));
+    return out;
+}
+
+struct XmlPathSegment
+{
+    QString tag;
+    int oneBasedIndex = 0;
+    QString predAttr;
+    QString predVal;
+};
+
+bool parseXmlPathSegments(const QString &rawPath, QVector<XmlPathSegment> *outSegs, QString *outError)
+{
+    outSegs->clear();
+    const QString cleaned = rawPath.trimmed();
+    if (cleaned.isEmpty())
+        return true;
+
+    QStringList rawParts;
+    QString cur;
+    bool inSingle = false;
+    bool inDouble = false;
+    for (int i = 0; i < cleaned.size(); ++i) {
+        const QChar ch = cleaned.at(i);
+        if (ch == QLatin1Char('\'') && !inDouble) {
+            inSingle = !inSingle;
+            cur.append(ch);
+        } else if (ch == QLatin1Char('"') && !inSingle) {
+            inDouble = !inDouble;
+            cur.append(ch);
+        } else if (ch == QLatin1Char('/') && !inSingle && !inDouble) {
+            if (!cur.trimmed().isEmpty())
+                rawParts.append(cur.trimmed());
+            cur.clear();
+        } else {
+            cur.append(ch);
+        }
+    }
+    if (!cur.trimmed().isEmpty())
+        rawParts.append(cur.trimmed());
+
+    static const QRegularExpression segRe(QStringLiteral(R"(^([^\[\]\s]+)(?:\[(.+)\])?$)"));
+    static const QRegularExpression predAttrRe(QStringLiteral(R"re(^@?([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s\]]+))$)re"));
+
+    for (const QString &part : rawParts) {
+        const QRegularExpressionMatch m = segRe.match(part);
+        if (!m.hasMatch()) {
+            if (outError)
+                *outError = QStringLiteral("XML 路径段语法无效：%1").arg(part);
+            return false;
+        }
+        XmlPathSegment seg;
+        seg.tag = m.captured(1);
+        const QString pred = m.captured(2).trimmed();
+        if (!pred.isEmpty()) {
+            bool isNum = false;
+            const int idx = pred.toInt(&isNum);
+            if (isNum && idx >= 1) {
+                seg.oneBasedIndex = idx;
+            } else {
+                const QRegularExpressionMatch pm = predAttrRe.match(pred);
+                if (!pm.hasMatch()) {
+                    if (outError)
+                        *outError = QStringLiteral("XML 路径条件无效（支持 [序号] 或 [属性=\"值\"]）：%1").arg(part);
+                    return false;
+                }
+                seg.predAttr = pm.captured(1);
+                if (!pm.captured(2).isNull())
+                    seg.predVal = pm.captured(2);
+                else if (!pm.captured(3).isNull())
+                    seg.predVal = pm.captured(3);
+                else
+                    seg.predVal = pm.captured(4);
+            }
+        }
+        outSegs->append(seg);
+    }
+    return true;
+}
+
+bool matchXmlSegment(const XmlDomNode &node, const XmlPathSegment &seg)
+{
+    if (node.kind != XmlDomNode::Kind::Element || node.name != seg.tag)
+        return false;
+    if (!seg.predAttr.isEmpty()) {
+        bool exists = false;
+        const QString v = node.attrValue(seg.predAttr, &exists);
+        return exists && v == seg.predVal;
+    }
+    return true;
+}
+
+XmlDomNode *findOrCreateXmlNode(XmlDomNode *parent,
+                                const QVector<XmlPathSegment> &segs,
+                                bool createMissing,
+                                XmlDomNode **outParent = nullptr,
+                                int *outChildIdx = nullptr)
+{
+    XmlDomNode *cur = parent;
+    XmlDomNode *lastParent = nullptr;
+    int lastIdx = -1;
+
+    for (int s = 0; s < segs.size(); ++s) {
+        const XmlPathSegment &seg = segs.at(s);
+        int matchedIdx = -1;
+        int sameTagCount = 0;
+        for (int i = 0; i < cur->children.size(); ++i) {
+            const XmlDomNode &ch = cur->children.at(i);
+            if (ch.kind != XmlDomNode::Kind::Element || ch.name != seg.tag)
+                continue;
+            ++sameTagCount;
+            if (seg.oneBasedIndex > 0) {
+                if (sameTagCount == seg.oneBasedIndex) {
+                    matchedIdx = i;
+                    break;
+                }
+            } else if (matchXmlSegment(ch, seg)) {
+                matchedIdx = i;
+                break;
+            }
+        }
+
+        if (matchedIdx < 0) {
+            if (!createMissing)
+                return nullptr;
+            XmlDomNode added;
+            added.kind = XmlDomNode::Kind::Element;
+            added.name = seg.tag;
+            if (!seg.predAttr.isEmpty())
+                added.setAttr(seg.predAttr, seg.predVal);
+            cur->children.append(added);
+            matchedIdx = cur->children.size() - 1;
+        }
+        lastParent = cur;
+        lastIdx = matchedIdx;
+        cur = &cur->children[matchedIdx];
+    }
+
+    if (outParent)
+        *outParent = lastParent;
+    if (outChildIdx)
+        *outChildIdx = lastIdx;
+    return cur;
+}
+
+QString normalizeXmlAttrName(const QString &rawKey)
+{
+    QString k = rawKey.trimmed();
+    if (k.startsWith(QLatin1Char('@')))
+        k.remove(0, 1);
+    return k.trimmed();
+}
+
+void collectXmlEntriesRecursive(const XmlDomNode &parent, const QString &prefixPath,
+                                QVector<ConfigKeyEntry> *outEntries)
+{
+    QHash<QString, int> tagTotals;
+    for (const XmlDomNode &c : parent.children) {
+        if (c.kind == XmlDomNode::Kind::Element)
+            tagTotals[c.name] = tagTotals.value(c.name) + 1;
+    }
+    QHash<QString, int> tagSeen;
+    static const QStringList kIdAttrs = {
+        QStringLiteral("id"), QStringLiteral("name"), QStringLiteral("key"),
+        QStringLiteral("protocol"), QStringLiteral("path")
+    };
+
+    for (const XmlDomNode &c : parent.children) {
+        if (c.kind != XmlDomNode::Kind::Element)
+            continue;
+        const int seq = tagSeen.value(c.name) + 1;
+        tagSeen[c.name] = seq;
+
+        QString seg = c.name;
+        if (tagTotals.value(c.name) > 1) {
+            QString disamb;
+            for (const QString &idAttr : kIdAttrs) {
+                bool exists = false;
+                const QString val = c.attrValue(idAttr, &exists);
+                if (exists && !val.isEmpty() && !val.contains(QLatin1Char('"'))) {
+                    disamb = QStringLiteral("[%1=\"%2\"]").arg(idAttr, val);
+                    break;
+                }
+            }
+            if (disamb.isEmpty())
+                disamb = QStringLiteral("[%1]").arg(seq);
+            seg += disamb;
+        }
+        const QString myPath = prefixPath.isEmpty() ? seg : (prefixPath + QLatin1Char('/') + seg);
+
+        for (const auto &a : c.attributes)
+            outEntries->append(ConfigKeyEntry{myPath, QLatin1Char('@') + a.first, a.second});
+        if (!c.hasElementChildren()) {
+            const QString txt = c.leafText();
+            if (!txt.isEmpty() || c.attributes.isEmpty())
+                outEntries->append(ConfigKeyEntry{myPath, QString(), txt});
+        } else {
+            collectXmlEntriesRecursive(c, myPath, outEntries);
+        }
+    }
+}
+
+bool readXmlNodeValue(const QString &xmlText, const QString &path, const QString &rawAttr,
+                      QString *outVal, bool *outFound)
+{
+    XmlDocumentInfo doc;
+    if (!parseXmlDocument(xmlText, &doc, nullptr)) {
+        if (outFound)
+            *outFound = false;
+        return false;
+    }
+    QVector<XmlPathSegment> segs;
+    if (!parseXmlPathSegments(path, &segs, nullptr) || segs.isEmpty()) {
+        if (outFound)
+            *outFound = false;
+        return false;
+    }
+    XmlDomNode *node = findOrCreateXmlNode(&doc.root, segs, false);
+    if (!node) {
+        if (outFound)
+            *outFound = false;
+        return true;
+    }
+    const QString attr = normalizeXmlAttrName(rawAttr);
+    if (!attr.isEmpty()) {
+        bool exists = false;
+        const QString v = node->attrValue(attr, &exists);
+        if (outFound)
+            *outFound = exists;
+        if (outVal)
+            *outVal = v;
+        return true;
+    }
+    if (outFound)
+        *outFound = true;
+    if (outVal)
+        *outVal = node->leafText();
+    return true;
+}
+
+bool looksLikeXmlContent(const QString &filePath, const QString &text)
+{
+    if (filePath.trimmed().toLower().endsWith(QStringLiteral(".xml")))
+        return true;
+    const QString t = text.trimmed();
+    return t.startsWith(QStringLiteral("<?xml")) || (t.startsWith(QLatin1Char('<')) && t.endsWith(QLatin1Char('>')));
+}
+
 } // namespace
 
 QString decodeBytesWithEncoding(const QByteArray &raw, const QString &encoding,
@@ -2134,6 +2605,17 @@ QVector<ConfigKeyEntry> inspectConfigFileKeys(const QString &filePath, QString *
     QString text;
     if (!readFileTextMaybePrivileged(filePath, runAsUser, runAsPassword, &text, error, encoding))
         return entries;
+    if (looksLikeXmlContent(filePath, text)) {
+        XmlDocumentInfo doc;
+        if (parseXmlDocument(text, &doc, error)) {
+            collectXmlEntriesRecursive(doc.root, QString(), &entries);
+            // 标记为 XML 条目，便于 UI 弹窗自动识别为 ConfigFileFormat::Xml
+            for (ConfigKeyEntry &e : entries)
+                e.section = QStringLiteral("xml:") + e.section;
+            return entries;
+        }
+        return entries;
+    }
     const QStringList lines = text.split(QLatin1Char('\n'));
     const bool looksLikeHosts = (QFileInfo(filePath).fileName().compare(QStringLiteral("hosts"), Qt::CaseInsensitive) == 0);
     QString curSec;
@@ -2204,6 +2686,112 @@ ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
         const QString expandedSec = expandPlanVariables(rule.section.trimmed(), lastExtractDir, planVars);
         const QString expandedKey = expandPlanVariables(rule.key.trimmed(), lastExtractDir, planVars);
         const QString expandedComment = formatCommentLine(expandPlanVariables(rule.comment, lastExtractDir, planVars));
+
+        // 多层级 XML 节点 / 属性修改（支持 XPath 风格路径、属性条件 [id="x"]、序号 [2]、节点文本与 @属性、注释节点）
+        if (rule.format == ConfigFileFormat::Xml) {
+            QString curXmlText = lines.join(QLatin1Char('\n'));
+            XmlDocumentInfo doc;
+            if (!parseXmlDocument(curXmlText, &doc, &res.error))
+                return res;
+
+            QVector<XmlPathSegment> segs;
+            if (!parseXmlPathSegments(expandedSec, &segs, &res.error))
+                return res;
+
+            if (rule.action == ConfigModifyAction::InsertComment) {
+                const QString cText = expandedVal.trimmed();
+                if (cText.isEmpty()) {
+                    res.error = QStringLiteral("规则 #%1 XML 注释内容不能为空").arg(ri + 1);
+                    return res;
+                }
+                XmlDomNode *targetParent = segs.isEmpty() ? &doc.root : findOrCreateXmlNode(&doc.root, segs, true);
+                bool existsAlready = false;
+                for (const XmlDomNode &ch : targetParent->children) {
+                    if (ch.kind == XmlDomNode::Kind::Comment && ch.text.trimmed() == cText) {
+                        existsAlready = true;
+                        break;
+                    }
+                }
+                if (!existsAlready) {
+                    XmlDomNode cm;
+                    cm.kind = XmlDomNode::Kind::Comment;
+                    cm.text = QLatin1Char(' ') + cText + QLatin1Char(' ');
+                    targetParent->children.append(cm);
+                    ++res.appliedRuleCount;
+                    res.changeDetails.append(QStringLiteral("XML 插入注释：<!-- %1 -->").arg(cText));
+                }
+            } else {
+                if (segs.isEmpty()) {
+                    res.error = QStringLiteral("规则 #%1 XML 节点路径不能为空（例如 Server/Service/Connector）").arg(ri + 1);
+                    return res;
+                }
+                const QString attrName = normalizeXmlAttrName(expandedKey);
+                XmlDomNode *parentNode = nullptr;
+                int childIdx = -1;
+                const bool createIfMissing = (rule.action == ConfigModifyAction::SetOrAdd);
+                XmlDomNode *node = findOrCreateXmlNode(&doc.root, segs, createIfMissing, &parentNode, &childIdx);
+
+                if (rule.action == ConfigModifyAction::DeleteKey) {
+                    if (node) {
+                        if (!attrName.isEmpty()) {
+                            if (node->removeAttr(attrName)) {
+                                ++res.appliedRuleCount;
+                                res.changeDetails.append(QStringLiteral("XML 删除属性：%1/@%2").arg(expandedSec, attrName));
+                            }
+                        } else if (parentNode && childIdx >= 0 && childIdx < parentNode->children.size()) {
+                            parentNode->children.removeAt(childIdx);
+                            ++res.appliedRuleCount;
+                            res.changeDetails.append(QStringLiteral("XML 删除节点：%1").arg(expandedSec));
+                        }
+                    }
+                } else if (!node) {
+                    res.error = QStringLiteral("规则 #%1 未找到 XML 节点（仅修改模式）：%2").arg(ri + 1).arg(expandedSec);
+                    return res;
+                } else {
+                    // 可选在目标节点上方插入 XML 注释 <!-- ... -->
+                    const QString rawCmt = expandPlanVariables(rule.comment, lastExtractDir, planVars).trimmed();
+                    if (!rawCmt.isEmpty() && parentNode && childIdx >= 0) {
+                        const bool prevSame = (childIdx > 0
+                                               && parentNode->children.at(childIdx - 1).kind == XmlDomNode::Kind::Comment
+                                               && parentNode->children.at(childIdx - 1).text.trimmed() == rawCmt);
+                        if (!prevSame) {
+                            XmlDomNode cm;
+                            cm.kind = XmlDomNode::Kind::Comment;
+                            cm.text = QLatin1Char(' ') + rawCmt + QLatin1Char(' ');
+                            parentNode->children.insert(childIdx, cm);
+                            node = &parentNode->children[childIdx + 1];
+                        }
+                    }
+                    if (!attrName.isEmpty()) {
+                        bool existed = false;
+                        const QString oldVal = node->attrValue(attrName, &existed);
+                        if (!existed && rule.action == ConfigModifyAction::UpdateOnly) {
+                            res.error = QStringLiteral("规则 #%1 XML 节点 %2 不存在属性 @%3（仅修改模式）")
+                                            .arg(ri + 1).arg(expandedSec, attrName);
+                            return res;
+                        }
+                        node->setAttr(attrName, expandedVal);
+                        ++res.appliedRuleCount;
+                        res.changeDetails.append(QStringLiteral("XML %1 %2/@%3：%4 → %5")
+                                                     .arg(existed ? QStringLiteral("修改") : QStringLiteral("新增"),
+                                                          expandedSec, attrName,
+                                                          existed ? oldVal : QStringLiteral("<无>"), expandedVal));
+                    } else {
+                        const QString oldVal = node->leafText();
+                        node->setLeafText(expandedVal);
+                        ++res.appliedRuleCount;
+                        res.changeDetails.append(QStringLiteral("XML 修改 %1：%2 → %3")
+                                                     .arg(expandedSec, oldVal.isEmpty() ? QStringLiteral("<空>") : oldVal, expandedVal));
+                    }
+                }
+            }
+
+            QString updatedXml = serializeXmlDocument(doc, QStringLiteral("\n"));
+            if (updatedXml.endsWith(QLatin1Char('\n')))
+                updatedXml.chop(1);
+            lines = updatedXml.split(QLatin1Char('\n'));
+            continue;
+        }
 
         // 独立注释行插入（幂等不重复插入；INI 格式可指定插入到对应 [Section] 下方）
         if (rule.action == ConfigModifyAction::InsertComment) {
@@ -2862,6 +3450,15 @@ QStringList preflightCheck(const DeployPlan &plan)
                 if (r.action == ConfigModifyAction::InsertComment) {
                     if (r.value.trimmed().isEmpty())
                         issues.append(QStringLiteral("%1：第 %2 条插入注释规则内容不能为空").arg(prefix).arg(ri + 1));
+                } else if (r.format == ConfigFileFormat::Xml) {
+                    if (r.section.trimmed().isEmpty()) {
+                        issues.append(QStringLiteral("%1：第 %2 条 XML 规则节点路径不能为空").arg(prefix).arg(ri + 1));
+                    } else {
+                        QVector<XmlPathSegment> segs;
+                        QString pErr;
+                        if (!parseXmlPathSegments(r.section.trimmed(), &segs, &pErr))
+                            issues.append(QStringLiteral("%1：第 %2 条 %3").arg(prefix).arg(ri + 1).arg(pErr));
+                    }
                 } else if (r.format == ConfigFileFormat::HostsMapping) {
                     if (r.key.trimmed().isEmpty())
                         issues.append(QStringLiteral("%1：第 %2 条 Hosts 规则主机名不能为空").arg(prefix).arg(ri + 1));
@@ -3965,7 +4562,66 @@ void verifyConfigStepRules(const FlattenedStep &fs,
             continue;
         }
 
-        if (r.action == ConfigModifyAction::InsertComment) {
+        if (r.format == ConfigFileFormat::Xml) {
+            if (r.action == ConfigModifyAction::InsertComment) {
+                const QString cText = expVal.trimmed();
+                item.sourcePath = QStringLiteral("xml:(注释)");
+                item.expectedDigest = QStringLiteral("<!-- %1 -->").arg(cText);
+                const bool found = content.contains(cText);
+                item.actualDigest = found ? item.expectedDigest : QStringLiteral("(缺失)");
+                if (found) {
+                    item.status = VerifyItemStatus::Pass;
+                    item.detail = QStringLiteral("XML 注释已存在");
+                    ++res->passCount;
+                } else {
+                    item.status = VerifyItemStatus::Missing;
+                    item.detail = QStringLiteral("未找到预期 XML 注释：%1").arg(cText);
+                    ++res->missingCount;
+                }
+            } else {
+                const QString attrName = normalizeXmlAttrName(expKey);
+                const QString tag = attrName.isEmpty() ? expSec : QStringLiteral("%1/@%2").arg(expSec, attrName);
+                item.sourcePath = tag;
+                QString actualVal;
+                bool found = false;
+                const bool parseOk = readXmlNodeValue(content, expSec, expKey, &actualVal, &found);
+                if (!parseOk) {
+                    item.status = VerifyItemStatus::Error;
+                    item.expectedDigest = expVal;
+                    item.actualDigest = QStringLiteral("(XML解析失败)");
+                    item.detail = QStringLiteral("目标 XML 文件解析失败");
+                    ++res->errorCount;
+                } else if (r.action == ConfigModifyAction::DeleteKey) {
+                    item.expectedDigest = QStringLiteral("(已删除)");
+                    item.actualDigest = found ? actualVal : QStringLiteral("(已删除)");
+                    if (!found) {
+                        item.status = VerifyItemStatus::Pass;
+                        item.detail = QStringLiteral("XML 项 %1 已成功删除").arg(tag);
+                        ++res->passCount;
+                    } else {
+                        item.status = VerifyItemStatus::Mismatch;
+                        item.detail = QStringLiteral("XML 项 %1 仍存在（当前值：%2）").arg(tag, actualVal);
+                        ++res->mismatchCount;
+                    }
+                } else {
+                    item.expectedDigest = expVal;
+                    item.actualDigest = found ? actualVal : QStringLiteral("(缺失)");
+                    if (found && actualVal == expVal) {
+                        item.status = VerifyItemStatus::Pass;
+                        item.detail = QStringLiteral("XML 项 %1 校验一致（%2）").arg(tag, actualVal);
+                        ++res->passCount;
+                    } else if (!found) {
+                        item.status = VerifyItemStatus::Missing;
+                        item.detail = QStringLiteral("XML 项 %1 缺失（期望：%2）").arg(tag, expVal);
+                        ++res->missingCount;
+                    } else {
+                        item.status = VerifyItemStatus::Mismatch;
+                        item.detail = QStringLiteral("XML 项 %1 不一致（期望：%2，实际：%3）").arg(tag, expVal, actualVal);
+                        ++res->mismatchCount;
+                    }
+                }
+            }
+        } else if (r.action == ConfigModifyAction::InsertComment) {
             const QString cLine = formatCommentLine(expVal);
             item.sourcePath = QStringLiteral("(注释行)");
             item.expectedDigest = cLine;
@@ -4182,7 +4838,7 @@ void verifyCrossFileSharedVariables(const QVector<QPair<FlattenedStep, QString>>
                     continue;
                 }
                 if (r.format != ConfigFileFormat::Ini && r.format != ConfigFileFormat::KeyValue
-                    && r.format != ConfigFileFormat::HostsMapping) {
+                    && r.format != ConfigFileFormat::HostsMapping && r.format != ConfigFileFormat::Xml) {
                     continue;
                 }
                 if (!r.value.contains(token))
@@ -4195,10 +4851,16 @@ void verifyCrossFileSharedVariables(const QVector<QPair<FlattenedStep, QString>>
                 const QString expSec = expandPlanVariables(r.section.trimmed(), pair.second, plan.variables);
                 const QString expKey = expandPlanVariables(r.key.trimmed(), pair.second, plan.variables);
                 rc.expectedVal = expandPlanVariables(r.value, pair.second, plan.variables);
-                rc.label = (r.format == ConfigFileFormat::HostsMapping)
-                    ? QStringLiteral("%1:hosts(%2)").arg(rc.fileName, expKey)
-                    : (expSec.isEmpty() ? QStringLiteral("%1:%2").arg(rc.fileName, expKey)
-                                        : QStringLiteral("%1:[%2]%3").arg(rc.fileName, expSec, expKey));
+                if (r.format == ConfigFileFormat::HostsMapping) {
+                    rc.label = QStringLiteral("%1:hosts(%2)").arg(rc.fileName, expKey);
+                } else if (r.format == ConfigFileFormat::Xml) {
+                    const QString attr = normalizeXmlAttrName(expKey);
+                    rc.label = attr.isEmpty() ? QStringLiteral("%1:%2").arg(rc.fileName, expSec)
+                                              : QStringLiteral("%1:%2/@%3").arg(rc.fileName, expSec, attr);
+                } else {
+                    rc.label = expSec.isEmpty() ? QStringLiteral("%1:%2").arg(rc.fileName, expKey)
+                                                : QStringLiteral("%1:[%2]%3").arg(rc.fileName, expSec, expKey);
+                }
 
                 if (fileExists) {
                     if (r.format == ConfigFileFormat::HostsMapping) {
@@ -4206,6 +4868,13 @@ void verifyCrossFileSharedVariables(const QVector<QPair<FlattenedStep, QString>>
                         if (readHostsIpForHostname(content, expKey, &actualIp)) {
                             rc.actualVal = actualIp;
                             rc.ok = (actualIp == rc.expectedVal);
+                        }
+                    } else if (r.format == ConfigFileFormat::Xml) {
+                        QString actualVal;
+                        bool found = false;
+                        if (readXmlNodeValue(content, expSec, expKey, &actualVal, &found) && found) {
+                            rc.actualVal = actualVal;
+                            rc.ok = (actualVal == rc.expectedVal);
                         }
                     } else {
                         const QStringList lines = content.split(QLatin1Char('\n'));

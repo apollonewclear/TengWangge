@@ -2296,6 +2296,133 @@ void UiTests::deploy_modifyConfigAndPlanVariables()
     QFile gfCheck(gbkPath);
     QVERIFY(gfCheck.open(QIODevice::ReadOnly));
     QCOMPARE(gfCheck.readAll(), gbkOrigBytes);
+
+    // 9. 多层级 XML（5 层嵌套、同名兄弟按属性 [id="primary"] 与序号 [2] 消歧、修改属性/文本/新增节点/插入注释/删除/校验/回退）
+    const QString xmlPath = dir.filePath(QStringLiteral("server_deep.xml"));
+    const QByteArray origXml =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        "<Platform>\n"
+        "  <!-- 保留原有注释 -->\n"
+        "  <Cluster>\n"
+        "    <Database>\n"
+        "      <Connection id=\"primary\" enabled=\"true\">\n"
+        "        <Host>10.0.0.1</Host>\n"
+        "        <Port>5236</Port>\n"
+        "      </Connection>\n"
+        "      <Connection id=\"standby\" enabled=\"false\">\n"
+        "        <Host>10.0.0.2</Host>\n"
+        "        <Port>5236</Port>\n"
+        "      </Connection>\n"
+        "    </Database>\n"
+        "    <Web>\n"
+        "      <Connector protocol=\"HTTP/1.1\" port=\"8080\" legacy=\"yes\"/>\n"
+        "    </Web>\n"
+        "  </Cluster>\n"
+        "</Platform>\n";
+    {
+        QFile xf(xmlPath);
+        QVERIFY(xf.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        xf.write(origXml);
+        xf.close();
+    }
+
+    // 9.1 从深层 XML 读取全部节点与属性（验证自动消歧生成 [id="primary"]）
+    const QVector<dep::ConfigKeyEntry> xmlKeys = dep::inspectConfigFileKeys(xmlPath);
+    QVERIFY(xmlKeys.size() >= 8);
+    bool foundPrimaryHost = false;
+    bool foundHttpPort = false;
+    for (const dep::ConfigKeyEntry &e : xmlKeys) {
+        if (e.section == QStringLiteral("xml:Platform/Cluster/Database/Connection[id=\"primary\"]/Host")
+            && e.key.isEmpty() && e.currentValue == QStringLiteral("10.0.0.1")) {
+            foundPrimaryHost = true;
+        }
+        if (e.section == QStringLiteral("xml:Platform/Cluster/Web/Connector")
+            && e.key == QStringLiteral("@port") && e.currentValue == QStringLiteral("8080")) {
+            foundHttpPort = true;
+        }
+    }
+    QVERIFY(foundPrimaryHost);
+    QVERIFY(foundHttpPort);
+
+    // 9.2 构造 6 条多层级 XML 规则
+    dep::ConfigModifyRule xr1;
+    xr1.format = dep::ConfigFileFormat::Xml;
+    xr1.action = dep::ConfigModifyAction::SetOrAdd;
+    xr1.section = QStringLiteral("Platform/Cluster/Database/Connection[id=\"primary\"]/Host");
+    xr1.value = QStringLiteral("${NODE_IP}");
+
+    dep::ConfigModifyRule xr2;
+    xr2.format = dep::ConfigFileFormat::Xml;
+    xr2.action = dep::ConfigModifyAction::SetOrAdd;
+    xr2.section = QStringLiteral("Platform/Cluster/Database/Connection[2]/Port");
+    xr2.value = QStringLiteral("5237");
+
+    dep::ConfigModifyRule xr3;
+    xr3.format = dep::ConfigFileFormat::Xml;
+    xr3.action = dep::ConfigModifyAction::UpdateOnly;
+    xr3.section = QStringLiteral("Platform/Cluster/Web/Connector[protocol=\"HTTP/1.1\"]");
+    xr3.key = QStringLiteral("@port");
+    xr3.value = QStringLiteral("${SVC_PORT}");
+    xr3.comment = QStringLiteral("修改HTTP服务端口");
+
+    dep::ConfigModifyRule xr4;
+    xr4.format = dep::ConfigFileFormat::Xml;
+    xr4.action = dep::ConfigModifyAction::DeleteKey;
+    xr4.section = QStringLiteral("Platform/Cluster/Web/Connector[protocol=\"HTTP/1.1\"]");
+    xr4.key = QStringLiteral("@legacy");
+
+    dep::ConfigModifyRule xr5;
+    xr5.format = dep::ConfigFileFormat::Xml;
+    xr5.action = dep::ConfigModifyAction::SetOrAdd;
+    xr5.section = QStringLiteral("Platform/Cluster/Monitor/Alert/Enabled");
+    xr5.value = QStringLiteral("true");
+
+    dep::ConfigModifyRule xr6;
+    xr6.format = dep::ConfigFileFormat::Xml;
+    xr6.action = dep::ConfigModifyAction::InsertComment;
+    xr6.section = QStringLiteral("Platform/Cluster/Database");
+    xr6.value = QStringLiteral("双活数据库节点配置");
+
+    dep::DeployStep xmlStep;
+    xmlStep.id = QStringLiteral("xml1");
+    xmlStep.name = QStringLiteral("修改多层级 XML 配置");
+    xmlStep.type = dep::StepType::ModifyConfig;
+    xmlStep.targetPath = xmlPath;
+    xmlStep.configRules = {xr1, xr2, xr3, xr4, xr5, xr6};
+
+    dep::DeployPlan xmlPlan;
+    xmlPlan.id = QStringLiteral("xml-plan");
+    xmlPlan.name = QStringLiteral("深层XML测试");
+    xmlPlan.variables = vars;
+    xmlPlan.steps = {xmlStep};
+    QVERIFY(dep::preflightCheck(xmlPlan).isEmpty());
+
+    const dep::ConfigPreviewResult xPrev = dep::previewConfigModification(xmlPath, xmlStep.configRules, QString(), vars);
+    QVERIFY2(xPrev.ok, qPrintable(xPrev.error));
+    QCOMPARE(xPrev.appliedRuleCount, 6);
+    QVERIFY(xPrev.afterText.contains(QStringLiteral("保留原有注释")));
+    QVERIFY(xPrev.afterText.contains(QStringLiteral("修改HTTP服务端口")));
+    QVERIFY(xPrev.afterText.contains(QStringLiteral("双活数据库节点配置")));
+    QVERIFY(xPrev.afterText.contains(QStringLiteral("10.20.30.40")));
+    QVERIFY(xPrev.afterText.contains(QStringLiteral("port=\"8443\"")));
+    QVERIFY(!xPrev.afterText.contains(QStringLiteral("legacy=\"yes\"")));
+    QVERIFY(xPrev.afterText.contains(QStringLiteral("<Enabled>true</Enabled>")));
+
+    dep::StepExecutionRecord xRec = dep::executeStep(
+        xmlStep, 0, QString(), bakDir, {}, {}, QStringLiteral("1"), QString(), QString(), true, vars);
+    QCOMPARE(xRec.state, dep::StepRunState::Success);
+
+    const dep::VerifyResult xVerify = dep::verifyFullPlan(xmlPlan);
+    QCOMPARE(xVerify.mismatchCount, 0);
+    QCOMPARE(xVerify.missingCount, 0);
+    QCOMPARE(xVerify.errorCount, 0);
+    QCOMPARE(xVerify.passCount, 6);
+
+    // 事务回退字节级还原原始 XML
+    QVERIFY(dep::rollbackStep(&xRec));
+    QFile xfCheck(xmlPath);
+    QVERIFY(xfCheck.open(QIODevice::ReadOnly));
+    QCOMPARE(xfCheck.readAll(), origXml);
 }
 
 void UiTests::deploy_crossFileConsistencyAndSqlExecution()

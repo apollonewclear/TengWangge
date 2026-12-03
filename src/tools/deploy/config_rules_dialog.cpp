@@ -175,14 +175,19 @@ ConfigRulesDialog::ConfigRulesDialog(const QString &targetFilePath,
     m_formatCombo->addItem(dep::configFormatName(dep::ConfigFileFormat::Ini), static_cast<int>(dep::ConfigFileFormat::Ini));
     m_formatCombo->addItem(dep::configFormatName(dep::ConfigFileFormat::KeyValue), static_cast<int>(dep::ConfigFileFormat::KeyValue));
     m_formatCombo->addItem(dep::configFormatName(dep::ConfigFileFormat::HostsMapping), static_cast<int>(dep::ConfigFileFormat::HostsMapping));
+    m_formatCombo->addItem(dep::configFormatName(dep::ConfigFileFormat::Xml), static_cast<int>(dep::ConfigFileFormat::Xml));
     m_formatCombo->addItem(dep::configFormatName(dep::ConfigFileFormat::TextReplace), static_cast<int>(dep::ConfigFileFormat::TextReplace));
     m_formatCombo->addItem(dep::configFormatName(dep::ConfigFileFormat::RegexReplace), static_cast<int>(dep::ConfigFileFormat::RegexReplace));
 
-    // 若目标文件名为 hosts，默认预选 Hosts/TAB 映射格式
+    // 按目标文件名自动预选合适格式（hosts -> HostsMapping，*.xml -> Xml）
     if (QFileInfo(targetFilePath).fileName().compare(QStringLiteral("hosts"), Qt::CaseInsensitive) == 0) {
         const int hIdx = m_formatCombo->findData(static_cast<int>(dep::ConfigFileFormat::HostsMapping));
         if (hIdx >= 0)
             m_formatCombo->setCurrentIndex(hIdx);
+    } else if (targetFilePath.trimmed().toLower().endsWith(QStringLiteral(".xml"))) {
+        const int xIdx = m_formatCombo->findData(static_cast<int>(dep::ConfigFileFormat::Xml));
+        if (xIdx >= 0)
+            m_formatCombo->setCurrentIndex(xIdx);
     }
 
     m_actionCombo = new QComboBox;
@@ -447,16 +452,22 @@ void ConfigRulesDialog::updateFormFieldLabels()
     const bool isDelete = (act == dep::ConfigModifyAction::DeleteKey);
 
     if (isComment) {
-        const bool showSec = (fmt == dep::ConfigFileFormat::Ini);
+        const bool showSec = (fmt == dep::ConfigFileFormat::Ini || fmt == dep::ConfigFileFormat::Xml);
         m_secLabel->setVisible(showSec);
         m_secEdit->setVisible(showSec);
-        m_secLabel->setText(QStringLiteral("插入到 [Section]:"));
-        m_secEdit->setPlaceholderText(QStringLiteral("可选：INI 节名，留空则插入到文件末尾"));
+        m_secLabel->setText(fmt == dep::ConfigFileFormat::Xml
+                                ? QStringLiteral("插入到父节点路径:")
+                                : QStringLiteral("插入到 [Section]:"));
+        m_secEdit->setPlaceholderText(fmt == dep::ConfigFileFormat::Xml
+                                          ? QStringLiteral("可选：如 Config/Database，留空则插在根层级")
+                                          : QStringLiteral("可选：INI 节名，留空则插入到文件末尾"));
         m_keyLabel->setVisible(false);
         m_keyEdit->setVisible(false);
         m_valLabel->setText(QStringLiteral("注释行内容:"));
         m_valEdit->setEnabled(true);
-        m_valEdit->setPlaceholderText(QStringLiteral("输入注释内容（如：# 平台集群节点配置，不写 # 将自动补齐）"));
+        m_valEdit->setPlaceholderText(fmt == dep::ConfigFileFormat::Xml
+                                          ? QStringLiteral("输入 XML 注释内容（自动输出 <!-- 内容 -->）")
+                                          : QStringLiteral("输入注释内容（如：# 平台集群节点配置，不写 # 将自动补齐）"));
         m_commentLabel->setVisible(false);
         m_commentEdit->setVisible(false);
         return;
@@ -464,10 +475,23 @@ void ConfigRulesDialog::updateFormFieldLabels()
 
     m_commentLabel->setVisible(!isDelete && (fmt == dep::ConfigFileFormat::Ini
                                              || fmt == dep::ConfigFileFormat::KeyValue
-                                             || fmt == dep::ConfigFileFormat::HostsMapping));
+                                             || fmt == dep::ConfigFileFormat::HostsMapping
+                                             || fmt == dep::ConfigFileFormat::Xml));
     m_commentEdit->setVisible(m_commentLabel->isVisible());
 
-    if (fmt == dep::ConfigFileFormat::HostsMapping) {
+    if (fmt == dep::ConfigFileFormat::Xml) {
+        m_secLabel->setVisible(true);
+        m_secEdit->setVisible(true);
+        m_secLabel->setText(QStringLiteral("XML 节点路径:"));
+        m_secEdit->setPlaceholderText(QStringLiteral("多层路径如 Server/Service/Connector[protocol=\"HTTP/1.1\"] 或 Config/Db/Connection[2]/Host"));
+        m_keyLabel->setVisible(true);
+        m_keyEdit->setVisible(true);
+        m_keyLabel->setText(QStringLiteral("属性名 (可选):"));
+        m_keyEdit->setPlaceholderText(QStringLiteral("修改属性填 @port 或 port；修改节点文本内容请留空"));
+        m_valLabel->setText(QStringLiteral("目标值:"));
+        m_valEdit->setEnabled(!isDelete);
+        m_valEdit->setPlaceholderText(QStringLiteral("输入节点文本或属性目标值，支持 ${VAR} 共享变量"));
+    } else if (fmt == dep::ConfigFileFormat::HostsMapping) {
         m_secLabel->setVisible(true);
         m_secEdit->setVisible(true);
         m_secLabel->setText(QStringLiteral("分隔符:"));
@@ -526,9 +550,22 @@ void ConfigRulesDialog::updateRulePreview()
 
     QString preview;
     if (r.action == dep::ConfigModifyAction::InsertComment) {
-        preview = QStringLiteral("落盘预览：%1").arg(normalizeCommentForDisplay(expVal));
+        preview = (r.format == dep::ConfigFileFormat::Xml)
+            ? QStringLiteral("落盘预览：<!-- %1 -->").arg(expVal.trimmed())
+            : QStringLiteral("落盘预览：%1").arg(normalizeCommentForDisplay(expVal));
     } else if (r.action == dep::ConfigModifyAction::DeleteKey) {
-        preview = QStringLiteral("落盘预览：删除 %1").arg(expKey.isEmpty() ? r.section : expKey);
+        preview = QStringLiteral("落盘预览：删除 %1").arg(expKey.isEmpty() ? r.section : (r.section + QLatin1Char('/') + expKey));
+    } else if (r.format == dep::ConfigFileFormat::Xml) {
+        const QString xmlCmt = r.comment.trimmed().isEmpty()
+            ? QString()
+            : QStringLiteral("<!-- %1 -->  ↵  ").arg(dep::expandPlanVariables(r.comment.trimmed(), m_lastExtractDir, m_planVars));
+        QString attr = expKey.trimmed();
+        if (attr.startsWith(QLatin1Char('@')))
+            attr.remove(0, 1);
+        if (!attr.isEmpty())
+            preview = QStringLiteral("落盘预览：%1%2/@%3 = \"%4\"").arg(xmlCmt, r.section.trimmed(), attr, expVal);
+        else
+            preview = QStringLiteral("落盘预览：%1<%2>%3</>").arg(xmlCmt, r.section.trimmed(), expVal);
     } else if (r.format == dep::ConfigFileFormat::HostsMapping) {
         const QString sep = (r.section == QStringLiteral(" ")) ? QStringLiteral(" ") : QStringLiteral("<TAB>");
         preview = QStringLiteral("落盘预览：%1%2%3%4").arg(cmtPrefix, expVal, sep, expKey);
@@ -565,21 +602,43 @@ void ConfigRulesDialog::importKeysFromTargetFile()
 
     QDialog pickDlg(this);
     pickDlg.setWindowTitle(QStringLiteral("选择要修改的配置项（共 %1 项）").arg(keys.size()));
-    pickDlg.resize(620, 440);
+    pickDlg.resize(740, 480);
     auto *lay = new QVBoxLayout(&pickDlg);
-    lay->addWidget(ui::makeLabel(QStringLiteral("勾选需要修改的配置项或 Hosts 映射，导入后可在下方表单中修改目标值："), "hint"));
+    lay->addWidget(ui::makeLabel(QStringLiteral("勾选需要修改的配置项、Hosts 映射或 XML 节点/属性，导入后可在下方表单中修改目标值："), "hint"));
+
+    auto *filterEdit = new QLineEdit;
+    filterEdit->setPlaceholderText(QStringLiteral("输入关键字快速检索节点路径、键名、属性或当前值..."));
+    filterEdit->setClearButtonEnabled(true);
+    lay->addWidget(filterEdit);
+
     auto *list = new QListWidget;
     for (const dep::ConfigKeyEntry &k : keys) {
-        const QString label = (k.section == QLatin1String("hosts"))
-            ? QStringLiteral("[hosts] %1<TAB>%2").arg(k.currentValue, k.key)
-            : (k.section.isEmpty()
-                   ? QStringLiteral("%1 = %2").arg(k.key, k.currentValue)
-                   : QStringLiteral("[%1] %2 = %3").arg(k.section, k.key, k.currentValue));
+        QString label;
+        if (k.section.startsWith(QStringLiteral("xml:"))) {
+            const QString xmlPath = k.section.mid(4);
+            label = k.key.isEmpty()
+                ? QStringLiteral("[XML] %1  =  %2").arg(xmlPath, k.currentValue)
+                : QStringLiteral("[XML] %1/%2  =  %3").arg(xmlPath, k.key, k.currentValue);
+        } else if (k.section == QLatin1String("hosts")) {
+            label = QStringLiteral("[hosts] %1<TAB>%2").arg(k.currentValue, k.key);
+        } else {
+            label = k.section.isEmpty()
+                ? QStringLiteral("%1 = %2").arg(k.key, k.currentValue)
+                : QStringLiteral("[%1] %2 = %3").arg(k.section, k.key, k.currentValue);
+        }
         auto *it = new QListWidgetItem(label, list);
         it->setFlags(it->flags() | Qt::ItemIsUserCheckable);
         it->setCheckState(Qt::Unchecked);
     }
     lay->addWidget(list, 1);
+
+    connect(filterEdit, &QLineEdit::textChanged, &pickDlg, [list](const QString &kw) {
+        const QString q = kw.trimmed();
+        for (int i = 0; i < list->count(); ++i) {
+            QListWidgetItem *it = list->item(i);
+            it->setHidden(!q.isEmpty() && !it->text().contains(q, Qt::CaseInsensitive));
+        }
+    });
 
     auto *btns = new QHBoxLayout;
     btns->addStretch(1);
@@ -598,7 +657,10 @@ void ConfigRulesDialog::importKeysFromTargetFile()
             const dep::ConfigKeyEntry &k = keys.at(i);
             dep::ConfigModifyRule r;
             r.enabled = true;
-            if (k.section == QLatin1String("hosts")) {
+            if (k.section.startsWith(QStringLiteral("xml:"))) {
+                r.format = dep::ConfigFileFormat::Xml;
+                r.section = k.section.mid(4);
+            } else if (k.section == QLatin1String("hosts")) {
                 r.format = dep::ConfigFileFormat::HostsMapping;
                 r.section = QString(); // 默认 TAB
             } else {
@@ -645,7 +707,9 @@ void ConfigRulesDialog::importCsv()
         dep::ConfigModifyRule r;
         r.enabled = true;
         const QString fmt = cols.at(0).trimmed().toLower();
-        if (fmt.contains(QStringLiteral("host")))
+        if (fmt.contains(QStringLiteral("xml")))
+            r.format = dep::ConfigFileFormat::Xml;
+        else if (fmt.contains(QStringLiteral("host")))
             r.format = dep::ConfigFileFormat::HostsMapping;
         else if (fmt.contains(QStringLiteral("kv")) || fmt.contains(QStringLiteral("key")))
             r.format = dep::ConfigFileFormat::KeyValue;
