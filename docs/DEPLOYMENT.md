@@ -92,6 +92,6 @@ cd TengWangge-0.1.0-kylin-<arch>
 
 | 产物 | 架构 | SHA-256 | 验证状态 |
 | --- | --- | --- | --- |
-| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `0e1aa191f37c5ce753e2e4114d957d29d67b89f18ef7457fe92398b00bd3ce78` | KylinSec 3.5 双模式 + `fcitx-qt5` + 内置 `share/showcase` 语音导览与离线演示页 + 全量 CTest 通过 |
-| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `be4a1599e9c082703fe15887fd97685f1694c6077588e0a295fdaf53c2e513b3` | KylinSec 3.5 系统 Qt5 实测通过 |
-| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `31467093649945e8f12798f3ffc1ad719e46900f40a1dfc7ea3ed0da19ef03fc` | openEuler 22.03 ARM64 + `fcitx-qt5` + 内置 `share/showcase` 语音导览资源 + 0 missing libs 通过 |
+| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `9c91414d9d108d8efc72ed4251d63854038bcc06711d494751b910534ce60364` | KylinSec 3.5 双模式 + `fcitx-qt5` + Beyond Compare 虚拟占位行 1:1 严格对齐滚动 + 全量 CTest 通过 |
+| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `67c621a871e85f683ca6ad7c60857ef79565b5dd3639032b441c7e97ed49628c` | KylinSec 3.5 系统 Qt5 实测通过 |
+| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `75f013c1239f424ab98d82ca550354ebb4bb0255c809591036e1f320069d6d4f` | openEuler 22.03 ARM64 + `fcitx-qt5` + `share/showcase` + 0 missing libs 通过 |

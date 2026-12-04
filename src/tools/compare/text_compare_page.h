@@ -60,6 +60,11 @@ public:
     QString rightText() const;
     QString leftMd5() const { return m_leftMd5; }
     QString rightMd5() const { return m_rightMd5; }
+    int leftVisualBlockCount() const;
+    int rightVisualBlockCount() const;
+    int leftVerticalScrollValue() const;
+    int rightVerticalScrollValue() const;
+    void scrollBothToRow(int rowIdx0Based);
 
 protected:
     void dragEnterEvent(QDragEnterEvent *event) override;
@@ -73,6 +78,8 @@ private:
     void showHistoryMenu();
     void exportReport();
     void applyHighlights();
+    void updateOverviewViewport();
+    void updateCurrentRowDetail(int alignedRow);
     void rebuildDiffOnlyTable();
     void updateHunkCounter();
     void updateDirtyLabels();
@@ -83,10 +90,12 @@ private:
     QString m_leftMd5;
     QString m_rightMd5;
     int m_currentHunk = -1;
+    int m_currentRow = -1;
     bool m_leftDirty = false;
     bool m_rightDirty = false;
     bool m_suppressEditSignal = false;
     bool m_syncingScroll = false;
+    bool m_syncingCursor = false;
     cmp::TextEncoding m_leftDetectedEnc = cmp::TextEncoding::Utf8;
     cmp::TextEncoding m_rightDetectedEnc = cmp::TextEncoding::Utf8;
 
@@ -122,6 +131,10 @@ private:
     DiffCodeEditor *m_leftEditor = nullptr;
     DiffCodeEditor *m_rightEditor = nullptr;
     DiffOverviewBar *m_overviewBar = nullptr;
+    QLabel *m_detailLeftNo = nullptr;
+    QLabel *m_detailRightNo = nullptr;
+    QPlainTextEdit *m_detailLeft = nullptr;
+    QPlainTextEdit *m_detailRight = nullptr;
     QString m_preSampleLeftPath;
     QString m_preSampleRightPath;
     QString m_preSampleLeftText;

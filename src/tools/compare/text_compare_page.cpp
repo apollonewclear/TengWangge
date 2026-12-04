@@ -38,8 +38,15 @@
 namespace tw {
 
 // ============================================================================
-// 带行号边栏的等宽代码编辑器
+// 带真实行号边栏 + 虚拟占位对齐行的 Beyond Compare 风格代码编辑器
 // ============================================================================
+
+struct DiffBlockData final : public QTextBlockUserData
+{
+    int realLineNo = 0; // 1-based 真实文件行号；0 表示对齐虚拟占位空行
+    bool isFiller = false;
+    cmp::DiffRowKind kind = cmp::DiffRowKind::Equal;
+};
 
 class DiffCodeEditor final : public QPlainTextEdit
 {
@@ -63,23 +70,112 @@ public:
     int gutterWidth() const
     {
         int digits = 2;
-        int maxVal = qMax(1, blockCount());
+        int maxVal = qMax(1, qMax(blockCount(), m_maxRealLineNo));
         while (maxVal >= 100) {
             maxVal /= 10;
             ++digits;
         }
-        return 10 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits;
+        // 额外留出 4px 供右侧差异色条使用（对齐 Beyond Compare）
+        return 14 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits;
     }
 
-    void scrollToLine(int lineNo1Based)
+    void setRawText(const QString &text)
     {
-        if (lineNo1Based < 1)
+        m_maxRealLineNo = 0;
+        QPlainTextEdit::setPlainText(text);
+        updateGutterWidth();
+    }
+
+    void setAlignedRows(const QVector<cmp::DiffRow> &rows, bool isLeft)
+    {
+        QStringList visualLines;
+        visualLines.reserve(rows.size());
+        m_maxRealLineNo = 0;
+        for (const cmp::DiffRow &r : rows) {
+            const int ln = isLeft ? r.leftLineNo : r.rightLineNo;
+            if (ln > m_maxRealLineNo)
+                m_maxRealLineNo = ln;
+            visualLines.append(ln > 0 ? (isLeft ? r.leftText : r.rightText) : QString());
+        }
+        QPlainTextEdit::setPlainText(visualLines.join(QLatin1Char('\n')));
+
+        QTextBlock blk = document()->begin();
+        for (int i = 0; i < rows.size() && blk.isValid(); ++i, blk = blk.next()) {
+            const cmp::DiffRow &r = rows.at(i);
+            const int ln = isLeft ? r.leftLineNo : r.rightLineNo;
+            auto *data = new DiffBlockData;
+            data->realLineNo = ln;
+            data->isFiller = (ln <= 0);
+            data->kind = r.kind;
+            blk.setUserData(data);
+        }
+        updateGutterWidth();
+        m_gutter->update();
+        viewport()->update();
+    }
+
+    QString extractRealText() const
+    {
+        QStringList out;
+        bool hasAnyUserData = false;
+        for (QTextBlock blk = document()->begin(); blk.isValid(); blk = blk.next()) {
+            const auto *bd = static_cast<const DiffBlockData *>(blk.userData());
+            if (bd)
+                hasAnyUserData = true;
+            if (bd && bd->isFiller && blk.text().isEmpty())
+                continue;
+            out.append(blk.text());
+        }
+        if (!hasAnyUserData)
+            return toPlainText();
+        return out.join(QLatin1Char('\n'));
+    }
+
+    int realLineAtBlock(int blockNum) const
+    {
+        const QTextBlock blk = document()->findBlockByNumber(blockNum);
+        if (!blk.isValid())
+            return 0;
+        const auto *bd = static_cast<const DiffBlockData *>(blk.userData());
+        return bd ? bd->realLineNo : (blockNum + 1);
+    }
+
+    int blockForRealLine(int realLine1Based) const
+    {
+        if (realLine1Based <= 0)
+            return 0;
+        for (QTextBlock blk = document()->begin(); blk.isValid(); blk = blk.next()) {
+            const auto *bd = static_cast<const DiffBlockData *>(blk.userData());
+            if (bd && bd->realLineNo == realLine1Based)
+                return blk.blockNumber();
+        }
+        return qBound(0, realLine1Based - 1, qMax(0, blockCount() - 1));
+    }
+
+    void scrollToAlignedRow(int rowIdx0Based, bool center = true)
+    {
+        if (blockCount() <= 0)
             return;
-        const QTextBlock blk = document()->findBlockByNumber(lineNo1Based - 1);
+        const int clamped = qBound(0, rowIdx0Based, blockCount() - 1);
+        const QTextBlock blk = document()->findBlockByNumber(clamped);
         if (!blk.isValid())
             return;
         setTextCursor(QTextCursor(blk));
-        centerCursor();
+        if (center)
+            centerCursor();
+        else
+            ensureCursorVisible();
+    }
+
+    int firstVisibleRowIndex() const
+    {
+        return firstVisibleBlock().isValid() ? firstVisibleBlock().blockNumber() : 0;
+    }
+
+    int visibleRowSpan() const
+    {
+        const int lh = qMax(1, fontMetrics().lineSpacing());
+        return qMax(1, viewport()->height() / lh);
     }
 
 protected:
@@ -88,6 +184,36 @@ protected:
         QPlainTextEdit::resizeEvent(event);
         const QRect cr = contentsRect();
         m_gutter->setGeometry(QRect(cr.left(), cr.top(), gutterWidth(), cr.height()));
+    }
+
+    void paintEvent(QPaintEvent *event) override
+    {
+        QPlainTextEdit::paintEvent(event);
+
+        // 在虚拟占位对齐行上绘制 Beyond Compare 风格斜纹填充，直观区分“真实空行”与“对齐占位行”
+        QPainter p(viewport());
+        p.setClipRect(event->rect());
+        QPen hatchPen(QColor(0xc2, 0xcc, 0xda, 130), 1);
+        p.setPen(hatchPen);
+
+        QTextBlock block = firstVisibleBlock();
+        int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
+        int bottom = top + qRound(blockBoundingRect(block).height());
+        const int vw = viewport()->width();
+
+        while (block.isValid() && top <= event->rect().bottom()) {
+            if (block.isVisible() && bottom >= event->rect().top()) {
+                const auto *bd = static_cast<const DiffBlockData *>(block.userData());
+                if (bd && bd->isFiller && block.text().isEmpty()) {
+                    const int h = bottom - top;
+                    for (int x = -h; x < vw + h; x += 10)
+                        p.drawLine(x, bottom, x + h, top);
+                }
+            }
+            block = block.next();
+            top = bottom;
+            bottom = top + qRound(blockBoundingRect(block).height());
+        }
     }
 
 private:
@@ -135,12 +261,32 @@ private:
         int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
         int bottom = top + qRound(blockBoundingRect(block).height());
 
-        p.setPen(theme.textMuted);
         p.setFont(font());
         while (block.isValid() && top <= event->rect().bottom()) {
             if (block.isVisible() && bottom >= event->rect().top()) {
-                p.drawText(0, top, m_gutter->width() - 5, fontMetrics().height(),
-                           Qt::AlignRight | Qt::AlignVCenter, QString::number(blockNumber + 1));
+                const auto *bd = static_cast<const DiffBlockData *>(block.userData());
+                const bool isFiller = (bd && bd->isFiller && block.text().isEmpty());
+                const int h = bottom - top;
+
+                if (bd && bd->kind != cmp::DiffRowKind::Equal) {
+                    QColor barCol;
+                    if (bd->kind == cmp::DiffRowKind::Changed)
+                        barCol = QColor(0xe0, 0x48, 0x48);
+                    else if (bd->kind == cmp::DiffRowKind::LeftOnly)
+                        barCol = QColor(0x25, 0x78, 0xb5);
+                    else
+                        barCol = QColor(0xee, 0x78, 0x1f);
+                    p.fillRect(QRect(m_gutter->width() - 4, top, 3, h), barCol);
+                }
+
+                if (isFiller) {
+                    p.fillRect(QRect(0, top, m_gutter->width() - 4, h), QColor(0xeb, 0xef, 0xf5, 160));
+                } else {
+                    const int displayNo = (bd && bd->realLineNo > 0) ? bd->realLineNo : (blockNumber + 1);
+                    p.setPen(theme.textMuted);
+                    p.drawText(0, top, m_gutter->width() - 7, fontMetrics().height(),
+                               Qt::AlignRight | Qt::AlignVCenter, QString::number(displayNo));
+                }
             }
             block = block.next();
             top = bottom;
@@ -150,10 +296,11 @@ private:
     }
 
     Gutter *m_gutter = nullptr;
+    int m_maxRealLineNo = 0;
 };
 
 // ============================================================================
-// 中央差异缩略条
+// 中央差异缩略条（带实时视口滑块与拖拽定位，对齐 Beyond Compare）
 // ============================================================================
 
 class DiffOverviewBar final : public QWidget
@@ -162,15 +309,22 @@ public:
     explicit DiffOverviewBar(QWidget *parent = nullptr)
         : QWidget(parent)
     {
-        setFixedWidth(14);
+        setFixedWidth(16);
         setCursor(Qt::PointingHandCursor);
-        setToolTip(QStringLiteral("点击跳转到对应差异位置"));
+        setToolTip(QStringLiteral("点击或拖动跳转到对应差异位置（蓝框为当前可视区域）"));
     }
 
     void setDiff(const cmp::TextDiffResult *diff, int activeHunk)
     {
         m_diff = diff;
         m_activeHunk = activeHunk;
+        update();
+    }
+
+    void setViewportRange(int firstRow, int visibleRows)
+    {
+        m_visibleFirst = firstRow;
+        m_visibleCount = visibleRows;
         update();
     }
 
@@ -214,20 +368,42 @@ protected:
             p.setPen(QPen(theme.text, 1));
             p.drawRect(QRect(1, y, width() - 3, barH));
         }
+
+        // 当前可视视口范围半透明滑块
+        if (m_visibleCount > 0) {
+            const int vy = 2 + qRound(h * qBound(0, m_visibleFirst, total - 1) / total);
+            const int vh = qBound(10, qRound(h * m_visibleCount / total), qMax(10, height() - 4));
+            p.fillRect(QRect(1, vy, width() - 2, qMin(vh, height() - 2 - vy)), QColor(0x25, 0x78, 0xb5, 52));
+            p.setPen(QPen(QColor(0x25, 0x78, 0xb5, 190), 1));
+            p.drawRect(QRect(1, vy, width() - 3, qMin(vh, height() - 3 - vy)));
+        }
     }
 
     void mousePressEvent(QMouseEvent *event) override
     {
+        jumpAtY(event->pos().y());
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (event->buttons() & Qt::LeftButton)
+            jumpAtY(event->pos().y());
+    }
+
+private:
+    void jumpAtY(int y)
+    {
         if (!m_diff || m_diff->rows.isEmpty() || !onRowClicked)
             return;
-        const int idx = qBound(0, event->pos().y() * m_diff->rows.size() / qMax(1, height()),
+        const int idx = qBound(0, y * m_diff->rows.size() / qMax(1, height()),
                                m_diff->rows.size() - 1);
         onRowClicked(idx);
     }
 
-private:
     const cmp::TextDiffResult *m_diff = nullptr;
     int m_activeHunk = -1;
+    int m_visibleFirst = 0;
+    int m_visibleCount = 0;
 };
 
 namespace {
@@ -391,7 +567,11 @@ TextComparePage::TextComparePage(const ToolServices &services, QWidget *parent)
     m_viewStack = new QStackedWidget;
 
     auto *sideBySideWidget = new QWidget;
-    auto *sideLayout = new QHBoxLayout(sideBySideWidget);
+    auto *sideOuterLayout = new QVBoxLayout(sideBySideWidget);
+    sideOuterLayout->setContentsMargins(0, 0, 0, 0);
+    sideOuterLayout->setSpacing(4);
+
+    auto *sideLayout = new QHBoxLayout;
     sideLayout->setContentsMargins(0, 0, 0, 0);
     sideLayout->setSpacing(4);
 
@@ -428,17 +608,60 @@ TextComparePage::TextComparePage(const ToolServices &services, QWidget *parent)
             return;
         const cmp::DiffRow &r = m_diff.rows.at(rowIdx);
         if (r.hunkIndex >= 0) {
-            jumpToHunk(r.hunkIndex);
-        } else {
-            if (r.leftLineNo > 0)
-                m_leftEditor->scrollToLine(r.leftLineNo);
-            if (r.rightLineNo > 0)
-                m_rightEditor->scrollToLine(r.rightLineNo);
+            m_currentHunk = r.hunkIndex;
+            updateHunkCounter();
         }
+        scrollBothToRow(rowIdx);
     };
 
     sideLayout->addWidget(editorSplit, 1);
     sideLayout->addWidget(m_overviewBar);
+    sideOuterLayout->addLayout(sideLayout, 1);
+
+    // Beyond Compare 经典底部双行字符级细节对比栏（将当前光标所在左右两行上下紧挨对齐展示）
+    auto *detailFrame = new QFrame;
+    detailFrame->setFrameShape(QFrame::StyledPanel);
+    auto *detailGrid = new QVBoxLayout(detailFrame);
+    detailGrid->setContentsMargins(6, 3, 6, 3);
+    detailGrid->setSpacing(2);
+
+    auto makeDetailLineEdit = []() {
+        auto *ed = new QPlainTextEdit;
+        ed->setReadOnly(true);
+        ed->setLineWrapMode(QPlainTextEdit::NoWrap);
+        ed->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        ed->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        QFont f = ed->font();
+        f.setFamily(QStringLiteral("DejaVu Sans Mono"));
+        f.setStyleHint(QFont::Monospace);
+        f.setPixelSize(12);
+        ed->setFont(f);
+        ed->setFixedHeight(22);
+        ed->setFrameShape(QFrame::NoFrame);
+        return ed;
+    };
+
+    auto *dLeftRow = new QHBoxLayout;
+    dLeftRow->setContentsMargins(0, 0, 0, 0);
+    dLeftRow->setSpacing(6);
+    m_detailLeftNo = ui::makeLabel(QStringLiteral("左 —"), "code");
+    m_detailLeftNo->setFixedWidth(56);
+    m_detailLeft = makeDetailLineEdit();
+    dLeftRow->addWidget(m_detailLeftNo);
+    dLeftRow->addWidget(m_detailLeft, 1);
+
+    auto *dRightRow = new QHBoxLayout;
+    dRightRow->setContentsMargins(0, 0, 0, 0);
+    dRightRow->setSpacing(6);
+    m_detailRightNo = ui::makeLabel(QStringLiteral("右 —"), "code");
+    m_detailRightNo->setFixedWidth(56);
+    m_detailRight = makeDetailLineEdit();
+    dRightRow->addWidget(m_detailRightNo);
+    dRightRow->addWidget(m_detailRight, 1);
+
+    detailGrid->addLayout(dLeftRow);
+    detailGrid->addLayout(dRightRow);
+    sideOuterLayout->addWidget(detailFrame);
 
     m_diffTable = new FrozenColumnTableWidget(2);
     m_diffTable->setAccessibleName(QStringLiteral("文本仅差异列表"));
@@ -512,13 +735,14 @@ TextComparePage::TextComparePage(const ToolServices &services, QWidget *parent)
     connect(m_revertSampleBtn, &QPushButton::clicked, this, &TextComparePage::revertSample);
     connect(exportBtn, &QPushButton::clicked, this, &TextComparePage::exportReport);
 
-    // 同步滚动条
+    // 1:1 严格对齐双向同步滚动条 + 实时更新缩略条可视滑块
     connect(m_leftEditor->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int v) {
         if (m_syncingScroll)
             return;
         m_syncingScroll = true;
         m_rightEditor->verticalScrollBar()->setValue(v);
         m_syncingScroll = false;
+        updateOverviewViewport();
     });
     connect(m_rightEditor->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int v) {
         if (m_syncingScroll)
@@ -526,6 +750,7 @@ TextComparePage::TextComparePage(const ToolServices &services, QWidget *parent)
         m_syncingScroll = true;
         m_leftEditor->verticalScrollBar()->setValue(v);
         m_syncingScroll = false;
+        updateOverviewViewport();
     });
     connect(m_leftEditor->horizontalScrollBar(), &QScrollBar::valueChanged, this, [this](int v) {
         if (m_syncingScroll)
@@ -540,6 +765,28 @@ TextComparePage::TextComparePage(const ToolServices &services, QWidget *parent)
         m_syncingScroll = true;
         m_leftEditor->horizontalScrollBar()->setValue(v);
         m_syncingScroll = false;
+    });
+
+    // 光标移动时同步高亮左右当前行并刷新底部双行细节对比栏
+    auto onCursorMoved = [this](DiffCodeEditor *src) {
+        if (m_syncingCursor || m_suppressEditSignal)
+            return;
+        const int row = src->textCursor().blockNumber();
+        if (row == m_currentRow)
+            return;
+        m_currentRow = row;
+        if (row >= 0 && row < m_diff.rows.size() && m_diff.rows.at(row).hunkIndex >= 0) {
+            m_currentHunk = m_diff.rows.at(row).hunkIndex;
+            updateHunkCounter();
+        }
+        applyHighlights();
+        updateCurrentRowDetail(row);
+    };
+    connect(m_leftEditor, &QPlainTextEdit::cursorPositionChanged, this, [this, onCursorMoved]() {
+        onCursorMoved(m_leftEditor);
+    });
+    connect(m_rightEditor, &QPlainTextEdit::cursorPositionChanged, this, [this, onCursorMoved]() {
+        onCursorMoved(m_rightEditor);
     });
 
     connect(m_leftEditor, &QPlainTextEdit::textChanged, this, [this]() {
@@ -641,12 +888,13 @@ void TextComparePage::setTexts(const QString &leftText, const QString &rightText
                                const QString &leftLabel, const QString &rightLabel)
 {
     m_suppressEditSignal = true;
-    m_leftEditor->setPlainText(leftText);
-    m_rightEditor->setPlainText(rightText);
+    m_leftEditor->setRawText(leftText);
+    m_rightEditor->setRawText(rightText);
     m_suppressEditSignal = false;
 
     m_leftDirty = false;
     m_rightDirty = false;
+    m_currentRow = -1;
     if (!leftLabel.isEmpty())
         m_leftPath->setText(leftLabel);
     if (!rightLabel.isEmpty())
@@ -660,8 +908,8 @@ void TextComparePage::loadSample()
     if (!m_sampleLoaded) {
         m_preSampleLeftPath = m_leftPath->text();
         m_preSampleRightPath = m_rightPath->text();
-        m_preSampleLeftText = m_leftEditor->toPlainText();
-        m_preSampleRightText = m_rightEditor->toPlainText();
+        m_preSampleLeftText = leftText();
+        m_preSampleRightText = rightText();
     }
     const QString leftSample = QStringLiteral(
         "# 服务器 A 运行参数\n"
@@ -706,12 +954,51 @@ void TextComparePage::revertSample()
 
 QString TextComparePage::leftText() const
 {
-    return m_leftEditor->toPlainText();
+    return m_leftEditor->extractRealText();
 }
 
 QString TextComparePage::rightText() const
 {
-    return m_rightEditor->toPlainText();
+    return m_rightEditor->extractRealText();
+}
+
+int TextComparePage::leftVisualBlockCount() const
+{
+    return m_leftEditor ? m_leftEditor->blockCount() : 0;
+}
+
+int TextComparePage::rightVisualBlockCount() const
+{
+    return m_rightEditor ? m_rightEditor->blockCount() : 0;
+}
+
+int TextComparePage::leftVerticalScrollValue() const
+{
+    return m_leftEditor ? m_leftEditor->verticalScrollBar()->value() : 0;
+}
+
+int TextComparePage::rightVerticalScrollValue() const
+{
+    return m_rightEditor ? m_rightEditor->verticalScrollBar()->value() : 0;
+}
+
+void TextComparePage::scrollBothToRow(int rowIdx0Based)
+{
+    if (m_diff.rows.isEmpty())
+        return;
+    const int clamped = qBound(0, rowIdx0Based, m_diff.rows.size() - 1);
+    m_currentRow = clamped;
+    m_syncingScroll = true;
+    m_syncingCursor = true;
+    m_leftEditor->scrollToAlignedRow(clamped, true);
+    m_rightEditor->scrollToAlignedRow(clamped, true);
+    const int syncedV = m_leftEditor->verticalScrollBar()->value();
+    m_rightEditor->verticalScrollBar()->setValue(syncedV);
+    m_syncingCursor = false;
+    m_syncingScroll = false;
+    applyHighlights();
+    updateOverviewViewport();
+    updateCurrentRowDetail(clamped);
 }
 
 bool TextComparePage::findInEditors(const QString &keyword)
@@ -745,9 +1032,55 @@ void TextComparePage::recompare()
     opt.ignoreWhitespace = m_ignoreWs->isChecked();
     opt.ignoreCase = m_ignoreCase->isChecked();
 
-    const QString leftPlain = m_leftEditor->toPlainText();
-    const QString rightPlain = m_rightEditor->toPlainText();
+    // 记录当前焦点编辑器、真实行号/列号及滚动位置，重排对齐后原地还原不跳动
+    const bool leftFocused = m_leftEditor->hasFocus();
+    const bool rightFocused = m_rightEditor->hasFocus();
+    const int savedVScroll = m_leftEditor->verticalScrollBar()->value();
+    const int savedHScroll = m_leftEditor->horizontalScrollBar()->value();
+    const QTextCursor savedLeftCur = m_leftEditor->textCursor();
+    const QTextCursor savedRightCur = m_rightEditor->textCursor();
+    const int savedLeftRealLine = m_leftEditor->realLineAtBlock(savedLeftCur.blockNumber());
+    const int savedRightRealLine = m_rightEditor->realLineAtBlock(savedRightCur.blockNumber());
+    const int savedLeftCol = savedLeftCur.positionInBlock();
+    const int savedRightCol = savedRightCur.positionInBlock();
+
+    const QString leftPlain = leftText();
+    const QString rightPlain = rightText();
     m_diff = cmp::diffLines(cmp::splitLines(leftPlain), cmp::splitLines(rightPlain), opt);
+
+    // 关键对齐：以 m_diff.rows 为准同时生成左右 1:1 虚拟占位对齐视图，确保上下滑动逐行严格对齐
+    m_suppressEditSignal = true;
+    m_syncingScroll = true;
+    m_syncingCursor = true;
+    m_leftEditor->setAlignedRows(m_diff.rows, true);
+    m_rightEditor->setAlignedRows(m_diff.rows, false);
+
+    auto restoreCursor = [](DiffCodeEditor *ed, int realLine, int col) {
+        if (ed->blockCount() <= 0)
+            return;
+        const int blkNum = ed->blockForRealLine(realLine);
+        const QTextBlock blk = ed->document()->findBlockByNumber(blkNum);
+        if (!blk.isValid())
+            return;
+        QTextCursor cur(blk);
+        cur.setPosition(blk.position() + qBound(0, col, blk.text().size()));
+        ed->setTextCursor(cur);
+    };
+    if (leftFocused)
+        restoreCursor(m_leftEditor, savedLeftRealLine, savedLeftCol);
+    else if (rightFocused)
+        restoreCursor(m_rightEditor, savedRightRealLine, savedRightCol);
+
+    const int maxV = qMin(m_leftEditor->verticalScrollBar()->maximum(),
+                          m_rightEditor->verticalScrollBar()->maximum());
+    const int clampedV = qBound(0, savedVScroll, qMax(0, maxV));
+    m_leftEditor->verticalScrollBar()->setValue(clampedV);
+    m_rightEditor->verticalScrollBar()->setValue(clampedV);
+    m_leftEditor->horizontalScrollBar()->setValue(savedHScroll);
+    m_rightEditor->horizontalScrollBar()->setValue(savedHScroll);
+    m_syncingCursor = false;
+    m_syncingScroll = false;
+    m_suppressEditSignal = false;
 
     const cmp::TextEncoding reqEnc = selectedEncoding();
     const cmp::TextEncoding leftEnc = (reqEnc == cmp::TextEncoding::Auto) ? m_leftDetectedEnc : reqEnc;
@@ -760,7 +1093,14 @@ void TextComparePage::recompare()
     else if (m_currentHunk < 0 || m_currentHunk >= m_diff.hunks.size())
         m_currentHunk = 0;
 
+    if (m_currentRow >= m_diff.rows.size())
+        m_currentRow = m_diff.rows.isEmpty() ? -1 : (m_diff.rows.size() - 1);
+    else if (m_currentRow < 0 && !m_diff.rows.isEmpty())
+        m_currentRow = (m_currentHunk >= 0) ? m_diff.hunks.at(m_currentHunk).startRow : 0;
+
     applyHighlights();
+    updateOverviewViewport();
+    updateCurrentRowDetail(m_currentRow);
     if (m_viewStack->currentIndex() == 1)
         rebuildDiffOnlyTable();
     updateHunkCounter();
@@ -815,12 +1155,14 @@ void TextComparePage::applyHighlights()
     const QColor leftOnlyActiveBg(0xcf, 0xe5, 0xfd);
     const QColor rightOnlyBg(0xff, 0xf3, 0xdc);
     const QColor rightOnlyActiveBg(0xfd, 0xe2, 0xb4);
+    const QColor fillerBg(0xf1, 0xf3, 0xf7);
+    const QColor currentRowBg(0xe2, 0xec, 0xf8, 120);
 
-    auto addLineBg = [](QPlainTextEdit *ed, QList<QTextEdit::ExtraSelection> &list,
-                        int lineNo1Based, const QColor &bg) {
-        if (lineNo1Based < 1)
+    auto addBlockBg = [](QPlainTextEdit *ed, QList<QTextEdit::ExtraSelection> &list,
+                         int blockIdx0Based, const QColor &bg) {
+        if (blockIdx0Based < 0)
             return;
-        const QTextBlock blk = ed->document()->findBlockByNumber(lineNo1Based - 1);
+        const QTextBlock blk = ed->document()->findBlockByNumber(blockIdx0Based);
         if (!blk.isValid())
             return;
         QTextEdit::ExtraSelection sel;
@@ -831,42 +1173,109 @@ void TextComparePage::applyHighlights()
     };
 
     auto addInlineSpans = [](QPlainTextEdit *ed, QList<QTextEdit::ExtraSelection> &list,
-                             int lineNo1Based, const QVector<cmp::CharSpan> &spans, const QColor &bg) {
-        if (lineNo1Based < 1 || spans.isEmpty())
+                             int blockIdx0Based, const QVector<cmp::CharSpan> &spans, const QColor &bg) {
+        if (blockIdx0Based < 0 || spans.isEmpty())
             return;
-        const QTextBlock blk = ed->document()->findBlockByNumber(lineNo1Based - 1);
+        const QTextBlock blk = ed->document()->findBlockByNumber(blockIdx0Based);
         if (!blk.isValid())
             return;
+        const int blkLen = blk.text().size();
         for (const cmp::CharSpan &sp : spans) {
+            if (sp.start < 0 || sp.start >= blkLen)
+                continue;
+            const int endOff = qMin(blkLen, sp.start + sp.length);
             QTextEdit::ExtraSelection sel;
             sel.format.setBackground(bg);
             QTextCursor cur(blk);
             cur.setPosition(blk.position() + sp.start);
-            cur.setPosition(blk.position() + sp.start + sp.length, QTextCursor::KeepAnchor);
+            cur.setPosition(blk.position() + endOff, QTextCursor::KeepAnchor);
             sel.cursor = cur;
             list.append(sel);
         }
     };
 
-    for (const cmp::DiffRow &row : m_diff.rows) {
-        if (row.kind == cmp::DiffRowKind::Equal)
+    for (int rowIdx = 0; rowIdx < m_diff.rows.size(); ++rowIdx) {
+        const cmp::DiffRow &row = m_diff.rows.at(rowIdx);
+        if (row.kind == cmp::DiffRowKind::Equal) {
+            if (rowIdx == m_currentRow) {
+                addBlockBg(m_leftEditor, leftSel, rowIdx, currentRowBg);
+                addBlockBg(m_rightEditor, rightSel, rowIdx, currentRowBg);
+            }
             continue;
-        const bool active = (row.hunkIndex == m_currentHunk);
+        }
+        const bool active = (row.hunkIndex == m_currentHunk) || (rowIdx == m_currentRow);
         if (row.kind == cmp::DiffRowKind::Changed) {
-            addLineBg(m_leftEditor, leftSel, row.leftLineNo, active ? changedActiveBg : changedBg);
-            addLineBg(m_rightEditor, rightSel, row.rightLineNo, active ? changedActiveBg : changedBg);
-            addInlineSpans(m_leftEditor, leftSel, row.leftLineNo, row.leftSpans, changedSpanBg);
-            addInlineSpans(m_rightEditor, rightSel, row.rightLineNo, row.rightSpans, changedSpanBg);
+            addBlockBg(m_leftEditor, leftSel, rowIdx, active ? changedActiveBg : changedBg);
+            addBlockBg(m_rightEditor, rightSel, rowIdx, active ? changedActiveBg : changedBg);
+            addInlineSpans(m_leftEditor, leftSel, rowIdx, row.leftSpans, changedSpanBg);
+            addInlineSpans(m_rightEditor, rightSel, rowIdx, row.rightSpans, changedSpanBg);
         } else if (row.kind == cmp::DiffRowKind::LeftOnly) {
-            addLineBg(m_leftEditor, leftSel, row.leftLineNo, active ? leftOnlyActiveBg : leftOnlyBg);
+            addBlockBg(m_leftEditor, leftSel, rowIdx, active ? leftOnlyActiveBg : leftOnlyBg);
+            addBlockBg(m_rightEditor, rightSel, rowIdx, fillerBg);
         } else if (row.kind == cmp::DiffRowKind::RightOnly) {
-            addLineBg(m_rightEditor, rightSel, row.rightLineNo, active ? rightOnlyActiveBg : rightOnlyBg);
+            addBlockBg(m_leftEditor, leftSel, rowIdx, fillerBg);
+            addBlockBg(m_rightEditor, rightSel, rowIdx, active ? rightOnlyActiveBg : rightOnlyBg);
         }
     }
 
     m_leftEditor->setExtraSelections(leftSel);
     m_rightEditor->setExtraSelections(rightSel);
     m_overviewBar->setDiff(&m_diff, m_currentHunk);
+}
+
+void TextComparePage::updateOverviewViewport()
+{
+    if (!m_overviewBar || !m_leftEditor)
+        return;
+    m_overviewBar->setViewportRange(m_leftEditor->firstVisibleRowIndex(),
+                                    m_leftEditor->visibleRowSpan());
+}
+
+void TextComparePage::updateCurrentRowDetail(int alignedRow)
+{
+    if (!m_detailLeft || !m_detailRight || !m_detailLeftNo || !m_detailRightNo)
+        return;
+    if (alignedRow < 0 || alignedRow >= m_diff.rows.size()) {
+        m_detailLeftNo->setText(QStringLiteral("左 —"));
+        m_detailRightNo->setText(QStringLiteral("右 —"));
+        m_detailLeft->setPlainText(QString());
+        m_detailRight->setPlainText(QString());
+        return;
+    }
+    const cmp::DiffRow &r = m_diff.rows.at(alignedRow);
+    m_detailLeftNo->setText(r.leftLineNo > 0 ? QStringLiteral("左 %1").arg(r.leftLineNo)
+                                             : QStringLiteral("左 ·"));
+    m_detailRightNo->setText(r.rightLineNo > 0 ? QStringLiteral("右 %1").arg(r.rightLineNo)
+                                               : QStringLiteral("右 ·"));
+    m_detailLeft->setPlainText(r.leftLineNo > 0 ? r.leftText : QStringLiteral("（对齐占位空行）"));
+    m_detailRight->setPlainText(r.rightLineNo > 0 ? r.rightText : QStringLiteral("（对齐占位空行）"));
+
+    QList<QTextEdit::ExtraSelection> lSel, rSel;
+    const QColor spanBg(0xf6, 0x9c, 0x9c);
+    auto fillSpans = [&spanBg](QPlainTextEdit *ed, QList<QTextEdit::ExtraSelection> &list,
+                               const QVector<cmp::CharSpan> &spans) {
+        const QTextBlock blk = ed->document()->begin();
+        if (!blk.isValid())
+            return;
+        const int len = blk.text().size();
+        for (const cmp::CharSpan &sp : spans) {
+            if (sp.start < 0 || sp.start >= len)
+                continue;
+            QTextEdit::ExtraSelection s;
+            s.format.setBackground(spanBg);
+            QTextCursor c(blk);
+            c.setPosition(blk.position() + sp.start);
+            c.setPosition(blk.position() + qMin(len, sp.start + sp.length), QTextCursor::KeepAnchor);
+            s.cursor = c;
+            list.append(s);
+        }
+    };
+    if (r.kind == cmp::DiffRowKind::Changed) {
+        fillSpans(m_detailLeft, lSel, r.leftSpans);
+        fillSpans(m_detailRight, rSel, r.rightSpans);
+    }
+    m_detailLeft->setExtraSelections(lSel);
+    m_detailRight->setExtraSelections(rSel);
 }
 
 void TextComparePage::rebuildDiffOnlyTable()
@@ -913,9 +1322,7 @@ void TextComparePage::jumpToHunk(int hunkIndex)
         return;
     m_currentHunk = hunkIndex;
     const cmp::DiffHunk &h = m_diff.hunks.at(m_currentHunk);
-    m_leftEditor->scrollToLine(qMax(1, h.leftStartLine + 1));
-    m_rightEditor->scrollToLine(qMax(1, h.rightStartLine + 1));
-    applyHighlights();
+    scrollBothToRow(h.startRow);
     updateHunkCounter();
 }
 
@@ -937,12 +1344,12 @@ bool TextComparePage::copyCurrentHunkToRight()
 {
     if (m_currentHunk < 0 || m_currentHunk >= m_diff.hunks.size())
         return false;
-    const QStringList leftLines = cmp::splitLines(m_leftEditor->toPlainText());
-    const QStringList rightLines = cmp::splitLines(m_rightEditor->toPlainText());
+    const QStringList leftLines = cmp::splitLines(leftText());
+    const QStringList rightLines = cmp::splitLines(rightText());
     const QStringList updated = cmp::applyHunkToRight(leftLines, rightLines, m_diff.hunks.at(m_currentHunk));
 
     m_suppressEditSignal = true;
-    m_rightEditor->setPlainText(cmp::joinLines(updated));
+    m_rightEditor->setRawText(cmp::joinLines(updated));
     m_suppressEditSignal = false;
     m_rightDirty = true;
     updateDirtyLabels();
@@ -955,12 +1362,12 @@ bool TextComparePage::copyCurrentHunkToLeft()
 {
     if (m_currentHunk < 0 || m_currentHunk >= m_diff.hunks.size())
         return false;
-    const QStringList leftLines = cmp::splitLines(m_leftEditor->toPlainText());
-    const QStringList rightLines = cmp::splitLines(m_rightEditor->toPlainText());
+    const QStringList leftLines = cmp::splitLines(leftText());
+    const QStringList rightLines = cmp::splitLines(rightText());
     const QStringList updated = cmp::applyHunkToLeft(leftLines, rightLines, m_diff.hunks.at(m_currentHunk));
 
     m_suppressEditSignal = true;
-    m_leftEditor->setPlainText(cmp::joinLines(updated));
+    m_leftEditor->setRawText(cmp::joinLines(updated));
     m_suppressEditSignal = false;
     m_leftDirty = true;
     updateDirtyLabels();
@@ -982,7 +1389,7 @@ bool TextComparePage::saveLeft(QString *error)
         ? m_leftDetectedEnc
         : selectedEncoding();
     QString bakPath, err;
-    if (!cmp::saveTextFileWithBackup(path, m_leftEditor->toPlainText(), m_autoBackup->isChecked(),
+    if (!cmp::saveTextFileWithBackup(path, leftText(), m_autoBackup->isChecked(),
                                      &bakPath, &err, saveEnc)) {
         if (error)
             *error = err;
@@ -1014,7 +1421,7 @@ bool TextComparePage::saveRight(QString *error)
         ? m_rightDetectedEnc
         : selectedEncoding();
     QString bakPath, err;
-    if (!cmp::saveTextFileWithBackup(path, m_rightEditor->toPlainText(), m_autoBackup->isChecked(),
+    if (!cmp::saveTextFileWithBackup(path, rightText(), m_autoBackup->isChecked(),
                                      &bakPath, &err, saveEnc)) {
         if (error)
             *error = err;
@@ -1082,12 +1489,12 @@ void TextComparePage::dropEvent(QDropEvent *event)
         m_suppressEditSignal = true;
         if (event->pos().x() < width() / 2) {
             m_leftPath->setText(files.at(0));
-            m_leftEditor->setPlainText(content);
+            m_leftEditor->setRawText(content);
             m_leftDetectedEnc = det;
             m_leftDirty = false;
         } else {
             m_rightPath->setText(files.at(0));
-            m_rightEditor->setPlainText(content);
+            m_rightEditor->setRawText(content);
             m_rightDetectedEnc = det;
             m_rightDirty = false;
         }
@@ -1110,7 +1517,7 @@ void TextComparePage::browseLeft()
     }
     m_leftPath->setText(path);
     m_suppressEditSignal = true;
-    m_leftEditor->setPlainText(content);
+    m_leftEditor->setRawText(content);
     m_suppressEditSignal = false;
     m_leftDirty = false;
     updateDirtyLabels();
@@ -1130,7 +1537,7 @@ void TextComparePage::browseRight()
     }
     m_rightPath->setText(path);
     m_suppressEditSignal = true;
-    m_rightEditor->setPlainText(content);
+    m_rightEditor->setRawText(content);
     m_suppressEditSignal = false;
     m_rightDirty = false;
     updateDirtyLabels();
@@ -1141,16 +1548,16 @@ void TextComparePage::swapSides()
 {
     const QString lp = m_leftPath->text();
     const QString rp = m_rightPath->text();
-    const QString lt = m_leftEditor->toPlainText();
-    const QString rt = m_rightEditor->toPlainText();
+    const QString lt = leftText();
+    const QString rt = rightText();
     std::swap(m_leftDirty, m_rightDirty);
     std::swap(m_leftDetectedEnc, m_rightDetectedEnc);
 
     m_leftPath->setText(rp);
     m_rightPath->setText(lp);
     m_suppressEditSignal = true;
-    m_leftEditor->setPlainText(rt);
-    m_rightEditor->setPlainText(lt);
+    m_leftEditor->setRawText(rt);
+    m_rightEditor->setRawText(lt);
     m_suppressEditSignal = false;
     updateDirtyLabels();
     recompare();

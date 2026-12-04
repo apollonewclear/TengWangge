@@ -1516,6 +1516,29 @@ void UiTests::compare_md5AndSummaryStats()
     cmpTool->textPage()->setTexts(QStringLiteral("hello\n"), QStringLiteral("world\n"));
     QVERIFY(cmpTool->textPage()->leftMd5() != cmpTool->textPage()->rightMd5());
 
+    // 3b. Beyond Compare 虚拟占位行 1:1 严格对齐与不等长文件上下滚动同步验证
+    QStringList unequalL, unequalR;
+    for (int i = 1; i <= 50; ++i)
+        unequalL.append(QStringLiteral("common_line_%1").arg(i));
+    for (int i = 1; i <= 20; ++i)
+        unequalR.append(QStringLiteral("common_line_%1").arg(i));
+    for (int j = 1; j <= 35; ++j)
+        unequalR.append(QStringLiteral("inserted_right_only_%1").arg(j));
+    for (int i = 21; i <= 50; ++i)
+        unequalR.append(QStringLiteral("common_line_%1").arg(i));
+    const QString rawL = unequalL.join(QLatin1Char('\n'));
+    const QString rawR = unequalR.join(QLatin1Char('\n'));
+    cmpTool->textPage()->setTexts(rawL, rawR);
+    QCOMPARE(cmpTool->textPage()->leftVisualBlockCount(), cmpTool->textPage()->rightVisualBlockCount());
+    QCOMPARE(cmpTool->textPage()->leftVisualBlockCount(), cmpTool->textPage()->diffResult().rows.size());
+    QCOMPARE(cmpTool->textPage()->leftVisualBlockCount(), 85); // 50 + 35 虚拟占位行对齐
+    // 验证占位行绝不污染真实文本导出与保存
+    QCOMPARE(cmpTool->textPage()->leftText(), rawL);
+    QCOMPARE(cmpTool->textPage()->rightText(), rawR);
+    // 验证上下滚动到第 65 行后左右垂直滚动值完全一致
+    cmpTool->textPage()->scrollBothToRow(65);
+    QCOMPARE(cmpTool->textPage()->leftVerticalScrollValue(), cmpTool->textPage()->rightVerticalScrollValue());
+
     cmpTool->iniPage()->setContents(QStringLiteral("[G]\nk = 1\n"), QStringLiteral("[G]\nk = 1\n"));
     QCOMPARE(cmpTool->iniPage()->leftMd5(), cmpTool->iniPage()->rightMd5());
     cmpTool->iniPage()->setContents(QStringLiteral("[G]\nk = 1\n"), QStringLiteral("[G]\nk = 2\n"));
