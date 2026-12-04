@@ -66,7 +66,8 @@ enum class ConfigFileFormat
     TextReplace = 2, // 普通文本替换（.xml / .json / .yaml / .sh 等）
     RegexReplace = 3, // 正则表达式替换（支持捕获组）
     HostsMapping = 4, // /etc/hosts 等空白/TAB 分隔映射（左侧 IP + TAB + 右侧主机名）
-    Xml = 5           // 多层级 XML（支持 XPath 风格路径、属性条件 [id="x"]、序号 [2]、节点文本与 @属性修改）
+    Xml = 5,          // 多层级 XML（支持 XPath 风格路径、属性条件 [id="x"]、序号 [2]、节点文本与 @属性修改）
+    BatchTemplate = 6 // 批量模板生成（按清单数据与自增序号展开模板，支持 INI 按节合并或纯文本块追加）
 };
 
 enum class ConfigModifyAction
@@ -384,6 +385,12 @@ ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
                                               const QString &runAsUser = QString(),
                                               const QString &runAsPassword = QString(),
                                               const QString &encoding = QString());
+// 实时预览「批量模板生成」规则按清单与序号展开后的配置内容（供批量模板表单实时预览与引擎共用）。
+QString renderBatchTemplatePreview(const QString &sectionOptions,
+                                   const QString &itemsSpec,
+                                   const QString &templateText,
+                                   const QString &lastExtractDir = QString(),
+                                   const QVector<PlanVariable> &planVars = {});
 
 // 全方案「配置修改」总表行模型：将方案内所有 ModifyConfig 步骤及其全部规则扁平化，
 // 支持在一个总表单或单张总 CSV 中集中查看、编辑、一键导出与一键导入。

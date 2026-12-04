@@ -11,6 +11,8 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class QPlainTextEdit;
+class QSpinBox;
 
 namespace tw {
 
@@ -52,6 +54,7 @@ private:
     void applyFormToCurrentRow();
     void addRuleFromForm();
     void addQuickCommentRule();
+    void openBatchTemplateWizard();
     void moveCurrentRow(int delta);
     void updateFormFieldLabels();
     void updateRulePreview();
@@ -133,6 +136,39 @@ private:
     QLineEdit *m_searchEdit = nullptr;
     QLabel *m_statsLabel = nullptr;
     bool m_updatingFilter = false;
+};
+
+// 批量模板生成表单弹窗：
+// 左侧填写 A 列清单数据（支持批量粘贴多行、自动按顺序编号），右侧编辑固定/变量配置模板（{ITEM}/{INDEX}/{COL2}），
+// 右下方实时预览最终展开的配置内容（支持 INI 按节合并写入或纯文本块逐项追加）。
+class BatchTemplateDialog : public QDialog
+{
+    Q_OBJECT
+
+public:
+    BatchTemplateDialog(const dep::ConfigModifyRule &initialRule,
+                        const QString &lastExtractDir,
+                        const QVector<dep::PlanVariable> &planVars,
+                        QWidget *parent = nullptr);
+
+    dep::ConfigModifyRule buildRule() const;
+
+private:
+    void loadFromRule(const dep::ConfigModifyRule &rule);
+    void appendItemRow(const QString &col1, const QString &col2 = QString());
+    void refreshIndicesAndPreview();
+    void loadDefaultNodeExample();
+    void pasteMultiLineItems();
+
+    QString m_lastExtractDir;
+    QVector<dep::PlanVariable> m_planVars;
+    QSpinBox *m_startSpin = nullptr;
+    QComboBox *m_modeCombo = nullptr;
+    FrozenColumnTableWidget *m_itemsTable = nullptr;
+    QPlainTextEdit *m_templateEdit = nullptr;
+    QPlainTextEdit *m_previewEdit = nullptr;
+    QLineEdit *m_noteEdit = nullptr;
+    bool m_updating = false;
 };
 
 } // namespace tw

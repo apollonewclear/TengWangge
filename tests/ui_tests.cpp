@@ -2508,6 +2508,66 @@ void UiTests::deploy_modifyConfigAndPlanVariables()
     const QVector<dep::MasterConfigRow> afterMerge = dep::extractAllConfigRows(masterPlan);
     QCOMPARE(afterMerge.size(), 6);
     QCOMPARE(afterMerge.at(0).rule.value, QStringLiteral("5237"));
+
+    // 11. 批量模板生成（按 A 列清单 + 自增序号展开并合并 [NODE__NO_NAME] 节）
+    const QString nodesIni = dir.filePath(QStringLiteral("nodes_batch.ini"));
+    const QByteArray origNodesIni = QByteArray("[GLOBAL]\nVER=1\n");
+    {
+        QFile nf(nodesIni);
+        QVERIFY(nf.open(QIODevice::WriteOnly));
+        nf.write(origNodesIni);
+        nf.close();
+    }
+    dep::ConfigModifyRule batchRule;
+    batchRule.enabled = true;
+    batchRule.format = dep::ConfigFileFormat::BatchTemplate;
+    batchRule.action = dep::ConfigModifyAction::SetOrAdd;
+    batchRule.section = QStringLiteral("start=1;mode=ini_merge");
+    batchRule.key = QStringLiteral("name_a;name_b;name_c");
+    batchRule.value = QStringLiteral(
+        "[{ITEM}]\n"
+        "TYPE=1\n"
+        "NODE_NO={INDEX}\n"
+        "ANGE=10\n"
+        "SCRIPT=UUU\n"
+        "[NODE__NO_NAME]\n"
+        "{INDEX}={ITEM}");
+
+    dep::DeployStep batchStep;
+    batchStep.id = QStringLiteral("batch-node-step");
+    batchStep.name = QStringLiteral("批量生成节点配置");
+    batchStep.type = dep::StepType::ModifyConfig;
+    batchStep.targetPath = nodesIni;
+    batchStep.configRules = {batchRule};
+
+    dep::DeployPlan batchPlan;
+    batchPlan.id = QStringLiteral("batch-tpl-plan");
+    batchPlan.name = QStringLiteral("批量模板专项测试");
+    batchPlan.steps = {batchStep};
+    QVERIFY2(dep::preflightCheck(batchPlan).isEmpty(),
+             qPrintable(dep::preflightCheck(batchPlan).join(QLatin1Char('\n'))));
+
+    const dep::ConfigPreviewResult bPrev = dep::previewConfigModification(nodesIni, batchStep.configRules);
+    QVERIFY2(bPrev.ok, qPrintable(bPrev.error));
+    QVERIFY(bPrev.afterText.contains(QStringLiteral("[name_a]\nTYPE=1\nNODE_NO=1\nANGE=10\nSCRIPT=UUU")));
+    QVERIFY(bPrev.afterText.contains(QStringLiteral("[name_b]\nTYPE=1\nNODE_NO=2\nANGE=10\nSCRIPT=UUU")));
+    QVERIFY(bPrev.afterText.contains(QStringLiteral("[name_c]\nTYPE=1\nNODE_NO=3\nANGE=10\nSCRIPT=UUU")));
+    QVERIFY(bPrev.afterText.contains(QStringLiteral("[NODE__NO_NAME]\n1=name_a\n2=name_b\n3=name_c")));
+    QCOMPARE(bPrev.afterText.count(QStringLiteral("[NODE__NO_NAME]")), 1); // 同名节合并为 1 处
+
+    dep::StepExecutionRecord bRec = dep::executeStep(batchStep, 0, QString(), dir.filePath(QStringLiteral("batch_bak")));
+    QCOMPARE(bRec.state, dep::StepRunState::Success);
+    const dep::VerifyResult bVer = dep::verifyFullPlan(batchPlan);
+    QCOMPARE(bVer.mismatchCount, 0);
+    QCOMPARE(bVer.missingCount, 0);
+    QCOMPARE(bVer.errorCount, 0);
+    QVERIFY(bVer.passCount >= 1);
+
+    QString bRbErr;
+    QVERIFY2(dep::rollbackStep(&bRec, {}, &bRbErr), qPrintable(bRbErr));
+    QFile nfCheck(nodesIni);
+    QVERIFY(nfCheck.open(QIODevice::ReadOnly));
+    QCOMPARE(nfCheck.readAll(), origNodesIni);
 }
 
 void UiTests::deploy_crossFileConsistencyAndSqlExecution()

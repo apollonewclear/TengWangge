@@ -4,6 +4,31 @@
 
 ---
 
+## 2026-12-04 · 第二十七批改进（配置修改新增「批量模板生成」规则与可视化表单：填 A 列清单按序展开配置）
+
+**主题**：在「平台部署 -> 配置修改」中新增 `ConfigFileFormat::BatchTemplate` 批量模板生成规则与可视化「批量模板表单」弹窗，支持填写 A 列清单数据并按顺序自增序号批量生成带固定配置与索引映射的配置段
+
+### 修改前备份
+- **本地 Git 备份分支**：`backup/pre-batch-tpl-15bb3a6`
+
+### 主要改动
+1. **批量模板展开与按节合并引擎**（`deploy_engine.{h,cpp}`）
+   - 新增 `ConfigFileFormat::BatchTemplate = 6` 与 `renderBatchTemplatePreview()`；
+   - 支持 `{ITEM}` / `{COL1}`（A 列数据）、`{INDEX}` / `{SEQ}`（按顺序自增序号，支持 `{INDEX:02}` 补零）、`{COL2}` 等扩展列及 `${VAR}` 方案变量；
+   - 默认采用 **`INI 按节合并写入`** 模式（`mode=ini_merge`）：自动为每个项生成 `[name_a]` / `[name_b]` / `[name_c]` 独立配置段，并将 `[NODE__NO_NAME]` 等共享索引节智能合并为单一配置节（如 `1=name_a`、`2=name_b`、`3=name_c`），亦支持 `raw_block` 纯文本块逐项追加模式；
+   - 全面打通预检、Diff 预览、执行落盘、多编码读写、特权文件覆写、全量校验、字节级回退与总 CSV 导入/导出。
+2. **「批量模板表单」可视化弹窗**（`config_rules_dialog.{h,cpp}`）
+   - 配置规则弹窗工具栏新增 **`批量模板表单`** 按钮，打开 `BatchTemplateDialog`：左侧表格填写 A 列清单（支持**从 Excel 批量粘贴多行**、实时自动编号与设置起始序号），右上方编辑固定/占位符模板（内置节点示例一键载入），右下方**实时预览最终生成的配置内容**。
+3. **全链路单测**（`tests/ui_tests.cpp`）
+   - 补充 `name_a/b/c` 节点配置批量展开、`[NODE__NO_NAME]` 合并校验与字节级回退单测，麒麟 `x86_64` 与 `ARM64` 全量 CTest `3/3` 通过。
+
+### 双架构免源码部署包（全量 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `804989666f1099dd46ba1ed6bd7f2d6a9f70e081af78652bf3803619445a0106`）
+- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `4c7a9875fb6c2a6c0696885728d77566eb516b67991075cb4e0535d1a46008c9`）
+- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `92ecdb98fa11fb9a3644c99d44611f99b9df4cd7d5d3a023b665c96e8a1d9146`）
+
+---
+
 ## 2026-12-04 · 第二十六批改进（文本比较工具彻底修复上下滑动左右错位，全面对齐 Beyond Compare 细节）
 
 **主题**：重构「文件对比 -> 文本对比」为 Beyond Compare 虚拟占位行 1:1 严格对齐视图，彻底解决增删行导致上下滑动左右错位的问题，并补齐多项 Beyond Compare 经典交互细节

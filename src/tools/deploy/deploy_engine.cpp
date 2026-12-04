@@ -603,7 +603,7 @@ DeployStep stepFromJson(const QJsonObject &o)
         ConfigModifyRule r;
         r.enabled = ro.value(QStringLiteral("enabled")).toBool(true);
         const int fmt = ro.value(QStringLiteral("format")).toInt(0);
-        r.format = (fmt >= 0 && fmt <= 5) ? static_cast<ConfigFileFormat>(fmt) : ConfigFileFormat::Ini;
+        r.format = (fmt >= 0 && fmt <= 6) ? static_cast<ConfigFileFormat>(fmt) : ConfigFileFormat::Ini;
         const int act = ro.value(QStringLiteral("action")).toInt(0);
         r.action = (act >= 0 && act <= 3) ? static_cast<ConfigModifyAction>(act) : ConfigModifyAction::SetOrAdd;
         r.section = ro.value(QStringLiteral("section")).toString();
@@ -997,6 +997,7 @@ QString configFormatName(ConfigFileFormat fmt)
     case ConfigFileFormat::RegexReplace: return QStringLiteral("正则替换");
     case ConfigFileFormat::HostsMapping: return QStringLiteral("Hosts / TAB映射");
     case ConfigFileFormat::Xml: return QStringLiteral("XML 节点/属性");
+    case ConfigFileFormat::BatchTemplate: return QStringLiteral("批量模板生成");
     }
     return QStringLiteral("INI / CONF");
 }
@@ -2650,6 +2651,253 @@ QVector<ConfigKeyEntry> inspectConfigFileKeys(const QString &filePath, QString *
     return entries;
 }
 
+namespace {
+
+void parseBatchTemplateOptions(const QString &sectionOptions, int *outStartIndex, bool *outIniMerge)
+{
+    int startIdx = 1;
+    bool iniMerge = true;
+    const QString s = sectionOptions.trimmed();
+    if (!s.isEmpty()) {
+        bool plainIntOk = false;
+        const int plainInt = s.toInt(&plainIntOk);
+        if (plainIntOk) {
+            startIdx = plainInt;
+        } else {
+            for (const QString &part : s.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+                const int eq = part.indexOf(QLatin1Char('='));
+                if (eq <= 0)
+                    continue;
+                const QString k = part.left(eq).trimmed().toLower();
+                const QString v = part.mid(eq + 1).trimmed().toLower();
+                if (k == QStringLiteral("start") || k == QStringLiteral("index")) {
+                    bool ok = false;
+                    const int n = v.toInt(&ok);
+                    if (ok)
+                        startIdx = n;
+                } else if (k == QStringLiteral("mode")) {
+                    iniMerge = !(v == QStringLiteral("raw") || v == QStringLiteral("raw_block") || v == QStringLiteral("append"));
+                }
+            }
+        }
+    }
+    if (outStartIndex)
+        *outStartIndex = startIdx;
+    if (outIniMerge)
+        *outIniMerge = iniMerge;
+}
+
+QVector<QStringList> parseBatchTemplateItems(const QString &itemsSpec)
+{
+    QVector<QStringList> out;
+    QString norm = itemsSpec;
+    norm.replace(QStringLiteral("\\n"), QStringLiteral("\n"));
+    norm.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    norm.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+
+    QStringList rawEntries;
+    if (norm.contains(QLatin1Char('\n')) || norm.contains(QLatin1Char(';'))) {
+        for (const QString &ln : norm.split(QRegularExpression(QStringLiteral("[\\n;]")), Qt::SkipEmptyParts)) {
+            const QString t = ln.trimmed();
+            if (!t.isEmpty())
+                rawEntries.append(t);
+        }
+    } else {
+        for (const QString &tok : norm.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+            const QString t = tok.trimmed();
+            if (!t.isEmpty())
+                rawEntries.append(t);
+        }
+    }
+
+    for (const QString &entry : rawEntries) {
+        QStringList cols;
+        if (entry.contains(QLatin1Char('|'))) {
+            for (const QString &c : entry.split(QLatin1Char('|')))
+                cols.append(c.trimmed());
+        } else if (entry.contains(QLatin1Char('\t'))) {
+            for (const QString &c : entry.split(QLatin1Char('\t')))
+                cols.append(c.trimmed());
+        } else if (entry.contains(QLatin1Char(','))) {
+            for (const QString &c : entry.split(QLatin1Char(',')))
+                cols.append(c.trimmed());
+        } else {
+            cols.append(entry);
+        }
+        if (!cols.isEmpty() && !cols.first().isEmpty())
+            out.append(cols);
+    }
+    return out;
+}
+
+QString expandBatchTemplateItemText(const QString &tpl, int seqIndex, const QStringList &cols)
+{
+    QString out = tpl;
+    out.replace(QStringLiteral("\\n"), QStringLiteral("\n"));
+    out.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    out.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+
+    // 支持 {INDEX:02} / {SEQ:03} 等补零格式
+    static const QRegularExpression padRe(QStringLiteral(R"(\{(?:INDEX|SEQ):0?(\d+)\})"));
+    QRegularExpressionMatchIterator it = padRe.globalMatch(out);
+    QList<QRegularExpressionMatch> matches;
+    while (it.hasNext())
+        matches.append(it.next());
+    for (int i = matches.size() - 1; i >= 0; --i) {
+        const QRegularExpressionMatch &m = matches.at(i);
+        const int width = qBound(1, m.captured(1).toInt(), 8);
+        const QString num = QStringLiteral("%1").arg(seqIndex, width, 10, QLatin1Char('0'));
+        out.replace(m.capturedStart(), m.capturedLength(), num);
+    }
+
+    const QString seqStr = QString::number(seqIndex);
+    out.replace(QStringLiteral("{INDEX}"), seqStr);
+    out.replace(QStringLiteral("{SEQ}"), seqStr);
+    out.replace(QStringLiteral("{ITEM}"), cols.value(0));
+    for (int c = 0; c < cols.size(); ++c)
+        out.replace(QStringLiteral("{COL%1}").arg(c + 1), cols.at(c));
+    return out;
+}
+
+void upsertIniKeyInLines(QStringList *lines, const QString &secName,
+                         const QString &key, const QString &val)
+{
+    const bool checkSec = !secName.isEmpty();
+    QString curSec;
+    int foundLine = -1;
+    int secHeaderLine = -1;
+    int secLastContentLine = -1;
+    for (int i = 0; i < lines->size(); ++i) {
+        const QString trimmed = lines->at(i).trimmed();
+        QString sec;
+        if (parseIniSectionHeader(trimmed, &sec)) {
+            curSec = sec;
+            if (checkSec && curSec == secName) {
+                secHeaderLine = i;
+                secLastContentLine = i;
+            }
+            continue;
+        }
+        if (checkSec && curSec == secName && !trimmed.isEmpty())
+            secLastContentLine = i;
+        if (checkSec && curSec != secName)
+            continue;
+        QString k, v, prefix, suffix;
+        if (parseKeyValueLine(lines->at(i), &k, &v, &prefix, &suffix) && k == key) {
+            foundLine = i;
+            break;
+        }
+    }
+    if (foundLine >= 0) {
+        QString k, oldV, prefix, suffix;
+        parseKeyValueLine(lines->at(foundLine), &k, &oldV, &prefix, &suffix);
+        (*lines)[foundLine] = prefix + val + suffix;
+        return;
+    }
+    const QString newLine = QStringLiteral("%1=%2").arg(key, val);
+    if (checkSec) {
+        if (secHeaderLine >= 0) {
+            lines->insert(secLastContentLine + 1, newLine);
+        } else {
+            if (!lines->isEmpty() && !lines->last().trimmed().isEmpty())
+                lines->append(QString());
+            lines->append(QStringLiteral("[%1]").arg(secName));
+            lines->append(newLine);
+        }
+    } else {
+        lines->append(newLine);
+    }
+}
+
+bool applyBatchTemplateToLines(QStringList *lines,
+                               const QString &sectionOptions,
+                               const QString &itemsSpec,
+                               const QString &templateText,
+                               int *outAppliedOps,
+                               QString *outError)
+{
+    const QVector<QStringList> items = parseBatchTemplateItems(itemsSpec);
+    if (items.isEmpty()) {
+        if (outError)
+            *outError = QStringLiteral("批量模板清单数据（A 列）不能为空");
+        return false;
+    }
+    if (templateText.trimmed().isEmpty()) {
+        if (outError)
+            *outError = QStringLiteral("批量模板内容（B 列）不能为空");
+        return false;
+    }
+
+    int startIdx = 1;
+    bool iniMerge = true;
+    parseBatchTemplateOptions(sectionOptions, &startIdx, &iniMerge);
+
+    int applied = 0;
+    for (int idx = 0; idx < items.size(); ++idx) {
+        const int seq = startIdx + idx;
+        const QString expanded = expandBatchTemplateItemText(templateText, seq, items.at(idx));
+        const QStringList blockLines = expanded.split(QLatin1Char('\n'));
+
+        if (iniMerge) {
+            QString curSec;
+            for (const QString &rawLn : blockLines) {
+                const QString t = rawLn.trimmed();
+                if (t.isEmpty())
+                    continue;
+                QString sec;
+                if (parseIniSectionHeader(t, &sec)) {
+                    curSec = sec;
+                    continue;
+                }
+                if (t.startsWith(QLatin1Char('#')) || t.startsWith(QLatin1Char(';'))) {
+                    if (!lines->contains(rawLn))
+                        lines->append(rawLn);
+                    ++applied;
+                    continue;
+                }
+                QString k, v;
+                if (parseKeyValueLine(rawLn, &k, &v, nullptr, nullptr)) {
+                    upsertIniKeyInLines(lines, curSec, k, v);
+                    ++applied;
+                } else {
+                    lines->append(rawLn);
+                    ++applied;
+                }
+            }
+        } else {
+            const QString joinedAll = lines->join(QLatin1Char('\n'));
+            if (!joinedAll.contains(expanded.trimmed())) {
+                if (!lines->isEmpty() && !lines->last().trimmed().isEmpty())
+                    lines->append(QString());
+                for (const QString &rawLn : blockLines)
+                    lines->append(rawLn);
+                ++applied;
+            }
+        }
+    }
+
+    if (outAppliedOps)
+        *outAppliedOps = applied;
+    return true;
+}
+
+} // namespace
+
+QString renderBatchTemplatePreview(const QString &sectionOptions,
+                                   const QString &itemsSpec,
+                                   const QString &templateText,
+                                   const QString &lastExtractDir,
+                                   const QVector<PlanVariable> &planVars)
+{
+    const QString expItems = expandPlanVariables(itemsSpec, lastExtractDir, planVars);
+    const QString expTpl = expandPlanVariables(templateText, lastExtractDir, planVars);
+    QStringList lines;
+    QString err;
+    if (!applyBatchTemplateToLines(&lines, sectionOptions, expItems, expTpl, nullptr, &err))
+        return QStringLiteral("（%1）").arg(err);
+    return lines.join(QLatin1Char('\n'));
+}
+
 ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
                                               const QVector<ConfigModifyRule> &rules,
                                               const QString &lastExtractDir,
@@ -2686,6 +2934,26 @@ ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
         const QString expandedSec = expandPlanVariables(rule.section.trimmed(), lastExtractDir, planVars);
         const QString expandedKey = expandPlanVariables(rule.key.trimmed(), lastExtractDir, planVars);
         const QString expandedComment = formatCommentLine(expandPlanVariables(rule.comment, lastExtractDir, planVars));
+
+        // 批量模板生成（按清单数据 + 顺序自增序号展开，支持 INI 按节合并写入或纯文本块追加）
+        if (rule.format == ConfigFileFormat::BatchTemplate) {
+            if (!expandedComment.isEmpty()
+                && (lines.isEmpty() || lines.last().trimmed() != expandedComment)) {
+                lines.append(expandedComment);
+            }
+            int ops = 0;
+            QString bErr;
+            if (!applyBatchTemplateToLines(&lines, expandedSec, expandedKey, expandedVal, &ops, &bErr)) {
+                res.error = QStringLiteral("规则 #%1 %2").arg(ri + 1).arg(bErr);
+                return res;
+            }
+            res.appliedRuleCount += qMax(1, ops);
+            const QVector<QStringList> items = parseBatchTemplateItems(expandedKey);
+            res.changeDetails.append(QStringLiteral("批量模板生成：共展开 %1 项（写入 %2 行/项）")
+                                         .arg(items.size())
+                                         .arg(ops));
+            continue;
+        }
 
         // 多层级 XML 节点 / 属性修改（支持 XPath 风格路径、属性条件 [id="x"]、序号 [2]、节点文本与 @属性、注释节点）
         if (rule.format == ConfigFileFormat::Xml) {
@@ -3450,6 +3718,11 @@ QStringList preflightCheck(const DeployPlan &plan)
                 if (r.action == ConfigModifyAction::InsertComment) {
                     if (r.value.trimmed().isEmpty())
                         issues.append(QStringLiteral("%1：第 %2 条插入注释规则内容不能为空").arg(prefix).arg(ri + 1));
+                } else if (r.format == ConfigFileFormat::BatchTemplate) {
+                    if (parseBatchTemplateItems(r.key).isEmpty())
+                        issues.append(QStringLiteral("%1：第 %2 条批量模板规则清单数据（A 列）不能为空").arg(prefix).arg(ri + 1));
+                    if (r.value.trimmed().isEmpty())
+                        issues.append(QStringLiteral("%1：第 %2 条批量模板规则模板内容（B 列）不能为空").arg(prefix).arg(ri + 1));
                 } else if (r.format == ConfigFileFormat::Xml) {
                     if (r.section.trimmed().isEmpty()) {
                         issues.append(QStringLiteral("%1：第 %2 条 XML 规则节点路径不能为空").arg(prefix).arg(ri + 1));
@@ -4562,6 +4835,39 @@ void verifyConfigStepRules(const FlattenedStep &fs,
             continue;
         }
 
+        if (r.format == ConfigFileFormat::BatchTemplate) {
+            const QString rendered = renderBatchTemplatePreview(expSec, expKey, expVal, lastExtractDir, planVars);
+            const QStringList expectedLines = rendered.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            int missingLines = 0;
+            QString firstMissing;
+            for (const QString &el : expectedLines) {
+                const QString t = el.trimmed();
+                if (t.isEmpty())
+                    continue;
+                if (!content.contains(t)) {
+                    ++missingLines;
+                    if (firstMissing.isEmpty())
+                        firstMissing = t;
+                }
+            }
+            const QVector<QStringList> items = parseBatchTemplateItems(expKey);
+            item.sourcePath = QStringLiteral("batch:(%1 项)").arg(items.size());
+            item.expectedDigest = QStringLiteral("展开 %1 项 / %2 行").arg(items.size()).arg(expectedLines.size());
+            if (missingLines == 0 && !expectedLines.isEmpty()) {
+                item.actualDigest = QStringLiteral("全部命中");
+                item.status = VerifyItemStatus::Pass;
+                item.detail = QStringLiteral("批量模板展开的全部 %1 项配置均已落盘").arg(items.size());
+                ++res->passCount;
+            } else {
+                item.actualDigest = QStringLiteral("缺失 %1 行").arg(missingLines);
+                item.status = VerifyItemStatus::Mismatch;
+                item.detail = QStringLiteral("批量模板未完全落盘（缺失 %1 行，首项：%2）").arg(missingLines).arg(firstMissing);
+                ++res->mismatchCount;
+            }
+            res->items.append(item);
+            continue;
+        }
+
         if (r.format == ConfigFileFormat::Xml) {
             if (r.action == ConfigModifyAction::InsertComment) {
                 const QString cText = expVal.trimmed();
@@ -5549,6 +5855,8 @@ QString masterCsvFormatCode(ConfigFileFormat fmt)
         return QStringLiteral("hosts");
     case ConfigFileFormat::Xml:
         return QStringLiteral("xml");
+    case ConfigFileFormat::BatchTemplate:
+        return QStringLiteral("batch");
     case ConfigFileFormat::TextReplace:
         return QStringLiteral("replace");
     case ConfigFileFormat::RegexReplace:
@@ -5576,6 +5884,9 @@ ConfigFileFormat parseMasterCsvFormat(const QString &raw, const QString &targetP
         return ConfigFileFormat::HostsMapping;
     if (s.contains(QStringLiteral("xml")))
         return ConfigFileFormat::Xml;
+    if (s.contains(QStringLiteral("batch")) || s.contains(QStringLiteral("template"))
+        || s.contains(QStringLiteral("批量")) || s.contains(QStringLiteral("模板")))
+        return ConfigFileFormat::BatchTemplate;
     if (s.contains(QStringLiteral("regex")) || s.contains(QStringLiteral("正则")))
         return ConfigFileFormat::RegexReplace;
     if (s.contains(QStringLiteral("replace")) || s.contains(QStringLiteral("text")) || s.contains(QStringLiteral("文本")))
@@ -5745,6 +6056,12 @@ bool exportAllConfigsToCsv(const QVector<MasterConfigRow> &rows, const QString &
     QStringList lines;
     lines.append(QStringLiteral("流程组,步骤名称,目标文件,执行用户,文件编码,启用,格式,操作,节/路径,键/属性/主机名,新值/IP/注释,附加注释,备注"));
     for (const MasterConfigRow &row : rows) {
+        QString keyOut = row.rule.key;
+        QString valOut = row.rule.value;
+        if (row.rule.format == ConfigFileFormat::BatchTemplate) {
+            keyOut.replace(QLatin1Char('\n'), QStringLiteral("\\n"));
+            valOut.replace(QLatin1Char('\n'), QStringLiteral("\\n"));
+        }
         QStringList cols;
         cols << masterCsvEscape(row.groupPath)
              << masterCsvEscape(row.stepName)
@@ -5755,8 +6072,8 @@ bool exportAllConfigsToCsv(const QVector<MasterConfigRow> &rows, const QString &
              << masterCsvFormatCode(row.rule.format)
              << masterCsvActionCode(row.rule.action)
              << masterCsvEscape(row.rule.section)
-             << masterCsvEscape(row.rule.key)
-             << masterCsvEscape(row.rule.value)
+             << masterCsvEscape(keyOut)
+             << masterCsvEscape(valOut)
              << masterCsvEscape(row.rule.comment)
              << masterCsvEscape(row.rule.note);
         lines.append(cols.join(QLatin1Char(',')));

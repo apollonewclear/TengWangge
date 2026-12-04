@@ -11,6 +11,7 @@
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -20,6 +21,7 @@
 #include <QPushButton>
 #include <QSaveFile>
 #include <QSet>
+#include <QSpinBox>
 #include <QSplitter>
 #include <QTableWidgetItem>
 #include <QTextBlock>
@@ -123,8 +125,11 @@ ConfigRulesDialog::ConfigRulesDialog(const QString &targetFilePath,
     m_csvEncodingCombo->addItem(QStringLiteral("CSV: UTF-8 BOM (Excel)"), QStringLiteral("UTF-8-BOM"));
     m_csvEncodingCombo->addItem(QStringLiteral("CSV: GB18030 / GBK"), QStringLiteral("GB18030"));
     m_csvEncodingCombo->setToolTip(QStringLiteral("指定导入/导出 CSV 规则清单时的字符编码（兼容 Windows Excel/WPS 的 GBK 与 UTF-8 BOM）"));
+    QPushButton *batchTplBtn = ui::makeActionButton(QStringLiteral("批量模板表单"), QStringLiteral("add"));
+    batchTplBtn->setToolTip(QStringLiteral("填写 A 列清单数据与固定/自增序号模板，一键按序生成多段配置（如节点表 + NODE__NO_NAME）"));
     QPushButton *diffBtn = ui::makeActionButton(QStringLiteral("预览修改差异 (Diff)"), QStringLiteral("compare"));
     toolRow->addWidget(addCommentBtn);
+    toolRow->addWidget(batchTplBtn);
     toolRow->addWidget(readBtn);
     toolRow->addWidget(upBtn);
     toolRow->addWidget(downBtn);
@@ -177,6 +182,7 @@ ConfigRulesDialog::ConfigRulesDialog(const QString &targetFilePath,
     m_formatCombo->addItem(dep::configFormatName(dep::ConfigFileFormat::KeyValue), static_cast<int>(dep::ConfigFileFormat::KeyValue));
     m_formatCombo->addItem(dep::configFormatName(dep::ConfigFileFormat::HostsMapping), static_cast<int>(dep::ConfigFileFormat::HostsMapping));
     m_formatCombo->addItem(dep::configFormatName(dep::ConfigFileFormat::Xml), static_cast<int>(dep::ConfigFileFormat::Xml));
+    m_formatCombo->addItem(dep::configFormatName(dep::ConfigFileFormat::BatchTemplate), static_cast<int>(dep::ConfigFileFormat::BatchTemplate));
     m_formatCombo->addItem(dep::configFormatName(dep::ConfigFileFormat::TextReplace), static_cast<int>(dep::ConfigFileFormat::TextReplace));
     m_formatCombo->addItem(dep::configFormatName(dep::ConfigFileFormat::RegexReplace), static_cast<int>(dep::ConfigFileFormat::RegexReplace));
 
@@ -285,6 +291,7 @@ ConfigRulesDialog::ConfigRulesDialog(const QString &targetFilePath,
 
     // ---- 信号连接 ----
     connect(addCommentBtn, &QPushButton::clicked, this, &ConfigRulesDialog::addQuickCommentRule);
+    connect(batchTplBtn, &QPushButton::clicked, this, &ConfigRulesDialog::openBatchTemplateWizard);
     connect(readBtn, &QPushButton::clicked, this, &ConfigRulesDialog::importKeysFromTargetFile);
     connect(upBtn, &QPushButton::clicked, this, [this]() { moveCurrentRow(-1); });
     connect(downBtn, &QPushButton::clicked, this, [this]() { moveCurrentRow(1); });
@@ -434,6 +441,35 @@ void ConfigRulesDialog::addQuickCommentRule()
     m_valEdit->selectAll();
 }
 
+void ConfigRulesDialog::openBatchTemplateWizard()
+{
+    const bool editCurrent = (m_currentRow >= 0 && m_currentRow < m_rules.size()
+                              && m_rules.at(m_currentRow).format == dep::ConfigFileFormat::BatchTemplate);
+    dep::ConfigModifyRule initRule;
+    if (editCurrent) {
+        initRule = m_rules.at(m_currentRow);
+    } else {
+        initRule.enabled = true;
+        initRule.format = dep::ConfigFileFormat::BatchTemplate;
+        initRule.action = dep::ConfigModifyAction::SetOrAdd;
+        initRule.section = QStringLiteral("start=1;mode=ini_merge");
+    }
+
+    BatchTemplateDialog dlg(initRule, m_lastExtractDir, m_planVars, this);
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+
+    const dep::ConfigModifyRule built = dlg.buildRule();
+    if (editCurrent) {
+        m_rules[m_currentRow] = built;
+    } else {
+        m_rules.append(built);
+        m_currentRow = m_rules.size() - 1;
+    }
+    rebuildTable();
+    loadRuleIntoForm(m_currentRow);
+}
+
 void ConfigRulesDialog::moveCurrentRow(int delta)
 {
     const int dst = m_currentRow + delta;
@@ -492,6 +528,18 @@ void ConfigRulesDialog::updateFormFieldLabels()
         m_valLabel->setText(QStringLiteral("目标值:"));
         m_valEdit->setEnabled(!isDelete);
         m_valEdit->setPlaceholderText(QStringLiteral("输入节点文本或属性目标值，支持 ${VAR} 共享变量"));
+    } else if (fmt == dep::ConfigFileFormat::BatchTemplate) {
+        m_secLabel->setVisible(true);
+        m_secEdit->setVisible(true);
+        m_secLabel->setText(QStringLiteral("序号与模式:"));
+        m_secEdit->setPlaceholderText(QStringLiteral("例如：start=1;mode=ini_merge（推荐点击上方“批量模板表单”可视化编辑）"));
+        m_keyLabel->setVisible(true);
+        m_keyEdit->setVisible(true);
+        m_keyLabel->setText(QStringLiteral("A 列清单:"));
+        m_keyEdit->setPlaceholderText(QStringLiteral("用分号或逗号分隔，例如：name_a;name_b;name_c"));
+        m_valLabel->setText(QStringLiteral("B 列模板:"));
+        m_valEdit->setEnabled(true);
+        m_valEdit->setPlaceholderText(QStringLiteral("支持 {ITEM} / {INDEX} / {COL2}，换行用 \\n 或点上方“批量模板表单”多行编辑"));
     } else if (fmt == dep::ConfigFileFormat::HostsMapping) {
         m_secLabel->setVisible(true);
         m_secEdit->setVisible(true);
@@ -556,6 +604,11 @@ void ConfigRulesDialog::updateRulePreview()
             : QStringLiteral("落盘预览：%1").arg(normalizeCommentForDisplay(expVal));
     } else if (r.action == dep::ConfigModifyAction::DeleteKey) {
         preview = QStringLiteral("落盘预览：删除 %1").arg(expKey.isEmpty() ? r.section : (r.section + QLatin1Char('/') + expKey));
+    } else if (r.format == dep::ConfigFileFormat::BatchTemplate) {
+        const QString rendered = dep::renderBatchTemplatePreview(r.section, r.key, r.value, m_lastExtractDir, m_planVars);
+        const QStringList rLines = rendered.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        const QString sample = rLines.isEmpty() ? QStringLiteral("(空)") : rLines.mid(0, 3).join(QStringLiteral(" | "));
+        preview = QStringLiteral("批量模板预览（共 %1 行）：%2 ...").arg(rLines.size()).arg(sample);
     } else if (r.format == dep::ConfigFileFormat::Xml) {
         const QString xmlCmt = r.comment.trimmed().isEmpty()
             ? QString()
@@ -968,6 +1021,7 @@ QComboBox *makeFormatCellCombo(dep::ConfigFileFormat fmt)
     cb->addItem(QStringLiteral("Key=Value"), static_cast<int>(dep::ConfigFileFormat::KeyValue));
     cb->addItem(QStringLiteral("Hosts映射"), static_cast<int>(dep::ConfigFileFormat::HostsMapping));
     cb->addItem(QStringLiteral("XML节点/属性"), static_cast<int>(dep::ConfigFileFormat::Xml));
+    cb->addItem(QStringLiteral("批量模板生成"), static_cast<int>(dep::ConfigFileFormat::BatchTemplate));
     cb->addItem(QStringLiteral("文本替换"), static_cast<int>(dep::ConfigFileFormat::TextReplace));
     cb->addItem(QStringLiteral("正则替换"), static_cast<int>(dep::ConfigFileFormat::RegexReplace));
     const int idx = cb->findData(static_cast<int>(fmt));
@@ -1373,6 +1427,348 @@ void AllConfigsDialog::exportTemplateCsv()
     }
     QMessageBox::information(this, QStringLiteral("模板已导出"),
                              QStringLiteral("已导出包含 INI / CONF / Hosts / XML / 注释示例的总配置模板：\n%1\n用 Excel/WPS 编辑后即可点击「一键导入总 CSV」。").arg(path));
+}
+
+// ============================================================================
+// BatchTemplateDialog — 批量模板表单（填 A 列清单 -> 按顺序展开 B 列模板）
+// ============================================================================
+
+BatchTemplateDialog::BatchTemplateDialog(const dep::ConfigModifyRule &initialRule,
+                                         const QString &lastExtractDir,
+                                         const QVector<dep::PlanVariable> &planVars,
+                                         QWidget *parent)
+    : QDialog(parent)
+    , m_lastExtractDir(lastExtractDir)
+    , m_planVars(planVars)
+{
+    setWindowTitle(QStringLiteral("批量模板生成表单（A 列数据 + 顺序序号 → 自动生成配置内容）"));
+    resize(1020, 620);
+
+    auto *root = new QVBoxLayout(this);
+    root->setContentsMargins(10, 8, 10, 8);
+    root->setSpacing(6);
+
+    auto *optRow = new QHBoxLayout;
+    optRow->setSpacing(8);
+    optRow->addWidget(ui::makeLabel(QStringLiteral("起始序号 {INDEX}:"), "fieldLabel"));
+    m_startSpin = new QSpinBox;
+    m_startSpin->setRange(0, 99999);
+    m_startSpin->setValue(1);
+    m_startSpin->setFixedWidth(74);
+
+    optRow->addWidget(m_startSpin);
+    optRow->addWidget(ui::makeLabel(QStringLiteral("写入模式:"), "fieldLabel"));
+    m_modeCombo = new QComboBox;
+    m_modeCombo->addItem(QStringLiteral("INI 按节合并写入（推荐，自动合并同名 [节] 如 [NODE__NO_NAME]）"),
+                         QStringLiteral("ini_merge"));
+    m_modeCombo->addItem(QStringLiteral("纯文本块逐项追加（按原样重复输出每段模板）"),
+                         QStringLiteral("raw_block"));
+    optRow->addWidget(m_modeCombo, 1);
+
+    QPushButton *sampleBtn = ui::makeActionButton(QStringLiteral("载入节点配置示例"), QStringLiteral("refresh"));
+    optRow->addWidget(sampleBtn);
+    root->addLayout(optRow);
+
+    QSplitter *mainSplit = ui::makeSplitter(Qt::Horizontal, this);
+
+    // ---- 左侧：A 列清单数据表单 ----
+    auto *leftPane = new QWidget;
+    auto *leftLay = new QVBoxLayout(leftPane);
+    leftLay->setContentsMargins(0, 0, 4, 0);
+    leftLay->setSpacing(5);
+    leftLay->addWidget(ui::makeLabel(QStringLiteral("① 填写 A 列数据（按顺序生成序号 {INDEX}）"), "paneTitle"));
+
+    auto *itemTool = new QHBoxLayout;
+    itemTool->setSpacing(4);
+    QPushButton *addRowBtn = ui::makeActionButton(QStringLiteral("新增一行"), QStringLiteral("add"));
+    QPushButton *delRowBtn = ui::makeActionButton(QStringLiteral("删除选中"), QStringLiteral("delete"));
+    QPushButton *pasteBtn = new QPushButton(QStringLiteral("批量粘贴多行"));
+    pasteBtn->setToolTip(QStringLiteral("可直接从 Excel/WPS 复制整列名称粘贴进来，每行自动成为一条 A 列数据"));
+    itemTool->addWidget(addRowBtn);
+    itemTool->addWidget(delRowBtn);
+    itemTool->addWidget(pasteBtn);
+    itemTool->addStretch(1);
+    leftLay->addLayout(itemTool);
+
+    m_itemsTable = new FrozenColumnTableWidget(1);
+    ui::configureDataTable(m_itemsTable, {
+        QStringLiteral("序号"), QStringLiteral("A 列数据 {ITEM}"), QStringLiteral("附加列 {COL2} (可选)")
+    });
+    m_itemsTable->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed | QAbstractItemView::AnyKeyPressed);
+    m_itemsTable->setColumnWidth(0, 52);
+    m_itemsTable->setColumnWidth(1, 165);
+    m_itemsTable->setColumnWidth(2, 130);
+    m_itemsTable->syncFrozenColumns();
+    leftLay->addWidget(m_itemsTable, 1);
+
+    // ---- 右侧：上=B 列配置模板，下=实时生成预览 ----
+    auto *rightPane = new QWidget;
+    auto *rightLay = new QVBoxLayout(rightPane);
+    rightLay->setContentsMargins(4, 0, 0, 0);
+    rightLay->setSpacing(5);
+
+    auto *tplHead = new QHBoxLayout;
+    tplHead->setSpacing(4);
+    tplHead->addWidget(ui::makeLabel(QStringLiteral("② 配置模板（黑色固定不变，占位符按序替换）"), "paneTitle"), 1);
+    QPushButton *insItemBtn = new QPushButton(QStringLiteral("+ {ITEM}"));
+    QPushButton *insIdxBtn = new QPushButton(QStringLiteral("+ {INDEX}"));
+    QPushButton *insCol2Btn = new QPushButton(QStringLiteral("+ {COL2}"));
+    tplHead->addWidget(insItemBtn);
+    tplHead->addWidget(insIdxBtn);
+    tplHead->addWidget(insCol2Btn);
+    rightLay->addLayout(tplHead);
+
+    QSplitter *rightSplit = ui::makeSplitter(Qt::Vertical, rightPane);
+    m_templateEdit = new QPlainTextEdit;
+    QFont mono = m_templateEdit->font();
+    mono.setFamily(QStringLiteral("DejaVu Sans Mono"));
+    mono.setStyleHint(QFont::Monospace);
+    mono.setPixelSize(12);
+    m_templateEdit->setFont(mono);
+    m_templateEdit->setPlaceholderText(QStringLiteral(
+        "[{ITEM}]\nTYPE=1\nNODE_NO={INDEX}\nANGE=10\nSCRIPT=UUU\n[NODE__NO_NAME]\n{INDEX}={ITEM}"));
+
+    auto *prevWrap = new QWidget;
+    auto *prevLay = new QVBoxLayout(prevWrap);
+    prevLay->setContentsMargins(0, 4, 0, 0);
+    prevLay->setSpacing(4);
+    prevLay->addWidget(ui::makeLabel(QStringLiteral("③ 实时生成结果预览（将直接写入目标配置文件）"), "fieldLabel"));
+    m_previewEdit = new QPlainTextEdit;
+    m_previewEdit->setReadOnly(true);
+    m_previewEdit->setFont(mono);
+    prevLay->addWidget(m_previewEdit, 1);
+
+    rightSplit->addWidget(m_templateEdit);
+    rightSplit->addWidget(prevWrap);
+    rightSplit->setStretchFactor(0, 1);
+    rightSplit->setStretchFactor(1, 1);
+    rightLay->addWidget(rightSplit, 1);
+
+    mainSplit->addWidget(leftPane);
+    mainSplit->addWidget(rightPane);
+    mainSplit->setStretchFactor(0, 0);
+    mainSplit->setStretchFactor(1, 1);
+    leftPane->setMinimumWidth(330);
+    root->addWidget(mainSplit, 1);
+
+    auto *bottomRow = new QHBoxLayout;
+    bottomRow->setSpacing(6);
+    bottomRow->addWidget(ui::makeLabel(QStringLiteral("规则备注:"), "fieldLabel"));
+    m_noteEdit = new QLineEdit;
+    m_noteEdit->setPlaceholderText(QStringLiteral("可选：如 批量生成集群节点与 NODE__NO_NAME 映射"));
+    QPushButton *cancelBtn = new QPushButton(QStringLiteral("取消"));
+    QPushButton *okBtn = ui::makeActionButton(QStringLiteral("确定生成规则"), QStringLiteral("save"));
+    bottomRow->addWidget(m_noteEdit, 1);
+    bottomRow->addWidget(cancelBtn);
+    bottomRow->addWidget(okBtn);
+    root->addLayout(bottomRow);
+
+    loadFromRule(initialRule);
+
+    connect(addRowBtn, &QPushButton::clicked, this, [this]() {
+        appendItemRow(QStringLiteral("name_%1").arg(m_itemsTable->rowCount() + 1));
+        refreshIndicesAndPreview();
+        const int r = m_itemsTable->rowCount() - 1;
+        m_itemsTable->setCurrentCell(r, 1);
+        m_itemsTable->editCell(r, 1);
+    });
+    connect(delRowBtn, &QPushButton::clicked, this, [this]() {
+        const int r = m_itemsTable->currentRow();
+        if (r >= 0 && r < m_itemsTable->rowCount()) {
+            m_itemsTable->removeRow(r);
+            refreshIndicesAndPreview();
+        }
+    });
+    connect(pasteBtn, &QPushButton::clicked, this, &BatchTemplateDialog::pasteMultiLineItems);
+    connect(sampleBtn, &QPushButton::clicked, this, &BatchTemplateDialog::loadDefaultNodeExample);
+    connect(insItemBtn, &QPushButton::clicked, this, [this]() { m_templateEdit->insertPlainText(QStringLiteral("{ITEM}")); });
+    connect(insIdxBtn, &QPushButton::clicked, this, [this]() { m_templateEdit->insertPlainText(QStringLiteral("{INDEX}")); });
+    connect(insCol2Btn, &QPushButton::clicked, this, [this]() { m_templateEdit->insertPlainText(QStringLiteral("{COL2}")); });
+
+    connect(m_startSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { refreshIndicesAndPreview(); });
+    connect(m_modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { refreshIndicesAndPreview(); });
+    connect(m_templateEdit, &QPlainTextEdit::textChanged, this, &BatchTemplateDialog::refreshIndicesAndPreview);
+    connect(m_itemsTable, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *) {
+        if (!m_updating)
+            refreshIndicesAndPreview();
+    });
+    connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
+    connect(okBtn, &QPushButton::clicked, this, [this]() {
+        const dep::ConfigModifyRule r = buildRule();
+        if (r.key.trimmed().isEmpty() || r.value.trimmed().isEmpty()) {
+            QMessageBox::warning(this, QStringLiteral("请完善表单"),
+                                 QStringLiteral("请至少填写 1 条 A 列数据与 B 列配置模板。"));
+            return;
+        }
+        accept();
+    });
+}
+
+void BatchTemplateDialog::appendItemRow(const QString &col1, const QString &col2)
+{
+    m_updating = true;
+    const int r = m_itemsTable->rowCount();
+    m_itemsTable->insertRow(r);
+    m_itemsTable->setRowHeight(r, 26);
+    auto *idxIt = new QTableWidgetItem(QString::number(m_startSpin->value() + r));
+    idxIt->setFlags(idxIt->flags() & ~Qt::ItemIsEditable);
+    idxIt->setTextAlignment(Qt::AlignCenter);
+    m_itemsTable->setItem(r, 0, idxIt);
+    m_itemsTable->setItem(r, 1, new QTableWidgetItem(col1));
+    m_itemsTable->setItem(r, 2, new QTableWidgetItem(col2));
+    m_updating = false;
+}
+
+void BatchTemplateDialog::loadDefaultNodeExample()
+{
+    m_updating = true;
+    m_startSpin->setValue(1);
+    m_modeCombo->setCurrentIndex(0);
+    m_itemsTable->setRowCount(0);
+    m_updating = false;
+
+    appendItemRow(QStringLiteral("name_a"));
+    appendItemRow(QStringLiteral("name_b"));
+    appendItemRow(QStringLiteral("name_c"));
+
+    m_templateEdit->setPlainText(QStringLiteral(
+        "[{ITEM}]\n"
+        "TYPE=1\n"
+        "NODE_NO={INDEX}\n"
+        "ANGE=10\n"
+        "SCRIPT=UUU\n"
+        "[NODE__NO_NAME]\n"
+        "{INDEX}={ITEM}"));
+    if (m_noteEdit->text().trimmed().isEmpty())
+        m_noteEdit->setText(QStringLiteral("按 A 列名称顺序生成节点段与 NODE__NO_NAME 序号映射"));
+    refreshIndicesAndPreview();
+}
+
+void BatchTemplateDialog::pasteMultiLineItems()
+{
+    bool ok = false;
+    const QString text = QInputDialog::getMultiLineText(
+        this, QStringLiteral("批量粘贴 A 列数据"),
+        QStringLiteral("每行输入一条名称（可直接从 Excel 复制一列粘贴；如需第二列 {COL2} 可用逗号或 TAB 分隔）："),
+        QString(), &ok);
+    if (!ok || text.trimmed().isEmpty())
+        return;
+
+    m_updating = true;
+    m_itemsTable->setRowCount(0);
+    m_updating = false;
+    const QStringList lines = text.split(QRegularExpression(QStringLiteral("\\r?\\n")), Qt::SkipEmptyParts);
+    for (const QString &ln : lines) {
+        const QString t = ln.trimmed();
+        if (t.isEmpty())
+            continue;
+        QString c1 = t;
+        QString c2;
+        int sep = t.indexOf(QLatin1Char('\t'));
+        if (sep < 0)
+            sep = t.indexOf(QLatin1Char(','));
+        if (sep < 0)
+            sep = t.indexOf(QLatin1Char('|'));
+        if (sep > 0) {
+            c1 = t.left(sep).trimmed();
+            c2 = t.mid(sep + 1).trimmed();
+        }
+        if (!c1.isEmpty())
+            appendItemRow(c1, c2);
+    }
+    refreshIndicesAndPreview();
+}
+
+void BatchTemplateDialog::loadFromRule(const dep::ConfigModifyRule &rule)
+{
+    // 解析 start 与 mode
+    int startVal = 1;
+    QString modeVal = QStringLiteral("ini_merge");
+    for (const QString &part : rule.section.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+        const int eq = part.indexOf(QLatin1Char('='));
+        if (eq <= 0)
+            continue;
+        const QString k = part.left(eq).trimmed().toLower();
+        const QString v = part.mid(eq + 1).trimmed().toLower();
+        if (k == QStringLiteral("start")) {
+            bool ok = false;
+            const int n = v.toInt(&ok);
+            if (ok)
+                startVal = n;
+        } else if (k == QStringLiteral("mode")) {
+            modeVal = v;
+        }
+    }
+    m_startSpin->setValue(startVal);
+    const int mIdx = m_modeCombo->findData(modeVal);
+    m_modeCombo->setCurrentIndex(mIdx >= 0 ? mIdx : 0);
+    m_noteEdit->setText(rule.note);
+
+    if (rule.key.trimmed().isEmpty() && rule.value.trimmed().isEmpty()) {
+        loadDefaultNodeExample();
+        return;
+    }
+
+    QString tpl = rule.value;
+    tpl.replace(QStringLiteral("\\n"), QStringLiteral("\n"));
+    m_templateEdit->setPlainText(tpl);
+
+    QString kNorm = rule.key;
+    kNorm.replace(QStringLiteral("\\n"), QStringLiteral("\n"));
+    const QStringList entries = kNorm.contains(QLatin1Char(';')) || kNorm.contains(QLatin1Char('\n'))
+        ? kNorm.split(QRegularExpression(QStringLiteral("[\\n;]")), Qt::SkipEmptyParts)
+        : kNorm.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (const QString &e : entries) {
+        const QString t = e.trimmed();
+        if (t.isEmpty())
+            continue;
+        const int bar = t.indexOf(QLatin1Char('|'));
+        if (bar > 0)
+            appendItemRow(t.left(bar).trimmed(), t.mid(bar + 1).trimmed());
+        else
+            appendItemRow(t);
+    }
+    refreshIndicesAndPreview();
+}
+
+void BatchTemplateDialog::refreshIndicesAndPreview()
+{
+    if (m_updating)
+        return;
+    m_updating = true;
+    const int start = m_startSpin->value();
+    for (int r = 0; r < m_itemsTable->rowCount(); ++r) {
+        if (QTableWidgetItem *it = m_itemsTable->item(r, 0))
+            it->setText(QString::number(start + r));
+    }
+    m_updating = false;
+
+    const dep::ConfigModifyRule cur = buildRule();
+    m_previewEdit->setPlainText(
+        dep::renderBatchTemplatePreview(cur.section, cur.key, cur.value, m_lastExtractDir, m_planVars));
+}
+
+dep::ConfigModifyRule BatchTemplateDialog::buildRule() const
+{
+    dep::ConfigModifyRule r;
+    r.enabled = true;
+    r.format = dep::ConfigFileFormat::BatchTemplate;
+    r.action = dep::ConfigModifyAction::SetOrAdd;
+    const QString mode = m_modeCombo ? m_modeCombo->currentData().toString() : QStringLiteral("ini_merge");
+    r.section = QStringLiteral("start=%1;mode=%2").arg(m_startSpin->value()).arg(mode);
+
+    QStringList items;
+    for (int row = 0; row < m_itemsTable->rowCount(); ++row) {
+        const QString c1 = m_itemsTable->item(row, 1) ? m_itemsTable->item(row, 1)->text().trimmed() : QString();
+        const QString c2 = m_itemsTable->item(row, 2) ? m_itemsTable->item(row, 2)->text().trimmed() : QString();
+        if (c1.isEmpty())
+            continue;
+        items.append(c2.isEmpty() ? c1 : (c1 + QLatin1Char('|') + c2));
+    }
+    r.key = items.join(QLatin1Char(';'));
+    r.value = m_templateEdit->toPlainText();
+    r.note = m_noteEdit->text().trimmed();
+    return r;
 }
 
 } // namespace tw
