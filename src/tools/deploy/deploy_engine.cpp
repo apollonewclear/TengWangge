@@ -2653,38 +2653,167 @@ QVector<ConfigKeyEntry> inspectConfigFileKeys(const QString &filePath, QString *
 
 namespace {
 
-void parseBatchTemplateOptions(const QString &sectionOptions, int *outStartIndex, bool *outIniMerge)
+struct BatchTemplateOptions
 {
-    int startIdx = 1;
+    int startIndex = 1;
     bool iniMerge = true;
+    QString conflict = QStringLiteral("overwrite"); // replace_all / continue / overwrite
+    QString pos = QStringLiteral("bottom");         // top / before / replace_before / bottom
+    QString anchor;                                 // 指定锚点节名（如 server）
+};
+
+BatchTemplateOptions parseBatchTemplateOptions(const QString &sectionOptions)
+{
+    BatchTemplateOptions opt;
     const QString s = sectionOptions.trimmed();
-    if (!s.isEmpty()) {
-        bool plainIntOk = false;
-        const int plainInt = s.toInt(&plainIntOk);
-        if (plainIntOk) {
-            startIdx = plainInt;
-        } else {
-            for (const QString &part : s.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
-                const int eq = part.indexOf(QLatin1Char('='));
-                if (eq <= 0)
-                    continue;
-                const QString k = part.left(eq).trimmed().toLower();
-                const QString v = part.mid(eq + 1).trimmed().toLower();
-                if (k == QStringLiteral("start") || k == QStringLiteral("index")) {
-                    bool ok = false;
-                    const int n = v.toInt(&ok);
-                    if (ok)
-                        startIdx = n;
-                } else if (k == QStringLiteral("mode")) {
-                    iniMerge = !(v == QStringLiteral("raw") || v == QStringLiteral("raw_block") || v == QStringLiteral("append"));
-                }
+    if (s.isEmpty())
+        return opt;
+
+    bool plainIntOk = false;
+    const int plainInt = s.toInt(&plainIntOk);
+    if (plainIntOk) {
+        opt.startIndex = plainInt;
+        return opt;
+    }
+
+    for (const QString &part : s.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+        const int eq = part.indexOf(QLatin1Char('='));
+        if (eq <= 0)
+            continue;
+        const QString k = part.left(eq).trimmed().toLower();
+        const QString vRaw = part.mid(eq + 1).trimmed();
+        const QString v = vRaw.toLower();
+        if (k == QStringLiteral("start") || k == QStringLiteral("index")) {
+            bool ok = false;
+            const int n = v.toInt(&ok);
+            if (ok)
+                opt.startIndex = n;
+        } else if (k == QStringLiteral("mode")) {
+            opt.iniMerge = !(v == QStringLiteral("raw") || v == QStringLiteral("raw_block") || v == QStringLiteral("append"));
+        } else if (k == QStringLiteral("conflict") || k == QStringLiteral("seq")) {
+            if (v == QStringLiteral("replace_all") || v == QStringLiteral("clear") || v == QStringLiteral("continue"))
+                opt.conflict = (v == QStringLiteral("clear")) ? QStringLiteral("replace_all") : v;
+            else
+                opt.conflict = QStringLiteral("overwrite");
+        } else if (k == QStringLiteral("pos") || k == QStringLiteral("place")) {
+            if (v == QStringLiteral("top") || v == QStringLiteral("before") || v == QStringLiteral("replace_before"))
+                opt.pos = v;
+            else
+                opt.pos = QStringLiteral("bottom");
+        } else if (k == QStringLiteral("anchor") || k == QStringLiteral("before")) {
+            QString a = vRaw;
+            if (a.startsWith(QLatin1Char('[')) && a.endsWith(QLatin1Char(']')) && a.size() >= 2)
+                a = a.mid(1, a.size() - 2).trimmed();
+            opt.anchor = a;
+        }
+    }
+    return opt;
+}
+
+int findSectionHeaderLine(const QStringList &lines, const QString &secName)
+{
+    if (secName.isEmpty())
+        return -1;
+    int ciMatch = -1;
+    for (int i = 0; i < lines.size(); ++i) {
+        QString sec;
+        if (parseIniSectionHeader(lines.at(i).trimmed(), &sec)) {
+            if (sec == secName)
+                return i;
+            if (ciMatch < 0 && sec.compare(secName, Qt::CaseInsensitive) == 0)
+                ciMatch = i;
+        }
+    }
+    return ciMatch;
+}
+
+// 识别模板中属于“静态共享索引节”的节名（如 [NODE__NO_NAME]：节名不含 {ITEM}/{COL，且节内包含 {INDEX}/{SEQ}）
+QStringList detectStaticIndexSectionsInTemplate(const QString &templateText)
+{
+    QString norm = templateText;
+    norm.replace(QStringLiteral("\\n"), QStringLiteral("\n"));
+    norm.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    norm.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+
+    QStringList result;
+    QString curSec;
+    bool curIsStatic = false;
+    for (const QString &rawLn : norm.split(QLatin1Char('\n'))) {
+        const QString t = rawLn.trimmed();
+        if (t.isEmpty())
+            continue;
+        QString sec;
+        if (parseIniSectionHeader(t, &sec)) {
+            curSec = sec;
+            curIsStatic = !sec.contains(QStringLiteral("{ITEM}"))
+                && !sec.contains(QStringLiteral("{COL"))
+                && !sec.contains(QStringLiteral("{INDEX"))
+                && !sec.contains(QStringLiteral("{SEQ"));
+            continue;
+        }
+        if (curIsStatic && !curSec.isEmpty()
+            && (t.contains(QStringLiteral("{INDEX")) || t.contains(QStringLiteral("{SEQ")))) {
+            if (!result.contains(curSec))
+                result.append(curSec);
+        }
+    }
+    return result;
+}
+
+int maxNumericKeyInSection(const QStringList &lines, const QString &secName, bool *outFoundAny = nullptr)
+{
+    int maxVal = 0;
+    bool foundAny = false;
+    QString curSec;
+    for (const QString &rawLn : lines) {
+        const QString t = rawLn.trimmed();
+        QString sec;
+        if (parseIniSectionHeader(t, &sec)) {
+            curSec = sec;
+            continue;
+        }
+        if (curSec != secName)
+            continue;
+        QString k, v;
+        if (parseKeyValueLine(rawLn, &k, &v, nullptr, nullptr)) {
+            bool ok = false;
+            const int n = k.trimmed().toInt(&ok);
+            if (ok) {
+                if (!foundAny || n > maxVal)
+                    maxVal = n;
+                foundAny = true;
             }
         }
     }
-    if (outStartIndex)
-        *outStartIndex = startIdx;
-    if (outIniMerge)
-        *outIniMerge = iniMerge;
+    if (outFoundAny)
+        *outFoundAny = foundAny;
+    return maxVal;
+}
+
+void removeNumericKeysInSection(QStringList *lines, const QString &secName)
+{
+    QString curSec;
+    for (int i = 0; i < lines->size();) {
+        const QString t = lines->at(i).trimmed();
+        QString sec;
+        if (parseIniSectionHeader(t, &sec)) {
+            curSec = sec;
+            ++i;
+            continue;
+        }
+        if (curSec == secName) {
+            QString k, v;
+            if (parseKeyValueLine(lines->at(i), &k, &v, nullptr, nullptr)) {
+                bool ok = false;
+                k.trimmed().toInt(&ok);
+                if (ok) {
+                    lines->removeAt(i);
+                    continue;
+                }
+            }
+        }
+        ++i;
+    }
 }
 
 QVector<QStringList> parseBatchTemplateItems(const QString &itemsSpec)
@@ -2828,52 +2957,152 @@ bool applyBatchTemplateToLines(QStringList *lines,
         return false;
     }
 
-    int startIdx = 1;
-    bool iniMerge = true;
-    parseBatchTemplateOptions(sectionOptions, &startIdx, &iniMerge);
+    const BatchTemplateOptions opt = parseBatchTemplateOptions(sectionOptions);
+    int effectiveStart = opt.startIndex;
+
+    // 1. 若选择“放在指定 [节] 前面并清空该节之前的全部旧配置”，先移除 [anchor] 之前所有行
+    if (opt.pos == QStringLiteral("replace_before") && !opt.anchor.isEmpty()) {
+        const int anchorIdx = findSectionHeaderLine(*lines, opt.anchor);
+        if (anchorIdx > 0)
+            lines->erase(lines->begin(), lines->begin() + anchorIdx);
+    }
+
+    // 2. 处理静态索引节（如 [NODE__NO_NAME]）中已有的数字序号：清空重排 或 顺着已有最大序号向下排
+    const QStringList staticIdxSections = detectStaticIndexSectionsInTemplate(templateText);
+    if (opt.iniMerge && !staticIdxSections.isEmpty()) {
+        if (opt.conflict == QStringLiteral("replace_all")) {
+            for (const QString &sec : staticIdxSections)
+                removeNumericKeysInSection(lines, sec);
+        } else if (opt.conflict == QStringLiteral("continue")) {
+            int maxExisting = effectiveStart - 1;
+            bool anyFound = false;
+            for (const QString &sec : staticIdxSections) {
+                bool f = false;
+                const int m = maxNumericKeyInSection(*lines, sec, &f);
+                if (f && (!anyFound || m > maxExisting)) {
+                    maxExisting = m;
+                    anyFound = true;
+                }
+            }
+            if (anyFound && maxExisting + 1 > effectiveStart)
+                effectiveStart = maxExisting + 1;
+        }
+    }
+
+    // 记录需要按位置（置顶 / 指定 [anchor] 前）成批插入的动态新节（如 [name_a]、[name_b]）
+    const bool customPlacement = (opt.pos == QStringLiteral("top")
+                                  || opt.pos == QStringLiteral("before")
+                                  || opt.pos == QStringLiteral("replace_before"));
+    QStringList deferredNewItemBlocks;
+
+    // 解析模板原始行，用于判断当前节是否为动态节点（节名含 {ITEM}/{COL）
+    QString normTpl = templateText;
+    normTpl.replace(QStringLiteral("\\n"), QStringLiteral("\n"));
+    normTpl.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    normTpl.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    const QStringList rawTplLines = normTpl.split(QLatin1Char('\n'));
 
     int applied = 0;
     for (int idx = 0; idx < items.size(); ++idx) {
-        const int seq = startIdx + idx;
+        const int seq = effectiveStart + idx;
         const QString expanded = expandBatchTemplateItemText(templateText, seq, items.at(idx));
         const QStringList blockLines = expanded.split(QLatin1Char('\n'));
 
-        if (iniMerge) {
+        if (opt.iniMerge) {
             QString curSec;
-            for (const QString &rawLn : blockLines) {
+            bool curSecIsDynamic = false;
+            QStringList curDeferredSecLines;
+            bool deferCurrentSec = false;
+
+            auto flushDeferredSec = [&]() {
+                if (!curDeferredSecLines.isEmpty()) {
+                    if (!deferredNewItemBlocks.isEmpty())
+                        deferredNewItemBlocks.append(QString());
+                    deferredNewItemBlocks.append(curDeferredSecLines);
+                    curDeferredSecLines.clear();
+                }
+                deferCurrentSec = false;
+            };
+
+            for (int li = 0; li < blockLines.size(); ++li) {
+                const QString &rawLn = blockLines.at(li);
+                const QString tplLn = (li < rawTplLines.size()) ? rawTplLines.at(li).trimmed() : QString();
                 const QString t = rawLn.trimmed();
                 if (t.isEmpty())
                     continue;
                 QString sec;
                 if (parseIniSectionHeader(t, &sec)) {
+                    flushDeferredSec();
                     curSec = sec;
+                    curSecIsDynamic = tplLn.contains(QStringLiteral("{ITEM}"))
+                        || tplLn.contains(QStringLiteral("{COL"));
+                    if (customPlacement && curSecIsDynamic && findSectionHeaderLine(*lines, curSec) < 0) {
+                        deferCurrentSec = true;
+                        curDeferredSecLines.append(QStringLiteral("[%1]").arg(curSec));
+                    }
                     continue;
                 }
                 if (t.startsWith(QLatin1Char('#')) || t.startsWith(QLatin1Char(';'))) {
-                    if (!lines->contains(rawLn))
+                    if (deferCurrentSec) {
+                        curDeferredSecLines.append(rawLn);
+                    } else if (!lines->contains(rawLn)) {
                         lines->append(rawLn);
+                    }
                     ++applied;
                     continue;
                 }
                 QString k, v;
                 if (parseKeyValueLine(rawLn, &k, &v, nullptr, nullptr)) {
-                    upsertIniKeyInLines(lines, curSec, k, v);
+                    if (deferCurrentSec) {
+                        curDeferredSecLines.append(QStringLiteral("%1=%2").arg(k, v));
+                    } else {
+                        upsertIniKeyInLines(lines, curSec, k, v);
+                    }
                     ++applied;
                 } else {
-                    lines->append(rawLn);
+                    if (deferCurrentSec)
+                        curDeferredSecLines.append(rawLn);
+                    else
+                        lines->append(rawLn);
                     ++applied;
                 }
             }
+            flushDeferredSec();
         } else {
             const QString joinedAll = lines->join(QLatin1Char('\n'));
             if (!joinedAll.contains(expanded.trimmed())) {
-                if (!lines->isEmpty() && !lines->last().trimmed().isEmpty())
-                    lines->append(QString());
-                for (const QString &rawLn : blockLines)
-                    lines->append(rawLn);
+                if (customPlacement) {
+                    if (!deferredNewItemBlocks.isEmpty())
+                        deferredNewItemBlocks.append(QString());
+                    deferredNewItemBlocks.append(blockLines);
+                } else {
+                    if (!lines->isEmpty() && !lines->last().trimmed().isEmpty())
+                        lines->append(QString());
+                    for (const QString &rawLn : blockLines)
+                        lines->append(rawLn);
+                }
                 ++applied;
             }
         }
+    }
+
+    // 3. 将需要置顶或插入到 [anchor] 前的新节成批写入准确位置
+    if (!deferredNewItemBlocks.isEmpty()) {
+        int insertAt = 0;
+        if (opt.pos == QStringLiteral("before") || opt.pos == QStringLiteral("replace_before")) {
+            const int anchorIdx = findSectionHeaderLine(*lines, opt.anchor);
+            insertAt = (anchorIdx >= 0) ? anchorIdx : 0;
+        } else if (opt.pos == QStringLiteral("top")) {
+            insertAt = 0;
+        }
+        // 在插入块与后续原有内容之间补 1 个空行，保持 INI 整洁
+        QStringList toInsert = deferredNewItemBlocks;
+        if (insertAt < lines->size() && !lines->at(insertAt).trimmed().isEmpty())
+            toInsert.append(QString());
+        if (insertAt > 0 && !lines->at(insertAt - 1).trimmed().isEmpty())
+            toInsert.prepend(QString());
+        for (int i = 0; i < toInsert.size(); ++i)
+            lines->insert(insertAt + i, toInsert.at(i));
     }
 
     if (outAppliedOps)
@@ -4836,32 +5065,73 @@ void verifyConfigStepRules(const FlattenedStep &fs,
         }
 
         if (r.format == ConfigFileFormat::BatchTemplate) {
-            const QString rendered = renderBatchTemplatePreview(expSec, expKey, expVal, lastExtractDir, planVars);
-            const QStringList expectedLines = rendered.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            const BatchTemplateOptions bOpt = parseBatchTemplateOptions(expSec);
+            const QVector<QStringList> items = parseBatchTemplateItems(expKey);
             int missingLines = 0;
             QString firstMissing;
-            for (const QString &el : expectedLines) {
-                const QString t = el.trimmed();
-                if (t.isEmpty())
-                    continue;
-                if (!content.contains(t)) {
-                    ++missingLines;
-                    if (firstMissing.isEmpty())
-                        firstMissing = t;
+            int totalChecks = 0;
+
+            if (bOpt.conflict == QStringLiteral("continue")) {
+                // 续编模式：按每条 A 列名称校验其非序号行及 =<ITEM> 映射已落盘
+                QString normTpl = expVal;
+                normTpl.replace(QStringLiteral("\\n"), QStringLiteral("\n"));
+                normTpl.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+                normTpl.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+                for (const QStringList &cols : items) {
+                    const QString itemName = cols.value(0);
+                    for (const QString &rawLn : normTpl.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                        const QString t = rawLn.trimmed();
+                        if (t.isEmpty())
+                            continue;
+                        if (t.contains(QStringLiteral("{INDEX")) || t.contains(QStringLiteral("{SEQ"))) {
+                            // 至少校验 =<ITEM> 映射存在（若模板行含 {ITEM}）
+                            if (t.contains(QStringLiteral("{ITEM}"))) {
+                                ++totalChecks;
+                                const QString suffix = QStringLiteral("=%1").arg(itemName);
+                                if (!content.contains(suffix)) {
+                                    ++missingLines;
+                                    if (firstMissing.isEmpty())
+                                        firstMissing = suffix;
+                                }
+                            }
+                            continue;
+                        }
+                        QString checkLine = expandBatchTemplateItemText(t, bOpt.startIndex, cols);
+                        ++totalChecks;
+                        if (!content.contains(checkLine)) {
+                            ++missingLines;
+                            if (firstMissing.isEmpty())
+                                firstMissing = checkLine;
+                        }
+                    }
+                }
+            } else {
+                const QString rendered = renderBatchTemplatePreview(expSec, expKey, expVal, lastExtractDir, planVars);
+                const QStringList expectedLines = rendered.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+                for (const QString &el : expectedLines) {
+                    const QString t = el.trimmed();
+                    if (t.isEmpty())
+                        continue;
+                    ++totalChecks;
+                    if (!content.contains(t)) {
+                        ++missingLines;
+                        if (firstMissing.isEmpty())
+                            firstMissing = t;
+                    }
                 }
             }
-            const QVector<QStringList> items = parseBatchTemplateItems(expKey);
+
             item.sourcePath = QStringLiteral("batch:(%1 项)").arg(items.size());
-            item.expectedDigest = QStringLiteral("展开 %1 项 / %2 行").arg(items.size()).arg(expectedLines.size());
-            if (missingLines == 0 && !expectedLines.isEmpty()) {
+            item.expectedDigest = QStringLiteral("展开 %1 项 / %2 项校验").arg(items.size()).arg(totalChecks);
+            if (missingLines == 0 && totalChecks > 0) {
                 item.actualDigest = QStringLiteral("全部命中");
                 item.status = VerifyItemStatus::Pass;
                 item.detail = QStringLiteral("批量模板展开的全部 %1 项配置均已落盘").arg(items.size());
                 ++res->passCount;
             } else {
-                item.actualDigest = QStringLiteral("缺失 %1 行").arg(missingLines);
+                item.actualDigest = QStringLiteral("缺失 %1 项").arg(missingLines);
                 item.status = VerifyItemStatus::Mismatch;
-                item.detail = QStringLiteral("批量模板未完全落盘（缺失 %1 行，首项：%2）").arg(missingLines).arg(firstMissing);
+                item.detail = QStringLiteral("批量模板未完全落盘（缺失 %1 项，首项：%2）").arg(missingLines).arg(firstMissing);
                 ++res->mismatchCount;
             }
             res->items.append(item);

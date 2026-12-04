@@ -92,6 +92,6 @@ cd TengWangge-0.1.0-kylin-<arch>
 
 | 产物 | 架构 | SHA-256 | 验证状态 |
 | --- | --- | --- | --- |
-| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `804989666f1099dd46ba1ed6bd7f2d6a9f70e081af78652bf3803619445a0106` | KylinSec 3.5 双模式 + `fcitx-qt5` + 批量模板表单（序号展开+INI按节合并）+ 全量 CTest 通过 |
-| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `4c7a9875fb6c2a6c0696885728d77566eb516b67991075cb4e0535d1a46008c9` | KylinSec 3.5 系统 Qt5 实测通过 |
-| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `92ecdb98fa11fb9a3644c99d44611f99b9df4cd7d5d3a023b665c96e8a1d9146` | openEuler 22.03 ARM64 + `fcitx-qt5` + `share/showcase` + 0 missing libs 通过 |
+| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `61629dc4e35c8a4729fd571c6e5ee467153960bea87e31c60821017f06eb4f96` | KylinSec 3.5 双模式 + `fcitx-qt5` + 批量模板已有序号清空/顺延与置顶/`[server]`前清空插入 + 全量 CTest 通过 |
+| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `2b7cb7a469b07aded9fe863bea7729b1e384cb4d0e8e32db521e28f283afc272` | KylinSec 3.5 系统 Qt5 实测通过 |
+| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `f980bbbc99e124255c9cc317812a491cf6eaeb5924b7b59cf77cea5d17d29491` | openEuler 22.03 ARM64 + `fcitx-qt5` + `share/showcase` + 0 missing libs 通过 |

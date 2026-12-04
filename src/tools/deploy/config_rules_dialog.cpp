@@ -1449,25 +1449,60 @@ BatchTemplateDialog::BatchTemplateDialog(const dep::ConfigModifyRule &initialRul
     root->setSpacing(6);
 
     auto *optRow = new QHBoxLayout;
-    optRow->setSpacing(8);
+    optRow->setSpacing(6);
     optRow->addWidget(ui::makeLabel(QStringLiteral("起始序号 {INDEX}:"), "fieldLabel"));
     m_startSpin = new QSpinBox;
     m_startSpin->setRange(0, 99999);
     m_startSpin->setValue(1);
-    m_startSpin->setFixedWidth(74);
-
+    m_startSpin->setFixedWidth(68);
     optRow->addWidget(m_startSpin);
+
+    optRow->addWidget(ui::makeLabel(QStringLiteral("已有序号处理:"), "fieldLabel"));
+    m_conflictCombo = new QComboBox;
+    m_conflictCombo->addItem(QStringLiteral("清空原有序号后重排"), QStringLiteral("replace_all"));
+    m_conflictCombo->addItem(QStringLiteral("顺着已有最大序号向下排"), QStringLiteral("continue"));
+    m_conflictCombo->addItem(QStringLiteral("仅覆盖同序号键"), QStringLiteral("overwrite"));
+    m_conflictCombo->setToolTip(QStringLiteral("当 [NODE__NO_NAME] 等索引节已有 1=...、2=... 序号时的处理策略"));
+    optRow->addWidget(m_conflictCombo);
+
     optRow->addWidget(ui::makeLabel(QStringLiteral("写入模式:"), "fieldLabel"));
     m_modeCombo = new QComboBox;
-    m_modeCombo->addItem(QStringLiteral("INI 按节合并写入（推荐，自动合并同名 [节] 如 [NODE__NO_NAME]）"),
-                         QStringLiteral("ini_merge"));
-    m_modeCombo->addItem(QStringLiteral("纯文本块逐项追加（按原样重复输出每段模板）"),
-                         QStringLiteral("raw_block"));
-    optRow->addWidget(m_modeCombo, 1);
+    m_modeCombo->addItem(QStringLiteral("INI 按节合并写入"), QStringLiteral("ini_merge"));
+    m_modeCombo->addItem(QStringLiteral("纯文本块逐项追加"), QStringLiteral("raw_block"));
+    optRow->addWidget(m_modeCombo);
 
-    QPushButton *sampleBtn = ui::makeActionButton(QStringLiteral("载入节点配置示例"), QStringLiteral("refresh"));
+    QPushButton *sampleBtn = ui::makeActionButton(QStringLiteral("载入节点示例"), QStringLiteral("refresh"));
+    optRow->addStretch(1);
     optRow->addWidget(sampleBtn);
     root->addLayout(optRow);
+
+    auto *posRow = new QHBoxLayout;
+    posRow->setSpacing(6);
+    posRow->addWidget(ui::makeLabel(QStringLiteral("[{ITEM}] 放置位置:"), "fieldLabel"));
+    m_posCombo = new QComboBox;
+    m_posCombo->addItem(QStringLiteral("放在配置文件最上面"), QStringLiteral("top"));
+    m_posCombo->addItem(QStringLiteral("放在指定 [节] 前面（并清空该节之前全部旧配置）"), QStringLiteral("replace_before"));
+    m_posCombo->addItem(QStringLiteral("放在指定 [节] 前面（保留原节前内容）"), QStringLiteral("before"));
+    m_posCombo->addItem(QStringLiteral("追加到文件末尾"), QStringLiteral("bottom"));
+    posRow->addWidget(m_posCombo);
+
+    QLabel *anchorLbl = ui::makeLabel(QStringLiteral("指定锚点节名:"), "fieldLabel");
+    m_anchorEdit = new QLineEdit;
+    m_anchorEdit->setPlaceholderText(QStringLiteral("例如：server（不带方括号也可，自动匹配 [server]）"));
+    m_anchorEdit->setText(QStringLiteral("server"));
+    m_anchorEdit->setMaximumWidth(280);
+    posRow->addWidget(anchorLbl);
+    posRow->addWidget(m_anchorEdit, 1);
+    posRow->addStretch(1);
+    root->addLayout(posRow);
+
+    auto updateAnchorVisibility = [this, anchorLbl]() {
+        const QString p = m_posCombo->currentData().toString();
+        const bool needAnchor = (p == QStringLiteral("before") || p == QStringLiteral("replace_before"));
+        anchorLbl->setVisible(needAnchor);
+        m_anchorEdit->setVisible(needAnchor);
+    };
+    updateAnchorVisibility();
 
     QSplitter *mainSplit = ui::makeSplitter(Qt::Horizontal, this);
 
@@ -1564,6 +1599,7 @@ BatchTemplateDialog::BatchTemplateDialog(const dep::ConfigModifyRule &initialRul
     root->addLayout(bottomRow);
 
     loadFromRule(initialRule);
+    updateAnchorVisibility();
 
     connect(addRowBtn, &QPushButton::clicked, this, [this]() {
         appendItemRow(QStringLiteral("name_%1").arg(m_itemsTable->rowCount() + 1));
@@ -1587,6 +1623,12 @@ BatchTemplateDialog::BatchTemplateDialog(const dep::ConfigModifyRule &initialRul
 
     connect(m_startSpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { refreshIndicesAndPreview(); });
     connect(m_modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { refreshIndicesAndPreview(); });
+    connect(m_conflictCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { refreshIndicesAndPreview(); });
+    connect(m_posCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, updateAnchorVisibility](int) {
+        updateAnchorVisibility();
+        refreshIndicesAndPreview();
+    });
+    connect(m_anchorEdit, &QLineEdit::textChanged, this, [this](const QString &) { refreshIndicesAndPreview(); });
     connect(m_templateEdit, &QPlainTextEdit::textChanged, this, &BatchTemplateDialog::refreshIndicesAndPreview);
     connect(m_itemsTable, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *) {
         if (!m_updating)
@@ -1681,15 +1723,18 @@ void BatchTemplateDialog::pasteMultiLineItems()
 
 void BatchTemplateDialog::loadFromRule(const dep::ConfigModifyRule &rule)
 {
-    // 解析 start 与 mode
     int startVal = 1;
     QString modeVal = QStringLiteral("ini_merge");
+    QString conflictVal = QStringLiteral("replace_all");
+    QString posVal = QStringLiteral("top");
+    QString anchorVal = QStringLiteral("server");
     for (const QString &part : rule.section.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
         const int eq = part.indexOf(QLatin1Char('='));
         if (eq <= 0)
             continue;
         const QString k = part.left(eq).trimmed().toLower();
-        const QString v = part.mid(eq + 1).trimmed().toLower();
+        const QString vRaw = part.mid(eq + 1).trimmed();
+        const QString v = vRaw.toLower();
         if (k == QStringLiteral("start")) {
             bool ok = false;
             const int n = v.toInt(&ok);
@@ -1697,11 +1742,22 @@ void BatchTemplateDialog::loadFromRule(const dep::ConfigModifyRule &rule)
                 startVal = n;
         } else if (k == QStringLiteral("mode")) {
             modeVal = v;
+        } else if (k == QStringLiteral("conflict") || k == QStringLiteral("seq")) {
+            conflictVal = v;
+        } else if (k == QStringLiteral("pos") || k == QStringLiteral("place")) {
+            posVal = v;
+        } else if (k == QStringLiteral("anchor") || k == QStringLiteral("before")) {
+            anchorVal = vRaw;
         }
     }
     m_startSpin->setValue(startVal);
     const int mIdx = m_modeCombo->findData(modeVal);
     m_modeCombo->setCurrentIndex(mIdx >= 0 ? mIdx : 0);
+    const int cIdx = m_conflictCombo->findData(conflictVal);
+    m_conflictCombo->setCurrentIndex(cIdx >= 0 ? cIdx : 0);
+    const int pIdx = m_posCombo->findData(posVal);
+    m_posCombo->setCurrentIndex(pIdx >= 0 ? pIdx : 0);
+    m_anchorEdit->setText(anchorVal);
     m_noteEdit->setText(rule.note);
 
     if (rule.key.trimmed().isEmpty() && rule.value.trimmed().isEmpty()) {
@@ -1755,7 +1811,16 @@ dep::ConfigModifyRule BatchTemplateDialog::buildRule() const
     r.format = dep::ConfigFileFormat::BatchTemplate;
     r.action = dep::ConfigModifyAction::SetOrAdd;
     const QString mode = m_modeCombo ? m_modeCombo->currentData().toString() : QStringLiteral("ini_merge");
-    r.section = QStringLiteral("start=%1;mode=%2").arg(m_startSpin->value()).arg(mode);
+    const QString conflict = m_conflictCombo ? m_conflictCombo->currentData().toString() : QStringLiteral("replace_all");
+    const QString pos = m_posCombo ? m_posCombo->currentData().toString() : QStringLiteral("top");
+    QString anchor = m_anchorEdit ? m_anchorEdit->text().trimmed() : QString();
+    if (anchor.startsWith(QLatin1Char('[')) && anchor.endsWith(QLatin1Char(']')) && anchor.size() >= 2)
+        anchor = anchor.mid(1, anchor.size() - 2).trimmed();
+    r.section = QStringLiteral("start=%1;mode=%2;conflict=%3;pos=%4")
+                    .arg(m_startSpin->value())
+                    .arg(mode, conflict, pos);
+    if ((pos == QStringLiteral("before") || pos == QStringLiteral("replace_before")) && !anchor.isEmpty())
+        r.section += QStringLiteral(";anchor=%1").arg(anchor);
 
     QStringList items;
     for (int row = 0; row < m_itemsTable->rowCount(); ++row) {

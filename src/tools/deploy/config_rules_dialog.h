@@ -164,6 +164,9 @@ private:
     QVector<dep::PlanVariable> m_planVars;
     QSpinBox *m_startSpin = nullptr;
     QComboBox *m_modeCombo = nullptr;
+    QComboBox *m_conflictCombo = nullptr;
+    QComboBox *m_posCombo = nullptr;
+    QLineEdit *m_anchorEdit = nullptr;
     FrozenColumnTableWidget *m_itemsTable = nullptr;
     QPlainTextEdit *m_templateEdit = nullptr;
     QPlainTextEdit *m_previewEdit = nullptr;

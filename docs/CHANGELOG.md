@@ -4,6 +4,29 @@
 
 ---
 
+## 2026-12-04 · 第二十八批改进（批量模板增强：已有序号清空重排/顺延续编 + `[{ITEM}]` 置顶或 `[server]` 前清空旧配置插入）
+
+**主题**：完善「批量模板生成」规则的序号冲突策略与节点段放置位置，满足生产配置文件精确排布需求
+
+### 主要改动
+1. **`[NODE__NO_NAME]` 等静态索引节已有序号处理**（`deploy_engine.cpp`、`config_rules_dialog.{h,cpp}`）
+   - **清空原有序号后重排**（`conflict=replace_all`）：先删除该节下全部原有数字序号行（如 `1=old_1`..`4=old_4`），再按起始序号重新写入，不留陈旧脏序号；
+   - **顺着已有最大序号向下排**（`conflict=continue`）：自动扫描该节已有最大数字键（如已有 `1, 2` 则自动从 `3` 开始续编），同步联动 `NODE_NO={INDEX}` 与 `{INDEX}={ITEM}`；
+   - **仅覆盖同序号键**（`conflict=overwrite`）：保留不冲突的其他序号。
+2. **`[{ITEM}]` 节点段精准放置位置**（`deploy_engine.cpp`、`config_rules_dialog.{h,cpp}`）
+   - **放在配置文件最上面**（`pos=top`）：新生成的 `[{ITEM}]` 节点段按顺序置顶写入；
+   - **放在指定 `[节]` 前面并清空该节之前全部旧配置**（`pos=replace_before;anchor=server`）：先删除 `[server]` 之前的全部旧配置，再将新生成的 `[{ITEM}]` 段整齐写入 `[server]` 正上方；
+   - **放在指定 `[节]` 前面（保留原内容）**（`pos=before;anchor=server`）与 **追加到文件末尾**（`pos=bottom`）。
+3. **全链路单测**（`tests/ui_tests.cpp`）
+   - 补充 `[server]` 前清空旧配置 + `[NODE__NO_NAME]` 清空重排、顺延序号 + 文件最顶部插入与落盘校验单测，麒麟 `x86_64` 与 `ARM64` 全量 CTest `3/3` 通过。
+
+### 双架构免源码部署包（全量 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `61629dc4e35c8a4729fd571c6e5ee467153960bea87e31c60821017f06eb4f96`）
+- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `2b7cb7a469b07aded9fe863bea7729b1e384cb4d0e8e32db521e28f283afc272`）
+- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `f980bbbc99e124255c9cc317812a491cf6eaeb5924b7b59cf77cea5d17d29491`）
+
+---
+
 ## 2026-12-04 · 第二十七批改进（配置修改新增「批量模板生成」规则与可视化表单：填 A 列清单按序展开配置）
 
 **主题**：在「平台部署 -> 配置修改」中新增 `ConfigFileFormat::BatchTemplate` 批量模板生成规则与可视化「批量模板表单」弹窗，支持填写 A 列清单数据并按顺序自增序号批量生成带固定配置与索引映射的配置段

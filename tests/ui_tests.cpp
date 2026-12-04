@@ -2568,6 +2568,54 @@ void UiTests::deploy_modifyConfigAndPlanVariables()
     QFile nfCheck(nodesIni);
     QVERIFY(nfCheck.open(QIODevice::ReadOnly));
     QCOMPARE(nfCheck.readAll(), origNodesIni);
+
+    // 11b. [server] 前清空旧配置 + [NODE__NO_NAME] 清空原有序号重排
+    const QString srvIni = dir.filePath(QStringLiteral("nodes_server_before.ini"));
+    {
+        QFile sf(srvIni);
+        QVERIFY(sf.open(QIODevice::WriteOnly));
+        sf.write("[old_before_1]\nTYPE=9\n\n[old_before_2]\nTYPE=8\n\n[server]\nIP=127.0.0.1\n\n[NODE__NO_NAME]\n1=old_1\n2=old_2\n3=old_3\n4=old_4\n");
+        sf.close();
+    }
+    dep::ConfigModifyRule repRule = batchRule;
+    repRule.section = QStringLiteral("start=1;mode=ini_merge;conflict=replace_all;pos=replace_before;anchor=server");
+    const dep::ConfigPreviewResult repPrev = dep::previewConfigModification(srvIni, {repRule});
+    QVERIFY2(repPrev.ok, qPrintable(repPrev.error));
+    QVERIFY(!repPrev.afterText.contains(QStringLiteral("[old_before_1]")));
+    QVERIFY(!repPrev.afterText.contains(QStringLiteral("[old_before_2]")));
+    QVERIFY(!repPrev.afterText.contains(QStringLiteral("4=old_4")));
+    QVERIFY(repPrev.afterText.indexOf(QStringLiteral("[name_a]")) < repPrev.afterText.indexOf(QStringLiteral("[server]")));
+    QVERIFY(repPrev.afterText.indexOf(QStringLiteral("[name_c]")) < repPrev.afterText.indexOf(QStringLiteral("[server]")));
+    QVERIFY(repPrev.afterText.contains(QStringLiteral("[NODE__NO_NAME]\n1=name_a\n2=name_b\n3=name_c")));
+
+    // 11c. 顺着 [NODE__NO_NAME] 已有最大序号向下排 + [{ITEM}] 放在配置文件最上面
+    const QString contIni = dir.filePath(QStringLiteral("nodes_continue_top.ini"));
+    {
+        QFile cf(contIni);
+        QVERIFY(cf.open(QIODevice::WriteOnly));
+        cf.write("[server]\nIP=127.0.0.1\n\n[NODE__NO_NAME]\n1=old_1\n2=old_2\n");
+        cf.close();
+    }
+    dep::ConfigModifyRule contRule = batchRule;
+    contRule.section = QStringLiteral("start=1;mode=ini_merge;conflict=continue;pos=top");
+    contRule.key = QStringLiteral("name_a;name_b");
+    const dep::ConfigPreviewResult contPrev = dep::previewConfigModification(contIni, {contRule});
+    QVERIFY2(contPrev.ok, qPrintable(contPrev.error));
+    QVERIFY(contPrev.afterText.startsWith(QStringLiteral("[name_a]\nTYPE=1\nNODE_NO=3\n")));
+    QVERIFY(contPrev.afterText.contains(QStringLiteral("[name_b]\nTYPE=1\nNODE_NO=4\n")));
+    QVERIFY(contPrev.afterText.contains(QStringLiteral("[NODE__NO_NAME]\n1=old_1\n2=old_2\n3=name_a\n4=name_b")));
+
+    dep::DeployStep contStep = batchStep;
+    contStep.targetPath = contIni;
+    contStep.configRules = {contRule};
+    dep::DeployPlan contPlan = batchPlan;
+    contPlan.steps = {contStep};
+    const dep::StepExecutionRecord cRec = dep::executeStep(contStep, 0, QString(), dir.filePath(QStringLiteral("cont_bak")));
+    QCOMPARE(cRec.state, dep::StepRunState::Success);
+    const dep::VerifyResult cVer = dep::verifyFullPlan(contPlan);
+    QCOMPARE(cVer.mismatchCount, 0);
+    QCOMPARE(cVer.missingCount, 0);
+    QCOMPARE(cVer.errorCount, 0);
 }
 
 void UiTests::deploy_crossFileConsistencyAndSqlExecution()
