@@ -1488,21 +1488,42 @@ BatchTemplateDialog::BatchTemplateDialog(const dep::ConfigModifyRule &initialRul
 
     QLabel *anchorLbl = ui::makeLabel(QStringLiteral("指定锚点节名:"), "fieldLabel");
     m_anchorEdit = new QLineEdit;
-    m_anchorEdit->setPlaceholderText(QStringLiteral("例如：server（不带方括号也可，自动匹配 [server]）"));
+    m_anchorEdit->setPlaceholderText(QStringLiteral("可输入任意节名或 ${VAR} 变量，例如 server 或 ${ANCHOR_SEC}"));
     m_anchorEdit->setText(QStringLiteral("server"));
     m_anchorEdit->setMaximumWidth(280);
+    QPushButton *anchorVarBtn = new QPushButton(QStringLiteral("插入变量"));
+    anchorVarBtn->setToolTip(QStringLiteral("向锚点节名插入方案级环境变量（如 ${ANCHOR_SEC}）"));
     posRow->addWidget(anchorLbl);
     posRow->addWidget(m_anchorEdit, 1);
+    posRow->addWidget(anchorVarBtn);
     posRow->addStretch(1);
     root->addLayout(posRow);
 
-    auto updateAnchorVisibility = [this, anchorLbl]() {
+    auto updateAnchorVisibility = [this, anchorLbl, anchorVarBtn]() {
         const QString p = m_posCombo->currentData().toString();
         const bool needAnchor = (p == QStringLiteral("before") || p == QStringLiteral("replace_before"));
         anchorLbl->setVisible(needAnchor);
         m_anchorEdit->setVisible(needAnchor);
+        anchorVarBtn->setVisible(needAnchor);
     };
     updateAnchorVisibility();
+
+    connect(anchorVarBtn, &QPushButton::clicked, this, [this, anchorVarBtn]() {
+        QMenu menu(this);
+        if (m_planVars.isEmpty()) {
+            QAction *empty = menu.addAction(QStringLiteral("（当前方案暂无环境变量，可在配置页顶部「环境变量」新增）"));
+            empty->setEnabled(false);
+        } else {
+            for (const dep::PlanVariable &v : m_planVars) {
+                QAction *act = menu.addAction(QStringLiteral("${%1}  (%2)").arg(v.key, v.value));
+                connect(act, &QAction::triggered, this, [this, k = v.key]() {
+                    m_anchorEdit->insert(QStringLiteral("${%1}").arg(k));
+                    m_anchorEdit->setFocus();
+                });
+            }
+        }
+        menu.exec(anchorVarBtn->mapToGlobal(QPoint(0, anchorVarBtn->height())));
+    });
 
     QSplitter *mainSplit = ui::makeSplitter(Qt::Horizontal, this);
 

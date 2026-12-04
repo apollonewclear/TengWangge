@@ -21,9 +21,10 @@
    - 补充 `[server]` 前清空旧配置 + `[NODE__NO_NAME]` 清空重排、顺延序号 + 文件最顶部插入与落盘校验单测，麒麟 `x86_64` 与 `ARM64` 全量 CTest `3/3` 通过。
 
 ### 双架构免源码部署包（全量 CTest + `fcitx-qt5` + SHA-256 校验通过）
-- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `61629dc4e35c8a4729fd571c6e5ee467153960bea87e31c60821017f06eb4f96`）
-- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `2b7cb7a469b07aded9fe863bea7729b1e384cb4d0e8e32db521e28f283afc272`）
-- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `f980bbbc99e124255c9cc317812a491cf6eaeb5924b7b59cf77cea5d17d29491`）
+- 补充支持锚点节名自定义输入及 `${VAR}` 方案变量一键插入与未定义变量预检；
+- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `38d801aacde6375cd1123cb3afe90571d533af4c84972cab145148d2438dcd03`）
+- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `f156e4618667b0fa4c87e0e393260b9ac827ff79fb6cf49a1baf657c681dac9f`）
+- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `359a4c9a1ffa49000860056508bc87b138774801eba09bcc3c43c0c9f23355cb`）
 
 ---
 

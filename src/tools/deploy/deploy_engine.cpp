@@ -3118,11 +3118,12 @@ QString renderBatchTemplatePreview(const QString &sectionOptions,
                                    const QString &lastExtractDir,
                                    const QVector<PlanVariable> &planVars)
 {
+    const QString expSec = expandPlanVariables(sectionOptions, lastExtractDir, planVars);
     const QString expItems = expandPlanVariables(itemsSpec, lastExtractDir, planVars);
     const QString expTpl = expandPlanVariables(templateText, lastExtractDir, planVars);
     QStringList lines;
     QString err;
-    if (!applyBatchTemplateToLines(&lines, sectionOptions, expItems, expTpl, nullptr, &err))
+    if (!applyBatchTemplateToLines(&lines, expSec, expItems, expTpl, nullptr, &err))
         return QStringLiteral("（%1）").arg(err);
     return lines.join(QLatin1Char('\n'));
 }
@@ -3944,6 +3945,8 @@ QStringList preflightCheck(const DeployPlan &plan)
                     continue;
                 ++enabledRules;
                 checkUndefinedVars(r.value, QStringLiteral("%1 规则 #%2").arg(prefix).arg(ri + 1));
+                checkUndefinedVars(r.section, QStringLiteral("%1 规则 #%2").arg(prefix).arg(ri + 1));
+                checkUndefinedVars(r.key, QStringLiteral("%1 规则 #%2").arg(prefix).arg(ri + 1));
                 if (r.action == ConfigModifyAction::InsertComment) {
                     if (r.value.trimmed().isEmpty())
                         issues.append(QStringLiteral("%1：第 %2 条插入注释规则内容不能为空").arg(prefix).arg(ri + 1));

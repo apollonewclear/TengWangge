@@ -2578,8 +2578,10 @@ void UiTests::deploy_modifyConfigAndPlanVariables()
         sf.close();
     }
     dep::ConfigModifyRule repRule = batchRule;
-    repRule.section = QStringLiteral("start=1;mode=ini_merge;conflict=replace_all;pos=replace_before;anchor=server");
-    const dep::ConfigPreviewResult repPrev = dep::previewConfigModification(srvIni, {repRule});
+    repRule.section = QStringLiteral("start=1;mode=ini_merge;conflict=replace_all;pos=replace_before;anchor=${ANCHOR_SEC}");
+    QVector<dep::PlanVariable> batchVars = vars;
+    batchVars.append({QStringLiteral("ANCHOR_SEC"), QStringLiteral("server"), QStringLiteral("锚点节名变量")});
+    const dep::ConfigPreviewResult repPrev = dep::previewConfigModification(srvIni, {repRule}, QString(), batchVars);
     QVERIFY2(repPrev.ok, qPrintable(repPrev.error));
     QVERIFY(!repPrev.afterText.contains(QStringLiteral("[old_before_1]")));
     QVERIFY(!repPrev.afterText.contains(QStringLiteral("[old_before_2]")));

@@ -92,6 +92,6 @@ cd TengWangge-0.1.0-kylin-<arch>
 
 | 产物 | 架构 | SHA-256 | 验证状态 |
 | --- | --- | --- | --- |
-| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `61629dc4e35c8a4729fd571c6e5ee467153960bea87e31c60821017f06eb4f96` | KylinSec 3.5 双模式 + `fcitx-qt5` + 批量模板已有序号清空/顺延与置顶/`[server]`前清空插入 + 全量 CTest 通过 |
-| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `2b7cb7a469b07aded9fe863bea7729b1e384cb4d0e8e32db521e28f283afc272` | KylinSec 3.5 系统 Qt5 实测通过 |
-| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `f980bbbc99e124255c9cc317812a491cf6eaeb5924b7b59cf77cea5d17d29491` | openEuler 22.03 ARM64 + `fcitx-qt5` + `share/showcase` + 0 missing libs 通过 |
+| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `38d801aacde6375cd1123cb3afe90571d533af4c84972cab145148d2438dcd03` | KylinSec 3.5 双模式 + `fcitx-qt5` + 批量模板锚点节名支持 `${VAR}` 变量 + 全量 CTest 通过 |
+| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `f156e4618667b0fa4c87e0e393260b9ac827ff79fb6cf49a1baf657c681dac9f` | KylinSec 3.5 系统 Qt5 实测通过 |
+| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `359a4c9a1ffa49000860056508bc87b138774801eba09bcc3c43c0c9f23355cb` | openEuler 22.03 ARM64 + `fcitx-qt5` + `share/showcase` + 0 missing libs 通过 |
