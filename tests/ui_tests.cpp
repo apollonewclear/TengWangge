@@ -2618,6 +2618,33 @@ void UiTests::deploy_modifyConfigAndPlanVariables()
     QCOMPARE(cVer.mismatchCount, 0);
     QCOMPARE(cVer.missingCount, 0);
     QCOMPARE(cVer.errorCount, 0);
+
+    // 11d. 动态节 [{ITEM}] 内直接包含 {INDEX}=15000 时，顺着该节已有最大序号向下排（不覆盖原有 1=/2=）
+    const QString dynIdxIni = dir.filePath(QStringLiteral("dyn_idx_continue.ini"));
+    {
+        QFile df(dynIdxIni);
+        QVERIFY(df.open(QIODevice::WriteOnly));
+        df.write("[like]\n1=10000\n2=12000\n");
+        df.close();
+    }
+    dep::ConfigModifyRule dynRule;
+    dynRule.enabled = true;
+    dynRule.format = dep::ConfigFileFormat::BatchTemplate;
+    dynRule.action = dep::ConfigModifyAction::SetOrAdd;
+    dynRule.section = QStringLiteral("start=1;mode=ini_merge;conflict=continue;pos=top");
+    dynRule.key = QStringLiteral("like");
+    dynRule.value = QStringLiteral("[{ITEM}]\n{INDEX}=15000");
+    const dep::ConfigPreviewResult dynPrev = dep::previewConfigModification(dynIdxIni, {dynRule});
+    QVERIFY2(dynPrev.ok, qPrintable(dynPrev.error));
+    QVERIFY(dynPrev.afterText.contains(QStringLiteral("1=10000")));
+    QVERIFY(dynPrev.afterText.contains(QStringLiteral("2=12000")));
+    QVERIFY(dynPrev.afterText.contains(QStringLiteral("3=15000")));
+
+    // raw_block 模式下同样顺着已有最大序号续编
+    dynRule.section = QStringLiteral("start=1;mode=raw_block;conflict=continue;pos=top");
+    const dep::ConfigPreviewResult dynRawPrev = dep::previewConfigModification(dynIdxIni, {dynRule});
+    QVERIFY2(dynRawPrev.ok, qPrintable(dynRawPrev.error));
+    QVERIFY(dynRawPrev.afterText.contains(QStringLiteral("3=15000")));
 }
 
 void UiTests::deploy_crossFileConsistencyAndSqlExecution()

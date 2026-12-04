@@ -2727,8 +2727,11 @@ int findSectionHeaderLine(const QStringList &lines, const QString &secName)
     return ciMatch;
 }
 
-// 识别模板中属于“静态共享索引节”的节名（如 [NODE__NO_NAME]：节名不含 {ITEM}/{COL，且节内包含 {INDEX}/{SEQ}）
-QStringList detectStaticIndexSectionsInTemplate(const QString &templateText)
+QString expandBatchTemplateItemText(const QString &tpl, int seqIndex, const QStringList &cols);
+
+// 识别模板中所有包含“数字序号键（{INDEX}=... / {SEQ}=...）”的目标节名：
+// 既包含静态共享索引节（如 [NODE__NO_NAME]），也包含按 A 列展开后的动态节（如 [{ITEM}] -> [like]）。
+QStringList detectIndexSectionsForBatch(const QString &templateText, const QVector<QStringList> &items)
 {
     QString norm = templateText;
     norm.replace(QStringLiteral("\\n"), QStringLiteral("\n"));
@@ -2736,25 +2739,34 @@ QStringList detectStaticIndexSectionsInTemplate(const QString &templateText)
     norm.replace(QLatin1Char('\r'), QLatin1Char('\n'));
 
     QStringList result;
-    QString curSec;
-    bool curIsStatic = false;
+    QString curTplSec;
     for (const QString &rawLn : norm.split(QLatin1Char('\n'))) {
         const QString t = rawLn.trimmed();
         if (t.isEmpty())
             continue;
         QString sec;
         if (parseIniSectionHeader(t, &sec)) {
-            curSec = sec;
-            curIsStatic = !sec.contains(QStringLiteral("{ITEM}"))
-                && !sec.contains(QStringLiteral("{COL"))
-                && !sec.contains(QStringLiteral("{INDEX"))
-                && !sec.contains(QStringLiteral("{SEQ"));
+            curTplSec = sec;
             continue;
         }
-        if (curIsStatic && !curSec.isEmpty()
-            && (t.contains(QStringLiteral("{INDEX")) || t.contains(QStringLiteral("{SEQ")))) {
-            if (!result.contains(curSec))
-                result.append(curSec);
+        // 判断该行是否以 {INDEX} 或 {SEQ} 作为键（例如 "{INDEX}=15000" 或 "{INDEX}={ITEM}"）
+        const int eq = t.indexOf(QLatin1Char('='));
+        const QString lhs = (eq > 0) ? t.left(eq).trimmed() : QString();
+        const bool isIndexKeyLine = lhs.contains(QStringLiteral("{INDEX")) || lhs.contains(QStringLiteral("{SEQ"));
+        if (!isIndexKeyLine || curTplSec.isEmpty())
+            continue;
+
+        const bool isDynamicSec = curTplSec.contains(QStringLiteral("{ITEM}"))
+            || curTplSec.contains(QStringLiteral("{COL"));
+        if (!isDynamicSec) {
+            if (!result.contains(curTplSec))
+                result.append(curTplSec);
+        } else {
+            for (const QStringList &cols : items) {
+                const QString expSec = expandBatchTemplateItemText(curTplSec, 0, cols).trimmed();
+                if (!expSec.isEmpty() && !result.contains(expSec))
+                    result.append(expSec);
+            }
         }
     }
     return result;
@@ -2967,16 +2979,17 @@ bool applyBatchTemplateToLines(QStringList *lines,
             lines->erase(lines->begin(), lines->begin() + anchorIdx);
     }
 
-    // 2. 处理静态索引节（如 [NODE__NO_NAME]）中已有的数字序号：清空重排 或 顺着已有最大序号向下排
-    const QStringList staticIdxSections = detectStaticIndexSectionsInTemplate(templateText);
-    if (opt.iniMerge && !staticIdxSections.isEmpty()) {
+    // 2. 处理目标索引节（支持 [NODE__NO_NAME] 等静态节及 [{ITEM}] 展开后的动态节）中已有的数字序号：
+    //    无论 INI 按节合并还是纯文本块模式，均支持清空原有序号重排或顺着已有最大序号向下排
+    const QStringList indexSections = detectIndexSectionsForBatch(templateText, items);
+    if (!indexSections.isEmpty()) {
         if (opt.conflict == QStringLiteral("replace_all")) {
-            for (const QString &sec : staticIdxSections)
+            for (const QString &sec : indexSections)
                 removeNumericKeysInSection(lines, sec);
         } else if (opt.conflict == QStringLiteral("continue")) {
             int maxExisting = effectiveStart - 1;
             bool anyFound = false;
-            for (const QString &sec : staticIdxSections) {
+            for (const QString &sec : indexSections) {
                 bool f = false;
                 const int m = maxNumericKeyInSection(*lines, sec, &f);
                 if (f && (!anyFound || m > maxExisting)) {

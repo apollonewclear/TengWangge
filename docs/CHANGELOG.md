@@ -22,9 +22,10 @@
 
 ### 双架构免源码部署包（全量 CTest + `fcitx-qt5` + SHA-256 校验通过）
 - 补充支持锚点节名自定义输入及 `${VAR}` 方案变量一键插入与未定义变量预检；
-- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `38d801aacde6375cd1123cb3afe90571d533af4c84972cab145148d2438dcd03`）
-- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `f156e4618667b0fa4c87e0e393260b9ac827ff79fb6cf49a1baf657c681dac9f`）
-- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `359a4c9a1ffa49000860056508bc87b138774801eba09bcc3c43c0c9f23355cb`）
+- 修复动态节 `[{ITEM}]` 内含 `{INDEX}=...` 时未扫描该节已有最大序号以及 `raw_block` 模式跳过顺延/清空策略的问题；
+- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `b8ca6cfba5919d0e4a8a83c46e60fe88403fa3bc000b53356fdbb57ee4fd2796`）
+- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `3172a5035ae82ed24e746ae8466da2377c3ce1b6be71e5bcd53782feb757fec6`）
+- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `3371d46ab077800ceaab4f06b36c0f53421c78413306324a70c3ce441c4d8564`）
 
 ---
 
