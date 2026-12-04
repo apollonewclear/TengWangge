@@ -106,4 +106,33 @@ private:
     FrozenColumnTableWidget *m_table = nullptr;
 };
 
+// 全方案「配置修改」总表单弹窗：
+// 集中查看、筛选、内联编辑当前方案全部「配置修改」步骤及其所有规则，
+// 并支持一键导出总 CSV、一键导入总 CSV（合并更新或替换全部）与导出空白示例模板。
+class AllConfigsDialog : public QDialog
+{
+    Q_OBJECT
+
+public:
+    explicit AllConfigsDialog(const QVector<dep::MasterConfigRow> &rows, QWidget *parent = nullptr);
+
+    QVector<dep::MasterConfigRow> rows() const;
+
+private:
+    void appendRow(const dep::MasterConfigRow &row);
+    void populateTable(const QVector<dep::MasterConfigRow> &rows);
+    void refreshFileFilterAndStats();
+    void applyFilters();
+    void importMasterCsv();
+    void exportMasterCsv();
+    void exportTemplateCsv();
+
+    FrozenColumnTableWidget *m_table = nullptr;
+    QComboBox *m_csvEncodingCombo = nullptr;
+    QComboBox *m_fileFilterCombo = nullptr;
+    QLineEdit *m_searchEdit = nullptr;
+    QLabel *m_statsLabel = nullptr;
+    bool m_updatingFilter = false;
+};
+
 } // namespace tw

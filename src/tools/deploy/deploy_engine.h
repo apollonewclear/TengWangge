@@ -385,6 +385,39 @@ ConfigPreviewResult previewConfigModification(const QString &targetFilePath,
                                               const QString &runAsPassword = QString(),
                                               const QString &encoding = QString());
 
+// 全方案「配置修改」总表行模型：将方案内所有 ModifyConfig 步骤及其全部规则扁平化，
+// 支持在一个总表单或单张总 CSV 中集中查看、编辑、一键导出与一键导入。
+struct MasterConfigRow
+{
+    QString groupPath;      // 所属流程组路径（如 "阶段2：配置文件修改" 或 "大流程 / 子组"，留空自动归组）
+    QString stepName;       // 配置修改步骤名称（留空自动按文件名生成）
+    QString targetPath;     // 目标配置文件路径（支持 ${VAR} / ${EXTRACT_DIR}）
+    QString runAsUser;      // 指定执行用户（如 "root"，留空=当前用户）
+    QString configEncoding; // 文件编码（空=自动保原编码，可选 UTF-8 / UTF-8-BOM / GB18030 / ISO-8859-1）
+    ConfigModifyRule rule;  // 具体修改规则
+};
+
+// 提取方案中所有「配置修改」步骤的全部规则（保留树形流程组路径与顺序）。
+QVector<MasterConfigRow> extractAllConfigRows(const DeployPlan &plan);
+// 一键导出所有「配置修改」规则为总 CSV（支持 UTF-8-BOM / UTF-8 / GB18030）。
+bool exportAllConfigsToCsv(const QVector<MasterConfigRow> &rows, const QString &filePath,
+                           const QString &encoding = QStringLiteral("UTF-8-BOM"),
+                           QString *error = nullptr);
+// 导出带 INI / CONF / Hosts / XML / 注释示例的总 CSV 空白模板。
+bool exportMasterConfigTemplateCsv(const QString &filePath,
+                                   const QString &encoding = QStringLiteral("UTF-8-BOM"),
+                                   QString *error = nullptr);
+// 一键从总 CSV 读取全部「配置修改」规则（支持自动识别 UTF-8 / BOM / GB18030/GBK）。
+bool importAllConfigsFromCsv(const QString &filePath, const QString &encoding,
+                             QVector<MasterConfigRow> *outRows, QString *error = nullptr);
+// 将总表行按（流程组 + 目标文件 + 步骤名）归组写回部署方案：
+// - replaceAllConfigSteps == false：合并更新已有同目标文件的配置修改步骤，新增不存在的步骤；
+// - replaceAllConfigSteps == true：替换方案内所有配置修改步骤（不影响解压、目录、SQL 等其他步骤）。
+void applyMasterConfigRowsToPlan(DeployPlan *plan, const QVector<MasterConfigRow> &rows,
+                                 bool replaceAllConfigSteps = false,
+                                 int *outUpdatedSteps = nullptr,
+                                 int *outCreatedSteps = nullptr);
+
 QString computeDigestOrLink(const QString &path, qint64 *outSize = nullptr, bool *ok = nullptr);
 bool listArchiveEntries(const QString &archivePath, QStringList *entries, QString *error = nullptr,
                         const std::function<bool()> &isCanceled = {});

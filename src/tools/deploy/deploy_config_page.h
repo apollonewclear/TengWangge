@@ -66,11 +66,13 @@ private:
     void savePlanMeta();
     void editPlanVariables();
     void editDbProfiles();
+    void editAllConfigsSheet();
     void editConfigRules();
     void previewConfigDiff();
     void editSqlScripts();
     void updatePlanVarsButtonText();
     void updateDbProfilesButtonText();
+    void updateAllConfigsButtonText();
     void updateConfigRulesButtonText();
     void updateSqlScriptsButtonText();
     void rebuildDbProfileCombo();
@@ -132,6 +134,7 @@ private:
     QCheckBox *m_autoBackupCheck = nullptr;
     QPushButton *m_planVarsBtn = nullptr;
     QPushButton *m_dbProfilesBtn = nullptr;
+    QPushButton *m_allConfigsBtn = nullptr;
     FrozenColumnTreeWidget *m_stepTree = nullptr;
 
     QComboBox *m_stepTypeCombo = nullptr;

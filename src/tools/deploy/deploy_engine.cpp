@@ -5492,5 +5492,515 @@ bool createSampleDeployPlan(const QString &dataDir, DeployPlan *outPlan, QString
     return true;
 }
 
+namespace {
+
+QString masterCsvEscape(const QString &s)
+{
+    if (s.contains(QLatin1Char(',')) || s.contains(QLatin1Char('"'))
+        || s.contains(QLatin1Char('\n')) || s.contains(QLatin1Char('\r'))) {
+        QString escaped = s;
+        escaped.replace(QLatin1Char('"'), QStringLiteral("\"\""));
+        return QLatin1Char('"') + escaped + QLatin1Char('"');
+    }
+    return s;
+}
+
+QStringList masterCsvSplitLine(const QString &line)
+{
+    QStringList out;
+    QString cur;
+    bool inQuote = false;
+    for (int i = 0; i < line.size(); ++i) {
+        const QChar ch = line.at(i);
+        if (inQuote) {
+            if (ch == QLatin1Char('"')) {
+                if (i + 1 < line.size() && line.at(i + 1) == QLatin1Char('"')) {
+                    cur.append(QLatin1Char('"'));
+                    ++i;
+                } else {
+                    inQuote = false;
+                }
+            } else {
+                cur.append(ch);
+            }
+        } else {
+            if (ch == QLatin1Char('"')) {
+                inQuote = true;
+            } else if (ch == QLatin1Char(',')) {
+                out.append(cur);
+                cur.clear();
+            } else {
+                cur.append(ch);
+            }
+        }
+    }
+    out.append(cur);
+    return out;
+}
+
+QString masterCsvFormatCode(ConfigFileFormat fmt)
+{
+    switch (fmt) {
+    case ConfigFileFormat::Ini:
+        return QStringLiteral("ini");
+    case ConfigFileFormat::KeyValue:
+        return QStringLiteral("kv");
+    case ConfigFileFormat::HostsMapping:
+        return QStringLiteral("hosts");
+    case ConfigFileFormat::Xml:
+        return QStringLiteral("xml");
+    case ConfigFileFormat::TextReplace:
+        return QStringLiteral("replace");
+    case ConfigFileFormat::RegexReplace:
+        return QStringLiteral("regex");
+    }
+    return QStringLiteral("ini");
+}
+
+ConfigFileFormat parseMasterCsvFormat(const QString &raw, const QString &targetPath)
+{
+    const QString s = raw.trimmed().toLower();
+    if (s.isEmpty()) {
+        const QString p = targetPath.trimmed().toLower();
+        if (p.endsWith(QStringLiteral(".xml")))
+            return ConfigFileFormat::Xml;
+        if (p.endsWith(QStringLiteral("/hosts")) || p == QStringLiteral("hosts"))
+            return ConfigFileFormat::HostsMapping;
+        if (p.endsWith(QStringLiteral(".properties")) || p.endsWith(QStringLiteral(".env")))
+            return ConfigFileFormat::KeyValue;
+        return ConfigFileFormat::Ini;
+    }
+    if (s == QStringLiteral("kv") || s.contains(QStringLiteral("key")) || s.contains(QStringLiteral("键值")))
+        return ConfigFileFormat::KeyValue;
+    if (s.contains(QStringLiteral("host")))
+        return ConfigFileFormat::HostsMapping;
+    if (s.contains(QStringLiteral("xml")))
+        return ConfigFileFormat::Xml;
+    if (s.contains(QStringLiteral("regex")) || s.contains(QStringLiteral("正则")))
+        return ConfigFileFormat::RegexReplace;
+    if (s.contains(QStringLiteral("replace")) || s.contains(QStringLiteral("text")) || s.contains(QStringLiteral("文本")))
+        return ConfigFileFormat::TextReplace;
+    return ConfigFileFormat::Ini;
+}
+
+QString masterCsvActionCode(ConfigModifyAction act)
+{
+    switch (act) {
+    case ConfigModifyAction::SetOrAdd:
+        return QStringLiteral("set");
+    case ConfigModifyAction::UpdateOnly:
+        return QStringLiteral("update");
+    case ConfigModifyAction::DeleteKey:
+        return QStringLiteral("delete");
+    case ConfigModifyAction::InsertComment:
+        return QStringLiteral("comment");
+    }
+    return QStringLiteral("set");
+}
+
+ConfigModifyAction parseMasterCsvAction(const QString &raw)
+{
+    const QString s = raw.trimmed().toLower();
+    if (s.contains(QStringLiteral("update")) || s.contains(QStringLiteral("仅修改")))
+        return ConfigModifyAction::UpdateOnly;
+    if (s.contains(QStringLiteral("del")) || s.contains(QStringLiteral("删除")))
+        return ConfigModifyAction::DeleteKey;
+    if (s.contains(QStringLiteral("comment")) || s.contains(QStringLiteral("注释")))
+        return ConfigModifyAction::InsertComment;
+    return ConfigModifyAction::SetOrAdd;
+}
+
+bool parseMasterCsvEnabled(const QString &raw)
+{
+    const QString s = raw.trimmed().toLower();
+    if (s == QStringLiteral("0") || s == QStringLiteral("false") || s == QStringLiteral("no")
+        || s == QStringLiteral("否") || s == QStringLiteral("禁用") || s == QStringLiteral("停用")) {
+        return false;
+    }
+    return true;
+}
+
+void collectMasterConfigRowsRecursive(const QVector<DeployStep> &nodes,
+                                      const QString &groupPath,
+                                      QVector<MasterConfigRow> *out)
+{
+    for (const DeployStep &st : nodes) {
+        if (st.isGroup()) {
+            const QString nextGroup = groupPath.isEmpty()
+                ? st.name.trimmed()
+                : (groupPath + QStringLiteral(" / ") + st.name.trimmed());
+            collectMasterConfigRowsRecursive(st.children, nextGroup, out);
+            continue;
+        }
+        if (st.type != StepType::ModifyConfig)
+            continue;
+        for (const ConfigModifyRule &r : st.configRules) {
+            MasterConfigRow row;
+            row.groupPath = groupPath;
+            row.stepName = st.name;
+            row.targetPath = st.targetPath;
+            row.runAsUser = st.runAsUser;
+            row.configEncoding = st.configEncoding;
+            row.rule = r;
+            out->append(row);
+        }
+    }
+}
+
+void removeAllModifyConfigStepsRecursive(QVector<DeployStep> *nodes)
+{
+    for (int i = nodes->size() - 1; i >= 0; --i) {
+        if ((*nodes)[i].isGroup()) {
+            removeAllModifyConfigStepsRecursive(&(*nodes)[i].children);
+        } else if ((*nodes)[i].type == StepType::ModifyConfig) {
+            nodes->removeAt(i);
+        }
+    }
+}
+
+DeployStep *findModifyStepRecursive(QVector<DeployStep> *nodes,
+                                    const QString &curGroupPath,
+                                    const QString &wantGroupPath,
+                                    const QString &wantTarget,
+                                    const QString &wantStepName,
+                                    bool exactGroupAndName)
+{
+    for (DeployStep &st : *nodes) {
+        if (st.isGroup()) {
+            const QString nextGroup = curGroupPath.isEmpty()
+                ? st.name.trimmed()
+                : (curGroupPath + QStringLiteral(" / ") + st.name.trimmed());
+            if (DeployStep *hit = findModifyStepRecursive(&st.children, nextGroup, wantGroupPath,
+                                                          wantTarget, wantStepName, exactGroupAndName)) {
+                return hit;
+            }
+            continue;
+        }
+        if (st.type != StepType::ModifyConfig)
+            continue;
+        if (st.targetPath.trimmed() != wantTarget)
+            continue;
+        if (!exactGroupAndName)
+            return &st;
+        if (curGroupPath == wantGroupPath
+            && (wantStepName.isEmpty() || st.name.trimmed() == wantStepName)) {
+            return &st;
+        }
+    }
+    return nullptr;
+}
+
+QVector<DeployStep> *findOrCreateGroupChildren(QVector<DeployStep> *rootSteps, const QString &groupPath)
+{
+    QStringList parts;
+    for (const QString &seg : groupPath.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+        const QString t = seg.trimmed();
+        if (!t.isEmpty())
+            parts.append(t);
+    }
+    if (parts.isEmpty()) {
+        // 优先归入已有的“配置”大流程组，否则新建顶层组“配置文件修改”
+        for (DeployStep &st : *rootSteps) {
+            if (st.isGroup() && st.name.contains(QStringLiteral("配置")))
+                return &st.children;
+        }
+        parts.append(QStringLiteral("配置文件修改"));
+    }
+
+    QVector<DeployStep> *curList = rootSteps;
+    for (const QString &seg : parts) {
+        DeployStep *matched = nullptr;
+        for (DeployStep &st : *curList) {
+            if (st.isGroup() && st.name.trimmed() == seg) {
+                matched = &st;
+                break;
+            }
+        }
+        if (!matched) {
+            DeployStep grp;
+            grp.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            grp.name = seg;
+            grp.type = StepType::Group;
+            grp.enabled = true;
+            curList->append(grp);
+            matched = &curList->last();
+        }
+        curList = &matched->children;
+    }
+    return curList;
+}
+
+} // namespace
+
+QVector<MasterConfigRow> extractAllConfigRows(const DeployPlan &plan)
+{
+    QVector<MasterConfigRow> out;
+    collectMasterConfigRowsRecursive(plan.steps, QString(), &out);
+    return out;
+}
+
+bool exportAllConfigsToCsv(const QVector<MasterConfigRow> &rows, const QString &filePath,
+                           const QString &encoding, QString *error)
+{
+    QStringList lines;
+    lines.append(QStringLiteral("流程组,步骤名称,目标文件,执行用户,文件编码,启用,格式,操作,节/路径,键/属性/主机名,新值/IP/注释,附加注释,备注"));
+    for (const MasterConfigRow &row : rows) {
+        QStringList cols;
+        cols << masterCsvEscape(row.groupPath)
+             << masterCsvEscape(row.stepName)
+             << masterCsvEscape(row.targetPath)
+             << masterCsvEscape(row.runAsUser)
+             << masterCsvEscape(row.configEncoding)
+             << (row.rule.enabled ? QStringLiteral("1") : QStringLiteral("0"))
+             << masterCsvFormatCode(row.rule.format)
+             << masterCsvActionCode(row.rule.action)
+             << masterCsvEscape(row.rule.section)
+             << masterCsvEscape(row.rule.key)
+             << masterCsvEscape(row.rule.value)
+             << masterCsvEscape(row.rule.comment)
+             << masterCsvEscape(row.rule.note);
+        lines.append(cols.join(QLatin1Char(',')));
+    }
+    const QString text = lines.join(QStringLiteral("\r\n")) + QStringLiteral("\r\n");
+    const QString enc = encoding.trimmed().isEmpty() ? QStringLiteral("UTF-8-BOM") : encoding;
+    const QByteArray bytes = encodeTextWithEncoding(text, enc);
+
+    QFile f(filePath);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        if (error)
+            *error = QStringLiteral("无法写入总配置 CSV 文件：%1（%2）").arg(filePath, f.errorString());
+        return false;
+    }
+    if (f.write(bytes) != bytes.size()) {
+        if (error)
+            *error = QStringLiteral("写入总配置 CSV 文件失败：%1").arg(filePath);
+        return false;
+    }
+    return true;
+}
+
+bool exportMasterConfigTemplateCsv(const QString &filePath, const QString &encoding, QString *error)
+{
+    QVector<MasterConfigRow> sample;
+
+    MasterConfigRow r1;
+    r1.groupPath = QStringLiteral("阶段2：配置文件修改");
+    r1.stepName = QStringLiteral("修改达梦参数 dm.ini");
+    r1.targetPath = QStringLiteral("/opt/dmdbms/data/DAMENG/dm.ini");
+    r1.runAsUser = QStringLiteral("dmdba");
+    r1.rule = ConfigModifyRule{true, ConfigFileFormat::Ini, ConfigModifyAction::SetOrAdd,
+                               QStringLiteral("DM"), QStringLiteral("PORT_NUM"), QStringLiteral("5236"),
+                               QStringLiteral("修改数据库端口"), QStringLiteral("# 达梦服务监听端口")};
+    sample.append(r1);
+
+    MasterConfigRow r2;
+    r2.groupPath = QStringLiteral("阶段2：配置文件修改");
+    r2.stepName = QStringLiteral("修改应用配置 app.conf");
+    r2.targetPath = QStringLiteral("/opt/app/conf/app.conf");
+    r2.rule = ConfigModifyRule{true, ConfigFileFormat::KeyValue, ConfigModifyAction::SetOrAdd,
+                               QString(), QStringLiteral("server.ip"), QStringLiteral("${NODE_HOST}"),
+                               QStringLiteral("使用方案级共享变量"), QString()};
+    sample.append(r2);
+
+    MasterConfigRow r3;
+    r3.groupPath = QStringLiteral("阶段2：配置文件修改");
+    r3.stepName = QStringLiteral("配置主机名映射 /etc/hosts");
+    r3.targetPath = QStringLiteral("/etc/hosts");
+    r3.runAsUser = QStringLiteral("root");
+    r3.rule = ConfigModifyRule{true, ConfigFileFormat::HostsMapping, ConfigModifyAction::SetOrAdd,
+                               QStringLiteral("\t"), QStringLiteral("db-master"), QStringLiteral("${NODE_HOST}"),
+                               QStringLiteral("IP<TAB>主机名映射"), QStringLiteral("# 平台集群节点")};
+    sample.append(r3);
+
+    MasterConfigRow r4;
+    r4.groupPath = QStringLiteral("阶段2：配置文件修改");
+    r4.stepName = QStringLiteral("修改 Tomcat server.xml");
+    r4.targetPath = QStringLiteral("/opt/app/tomcat/conf/server.xml");
+    r4.rule = ConfigModifyRule{true, ConfigFileFormat::Xml, ConfigModifyAction::SetOrAdd,
+                               QStringLiteral("Server/Service/Connector[protocol=\"HTTP/1.1\"]"),
+                               QStringLiteral("@port"), QStringLiteral("${APP_PORT}"),
+                               QStringLiteral("多层级 XML 属性修改示例"), QString()};
+    sample.append(r4);
+
+    MasterConfigRow r5;
+    r5.groupPath = QStringLiteral("阶段2：配置文件修改");
+    r5.stepName = QStringLiteral("修改应用配置 app.conf");
+    r5.targetPath = QStringLiteral("/opt/app/conf/app.conf");
+    r5.rule = ConfigModifyRule{true, ConfigFileFormat::KeyValue, ConfigModifyAction::InsertComment,
+                               QString(), QString(), QStringLiteral("# 平台部署自动配置段"),
+                               QStringLiteral("独立注释行示例"), QString()};
+    sample.append(r5);
+
+    return exportAllConfigsToCsv(sample, filePath, encoding, error);
+}
+
+bool importAllConfigsFromCsv(const QString &filePath, const QString &encoding,
+                             QVector<MasterConfigRow> *outRows, QString *error)
+{
+    QFile f(filePath);
+    if (!f.open(QIODevice::ReadOnly)) {
+        if (error)
+            *error = QStringLiteral("无法读取总配置 CSV 文件：%1（%2）").arg(filePath, f.errorString());
+        return false;
+    }
+    const QByteArray raw = f.readAll();
+    const QString text = decodeBytesWithEncoding(raw, encoding);
+    const QStringList lines = text.split(QRegularExpression(QStringLiteral("\\r?\\n")), Qt::SkipEmptyParts);
+
+    QVector<MasterConfigRow> parsed;
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString rawLine = lines.at(i);
+        if (rawLine.trimmed().isEmpty())
+            continue;
+        const QStringList cols = masterCsvSplitLine(rawLine);
+        if (cols.size() < 3)
+            continue;
+        // 自动跳过表头行
+        if (i == 0 && (cols.at(0).contains(QStringLiteral("流程组"))
+                       || cols.at(0).trimmed().compare(QStringLiteral("group"), Qt::CaseInsensitive) == 0
+                       || cols.at(2).contains(QStringLiteral("目标文件"))
+                       || cols.at(2).trimmed().compare(QStringLiteral("target"), Qt::CaseInsensitive) == 0)) {
+            continue;
+        }
+        auto colAt = [&cols](int idx) -> QString {
+            return (idx >= 0 && idx < cols.size()) ? cols.at(idx) : QString();
+        };
+
+        MasterConfigRow row;
+        row.groupPath = colAt(0).trimmed();
+        row.stepName = colAt(1).trimmed();
+        row.targetPath = colAt(2).trimmed();
+        row.runAsUser = colAt(3).trimmed();
+        row.configEncoding = colAt(4).trimmed();
+        if (row.targetPath.isEmpty())
+            continue;
+
+        row.rule.enabled = parseMasterCsvEnabled(colAt(5));
+        row.rule.format = parseMasterCsvFormat(colAt(6), row.targetPath);
+        row.rule.action = parseMasterCsvAction(colAt(7));
+        row.rule.section = colAt(8);
+        row.rule.key = colAt(9);
+        row.rule.value = colAt(10);
+        row.rule.comment = colAt(11);
+        row.rule.note = colAt(12);
+        parsed.append(row);
+    }
+
+    if (parsed.isEmpty()) {
+        if (error)
+            *error = QStringLiteral("CSV 中未解析到有效的配置修改规则（至少需包含「目标文件」列）");
+        return false;
+    }
+    if (outRows)
+        *outRows = parsed;
+    return true;
+}
+
+void applyMasterConfigRowsToPlan(DeployPlan *plan, const QVector<MasterConfigRow> &rows,
+                                 bool replaceAllConfigSteps,
+                                 int *outUpdatedSteps, int *outCreatedSteps)
+{
+    if (!plan)
+        return;
+
+    struct StepBucket
+    {
+        QString groupPath;
+        QString stepName;
+        QString targetPath;
+        QString runAsUser;
+        QString configEncoding;
+        QVector<ConfigModifyRule> rules;
+    };
+
+    QVector<StepBucket> buckets;
+    QHash<QString, int> bucketIndex;
+    for (const MasterConfigRow &row : rows) {
+        const QString target = row.targetPath.trimmed();
+        if (target.isEmpty())
+            continue;
+        const QString grp = row.groupPath.trimmed();
+        const QString sName = row.stepName.trimmed().isEmpty()
+            ? QStringLiteral("修改 %1").arg(QFileInfo(target).fileName())
+            : row.stepName.trimmed();
+        const QString key = grp + QLatin1Char('\x1f') + target + QLatin1Char('\x1f') + sName;
+        auto it = bucketIndex.constFind(key);
+        if (it == bucketIndex.constEnd()) {
+            StepBucket b;
+            b.groupPath = grp;
+            b.stepName = sName;
+            b.targetPath = target;
+            b.runAsUser = row.runAsUser.trimmed();
+            b.configEncoding = row.configEncoding.trimmed();
+            b.rules.append(row.rule);
+            bucketIndex.insert(key, buckets.size());
+            buckets.append(b);
+        } else {
+            StepBucket &b = buckets[it.value()];
+            if (b.runAsUser.isEmpty() && !row.runAsUser.trimmed().isEmpty())
+                b.runAsUser = row.runAsUser.trimmed();
+            if (b.configEncoding.isEmpty() && !row.configEncoding.trimmed().isEmpty())
+                b.configEncoding = row.configEncoding.trimmed();
+            b.rules.append(row.rule);
+        }
+    }
+
+    QHash<QString, QString> savedPasswords;
+    std::function<void(const QVector<DeployStep> &)> collectPasswords = [&](const QVector<DeployStep> &nodes) {
+        for (const DeployStep &st : nodes) {
+            if (st.isGroup()) {
+                collectPasswords(st.children);
+            } else if (st.type == StepType::ModifyConfig && !st.runAsPassword.isEmpty()) {
+                savedPasswords.insert(st.targetPath.trimmed(), st.runAsPassword);
+            }
+        }
+    };
+    collectPasswords(plan->steps);
+
+    if (replaceAllConfigSteps)
+        removeAllModifyConfigStepsRecursive(&plan->steps);
+
+    int updated = 0;
+    int created = 0;
+    for (const StepBucket &b : buckets) {
+        DeployStep *existing = nullptr;
+        if (!replaceAllConfigSteps) {
+            existing = findModifyStepRecursive(&plan->steps, QString(), b.groupPath,
+                                               b.targetPath, b.stepName, true);
+            if (!existing) {
+                existing = findModifyStepRecursive(&plan->steps, QString(), b.groupPath,
+                                                   b.targetPath, b.stepName, false);
+            }
+        }
+        if (existing) {
+            existing->name = b.stepName;
+            existing->targetPath = b.targetPath;
+            existing->runAsUser = b.runAsUser;
+            existing->configEncoding = b.configEncoding;
+            existing->configRules = b.rules;
+            ++updated;
+        } else {
+            DeployStep st;
+            st.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            st.name = b.stepName;
+            st.type = StepType::ModifyConfig;
+            st.enabled = true;
+            st.targetPath = b.targetPath;
+            st.runAsUser = b.runAsUser;
+            st.runAsPassword = savedPasswords.value(b.targetPath);
+            st.configEncoding = b.configEncoding;
+            st.configRules = b.rules;
+            QVector<DeployStep> *parentChildren = findOrCreateGroupChildren(&plan->steps, b.groupPath);
+            parentChildren->append(st);
+            ++created;
+        }
+    }
+
+    if (outUpdatedSteps)
+        *outUpdatedSteps = updated;
+    if (outCreatedSteps)
+        *outCreatedSteps = created;
+}
+
 } // namespace dep
 } // namespace tw

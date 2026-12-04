@@ -19,6 +19,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSaveFile>
+#include <QSet>
 #include <QSplitter>
 #include <QTableWidgetItem>
 #include <QTextBlock>
@@ -952,6 +953,426 @@ QVector<dep::PlanVariable> PlanVariablesDialog::variables() const
             out.append(v);
     }
     return out;
+}
+
+// ============================================================================
+// AllConfigsDialog — 全方案「配置修改」总表单（集中编辑 + 一键总 CSV 导入导出）
+// ============================================================================
+
+namespace {
+
+QComboBox *makeFormatCellCombo(dep::ConfigFileFormat fmt)
+{
+    auto *cb = new QComboBox;
+    cb->addItem(QStringLiteral("INI/CONF"), static_cast<int>(dep::ConfigFileFormat::Ini));
+    cb->addItem(QStringLiteral("Key=Value"), static_cast<int>(dep::ConfigFileFormat::KeyValue));
+    cb->addItem(QStringLiteral("Hosts映射"), static_cast<int>(dep::ConfigFileFormat::HostsMapping));
+    cb->addItem(QStringLiteral("XML节点/属性"), static_cast<int>(dep::ConfigFileFormat::Xml));
+    cb->addItem(QStringLiteral("文本替换"), static_cast<int>(dep::ConfigFileFormat::TextReplace));
+    cb->addItem(QStringLiteral("正则替换"), static_cast<int>(dep::ConfigFileFormat::RegexReplace));
+    const int idx = cb->findData(static_cast<int>(fmt));
+    cb->setCurrentIndex(idx >= 0 ? idx : 0);
+    return cb;
+}
+
+QComboBox *makeActionCellCombo(dep::ConfigModifyAction act)
+{
+    auto *cb = new QComboBox;
+    cb->addItem(QStringLiteral("修改或新增"), static_cast<int>(dep::ConfigModifyAction::SetOrAdd));
+    cb->addItem(QStringLiteral("仅修改已有"), static_cast<int>(dep::ConfigModifyAction::UpdateOnly));
+    cb->addItem(QStringLiteral("删除键/节点"), static_cast<int>(dep::ConfigModifyAction::DeleteKey));
+    cb->addItem(QStringLiteral("插入注释行"), static_cast<int>(dep::ConfigModifyAction::InsertComment));
+    const int idx = cb->findData(static_cast<int>(act));
+    cb->setCurrentIndex(idx >= 0 ? idx : 0);
+    return cb;
+}
+
+} // namespace
+
+AllConfigsDialog::AllConfigsDialog(const QVector<dep::MasterConfigRow> &rows, QWidget *parent)
+    : QDialog(parent)
+{
+    setWindowTitle(QStringLiteral("全方案配置修改总表（集中编辑 / 一键总 CSV 导入导出）"));
+    resize(1180, 660);
+
+    auto *root = new QVBoxLayout(this);
+    root->setContentsMargins(10, 8, 10, 8);
+    root->setSpacing(6);
+
+    auto *toolRow = new QHBoxLayout;
+    toolRow->setSpacing(5);
+    QPushButton *addBtn = ui::makeActionButton(QStringLiteral("新增配置行"), QStringLiteral("add"));
+    QPushButton *dupBtn = new QPushButton(QStringLiteral("复制当前行"));
+    QPushButton *delBtn = ui::makeActionButton(QStringLiteral("删除选中"), QStringLiteral("delete"));
+    QPushButton *importBtn = ui::makeActionButton(QStringLiteral("一键导入总 CSV"), QStringLiteral("folder"));
+    QPushButton *exportBtn = ui::makeActionButton(QStringLiteral("一键导出总 CSV"), QStringLiteral("export"));
+    QPushButton *tplBtn = new QPushButton(QStringLiteral("导出模板 CSV"));
+    tplBtn->setToolTip(QStringLiteral("导出包含 INI、CONF、Hosts、XML 与注释行示例的标准 CSV 模板，可用 Excel/WPS 编辑后一键导入"));
+
+    m_csvEncodingCombo = new QComboBox;
+    m_csvEncodingCombo->addItem(QStringLiteral("CSV: 自动(UTF-8/GBK)"), QString());
+    m_csvEncodingCombo->addItem(QStringLiteral("CSV: UTF-8 BOM (Excel)"), QStringLiteral("UTF-8-BOM"));
+    m_csvEncodingCombo->addItem(QStringLiteral("CSV: UTF-8"), QStringLiteral("UTF-8"));
+    m_csvEncodingCombo->addItem(QStringLiteral("CSV: GB18030 / GBK"), QStringLiteral("GB18030"));
+    m_csvEncodingCombo->setToolTip(QStringLiteral("设置一键导入/导出总 CSV 的字符编码（导出自动默认为 Excel 兼容的 UTF-8 BOM）"));
+
+    toolRow->addWidget(addBtn);
+    toolRow->addWidget(dupBtn);
+    toolRow->addWidget(delBtn);
+    toolRow->addSpacing(8);
+    toolRow->addWidget(importBtn);
+    toolRow->addWidget(exportBtn);
+    toolRow->addWidget(tplBtn);
+    toolRow->addWidget(m_csvEncodingCombo);
+    toolRow->addStretch(1);
+    root->addLayout(toolRow);
+
+    auto *filterRow = new QHBoxLayout;
+    filterRow->setSpacing(6);
+    filterRow->addWidget(ui::makeLabel(QStringLiteral("筛选目标文件:"), "fieldLabel"));
+    m_fileFilterCombo = new QComboBox;
+    m_fileFilterCombo->setMinimumWidth(240);
+    m_fileFilterCombo->setMaximumWidth(360);
+    m_searchEdit = new QLineEdit;
+    m_searchEdit->setPlaceholderText(QStringLiteral("输入关键字实时检索（步骤名、文件路径、节/路径、键名、新值、备注）..."));
+    m_searchEdit->setClearButtonEnabled(true);
+    m_statsLabel = ui::makeLabel(QString(), "hint");
+    filterRow->addWidget(m_fileFilterCombo);
+    filterRow->addWidget(m_searchEdit, 1);
+    filterRow->addWidget(m_statsLabel);
+    root->addLayout(filterRow);
+
+    m_table = new FrozenColumnTableWidget(1);
+    ui::configureDataTable(m_table, {
+        QStringLiteral("启用"), QStringLiteral("流程组"), QStringLiteral("步骤名称"),
+        QStringLiteral("目标配置文件"), QStringLiteral("执行用户"), QStringLiteral("文件编码"),
+        QStringLiteral("格式"), QStringLiteral("操作"), QStringLiteral("节 / 路径"),
+        QStringLiteral("键 / 属性 / 主机名"), QStringLiteral("新值 / IP / 注释"),
+        QStringLiteral("附加注释"), QStringLiteral("备注")
+    });
+    m_table->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed | QAbstractItemView::AnyKeyPressed);
+    m_table->setColumnWidth(0, 48);
+    m_table->setColumnWidth(1, 130);
+    m_table->setColumnWidth(2, 135);
+    m_table->setColumnWidth(3, 210);
+    m_table->setColumnWidth(4, 72);
+    m_table->setColumnWidth(5, 78);
+    m_table->setColumnWidth(6, 108);
+    m_table->setColumnWidth(7, 100);
+    m_table->setColumnWidth(8, 150);
+    m_table->setColumnWidth(9, 130);
+    m_table->setColumnWidth(10, 145);
+    m_table->setColumnWidth(11, 130);
+    m_table->setColumnWidth(12, 110);
+    m_table->syncFrozenColumns();
+    root->addWidget(m_table, 1);
+
+    auto *bottomRow = new QHBoxLayout;
+    bottomRow->addWidget(ui::makeLabel(
+        QStringLiteral("提示：双击任意单元格即可直接修改；按“流程组 + 目标文件 + 步骤名”自动归组同步至方案，不会影响解压、目录、SQL 等其他步骤。"),
+        "hint"), 1);
+    QPushButton *cancelBtn = new QPushButton(QStringLiteral("取消"));
+    QPushButton *okBtn = ui::makeActionButton(QStringLiteral("保存并同步到方案"), QStringLiteral("save"));
+    bottomRow->addWidget(cancelBtn);
+    bottomRow->addWidget(okBtn);
+    root->addLayout(bottomRow);
+
+    populateTable(rows);
+
+    connect(addBtn, &QPushButton::clicked, this, [this]() {
+        dep::MasterConfigRow nr;
+        nr.rule.enabled = true;
+        nr.rule.format = dep::ConfigFileFormat::Ini;
+        nr.rule.action = dep::ConfigModifyAction::SetOrAdd;
+        const int cur = m_table->currentRow();
+        if (cur >= 0 && cur < m_table->rowCount()) {
+            const auto all = this->rows();
+            if (cur < all.size()) {
+                nr.groupPath = all.at(cur).groupPath;
+                nr.stepName = all.at(cur).stepName;
+                nr.targetPath = all.at(cur).targetPath;
+                nr.runAsUser = all.at(cur).runAsUser;
+                nr.configEncoding = all.at(cur).configEncoding;
+                nr.rule.format = all.at(cur).rule.format;
+            }
+        } else {
+            nr.groupPath = QStringLiteral("配置文件修改");
+        }
+        appendRow(nr);
+        refreshFileFilterAndStats();
+        const int newRow = m_table->rowCount() - 1;
+        m_table->setCurrentCell(newRow, nr.targetPath.isEmpty() ? 3 : 9);
+        m_table->editCell(newRow, nr.targetPath.isEmpty() ? 3 : 9);
+    });
+
+    connect(dupBtn, &QPushButton::clicked, this, [this]() {
+        const int cur = m_table->currentRow();
+        const auto all = this->rows();
+        if (cur < 0 || cur >= all.size())
+            return;
+        appendRow(all.at(cur));
+        refreshFileFilterAndStats();
+        m_table->setCurrentCell(m_table->rowCount() - 1, 9);
+    });
+
+    connect(delBtn, &QPushButton::clicked, this, [this]() {
+        QList<int> toRemove;
+        for (const QTableWidgetSelectionRange &rng : m_table->selectedRanges()) {
+            for (int r = rng.topRow(); r <= rng.bottomRow(); ++r) {
+                if (!toRemove.contains(r))
+                    toRemove.append(r);
+            }
+        }
+        if (toRemove.isEmpty() && m_table->currentRow() >= 0)
+            toRemove.append(m_table->currentRow());
+        std::sort(toRemove.begin(), toRemove.end(), std::greater<int>());
+        for (int r : toRemove) {
+            if (r >= 0 && r < m_table->rowCount())
+                m_table->removeRow(r);
+        }
+        refreshFileFilterAndStats();
+    });
+
+    connect(importBtn, &QPushButton::clicked, this, &AllConfigsDialog::importMasterCsv);
+    connect(exportBtn, &QPushButton::clicked, this, &AllConfigsDialog::exportMasterCsv);
+    connect(tplBtn, &QPushButton::clicked, this, &AllConfigsDialog::exportTemplateCsv);
+    connect(m_fileFilterCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int) { applyFilters(); });
+    connect(m_searchEdit, &QLineEdit::textChanged, this, [this](const QString &) { applyFilters(); });
+    connect(m_table, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *it) {
+        if (!m_updatingFilter && it && it->column() == 3)
+            refreshFileFilterAndStats();
+    });
+    connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
+    connect(okBtn, &QPushButton::clicked, this, &QDialog::accept);
+}
+
+void AllConfigsDialog::appendRow(const dep::MasterConfigRow &row)
+{
+    const int r = m_table->rowCount();
+    m_table->insertRow(r);
+    m_table->setRowHeight(r, 28);
+
+    auto *chk = new QTableWidgetItem;
+    chk->setFlags((chk->flags() | Qt::ItemIsUserCheckable) & ~Qt::ItemIsEditable);
+    chk->setCheckState(row.rule.enabled ? Qt::Checked : Qt::Unchecked);
+    m_table->setItem(r, 0, chk);
+
+    m_table->setItem(r, 1, new QTableWidgetItem(row.groupPath));
+    m_table->setItem(r, 2, new QTableWidgetItem(row.stepName));
+    m_table->setItem(r, 3, new QTableWidgetItem(row.targetPath));
+    m_table->setItem(r, 4, new QTableWidgetItem(row.runAsUser));
+    m_table->setItem(r, 5, new QTableWidgetItem(row.configEncoding));
+    m_table->setCellWidget(r, 6, makeFormatCellCombo(row.rule.format));
+    m_table->setCellWidget(r, 7, makeActionCellCombo(row.rule.action));
+    m_table->setItem(r, 8, new QTableWidgetItem(row.rule.section));
+    m_table->setItem(r, 9, new QTableWidgetItem(row.rule.key));
+    m_table->setItem(r, 10, new QTableWidgetItem(row.rule.value));
+    m_table->setItem(r, 11, new QTableWidgetItem(row.rule.comment));
+    m_table->setItem(r, 12, new QTableWidgetItem(row.rule.note));
+}
+
+void AllConfigsDialog::populateTable(const QVector<dep::MasterConfigRow> &rows)
+{
+    m_updatingFilter = true;
+    m_table->setRowCount(0);
+    for (const dep::MasterConfigRow &row : rows)
+        appendRow(row);
+    m_updatingFilter = false;
+    refreshFileFilterAndStats();
+}
+
+void AllConfigsDialog::refreshFileFilterAndStats()
+{
+    m_updatingFilter = true;
+    const QString prevSelected = m_fileFilterCombo->currentData().toString();
+    QStringList files;
+    QSet<QString> seen;
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        const QString p = m_table->item(r, 3) ? m_table->item(r, 3)->text().trimmed() : QString();
+        if (!p.isEmpty() && !seen.contains(p)) {
+            seen.insert(p);
+            files.append(p);
+        }
+    }
+    m_fileFilterCombo->clear();
+    m_fileFilterCombo->addItem(QStringLiteral("全部目标文件 (%1)").arg(files.size()), QString());
+    for (const QString &f : files)
+        m_fileFilterCombo->addItem(f, f);
+    const int idx = m_fileFilterCombo->findData(prevSelected);
+    m_fileFilterCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+    m_updatingFilter = false;
+    applyFilters();
+}
+
+void AllConfigsDialog::applyFilters()
+{
+    if (m_updatingFilter)
+        return;
+    const QString targetFilter = m_fileFilterCombo->currentData().toString();
+    const QString kw = m_searchEdit->text().trimmed();
+    QSet<QString> distinctFiles;
+    int visibleCount = 0;
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        auto textAt = [this, r](int c) -> QString {
+            return m_table->item(r, c) ? m_table->item(r, c)->text() : QString();
+        };
+        const QString target = textAt(3).trimmed();
+        if (!target.isEmpty())
+            distinctFiles.insert(target);
+
+        bool match = true;
+        if (!targetFilter.isEmpty() && target != targetFilter)
+            match = false;
+        if (match && !kw.isEmpty()) {
+            match = textAt(1).contains(kw, Qt::CaseInsensitive)
+                || textAt(2).contains(kw, Qt::CaseInsensitive)
+                || target.contains(kw, Qt::CaseInsensitive)
+                || textAt(4).contains(kw, Qt::CaseInsensitive)
+                || textAt(8).contains(kw, Qt::CaseInsensitive)
+                || textAt(9).contains(kw, Qt::CaseInsensitive)
+                || textAt(10).contains(kw, Qt::CaseInsensitive)
+                || textAt(11).contains(kw, Qt::CaseInsensitive)
+                || textAt(12).contains(kw, Qt::CaseInsensitive);
+        }
+        m_table->setRowHidden(r, !match);
+        if (match)
+            ++visibleCount;
+    }
+    m_statsLabel->setText(QStringLiteral("共 %1 个配置文件，%2 条规则（当前显示 %3 条）")
+                              .arg(distinctFiles.size())
+                              .arg(m_table->rowCount())
+                              .arg(visibleCount));
+}
+
+QVector<dep::MasterConfigRow> AllConfigsDialog::rows() const
+{
+    QVector<dep::MasterConfigRow> out;
+    out.reserve(m_table->rowCount());
+    for (int r = 0; r < m_table->rowCount(); ++r) {
+        auto textAt = [this, r](int c) -> QString {
+            return m_table->item(r, c) ? m_table->item(r, c)->text() : QString();
+        };
+        dep::MasterConfigRow row;
+        row.groupPath = textAt(1).trimmed();
+        row.stepName = textAt(2).trimmed();
+        row.targetPath = textAt(3).trimmed();
+        row.runAsUser = textAt(4).trimmed();
+        row.configEncoding = textAt(5).trimmed();
+        row.rule.enabled = (m_table->item(r, 0) && m_table->item(r, 0)->checkState() == Qt::Checked);
+        if (auto *fmtCb = qobject_cast<QComboBox *>(m_table->cellWidget(r, 6)))
+            row.rule.format = static_cast<dep::ConfigFileFormat>(fmtCb->currentData().toInt());
+        if (auto *actCb = qobject_cast<QComboBox *>(m_table->cellWidget(r, 7)))
+            row.rule.action = static_cast<dep::ConfigModifyAction>(actCb->currentData().toInt());
+        row.rule.section = textAt(8);
+        row.rule.key = textAt(9);
+        row.rule.value = textAt(10);
+        row.rule.comment = textAt(11);
+        row.rule.note = textAt(12);
+        out.append(row);
+    }
+    return out;
+}
+
+void AllConfigsDialog::importMasterCsv()
+{
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("选择要一键导入的总配置 CSV 文件"), QString(),
+        QStringLiteral("CSV 文件 (*.csv);;所有文件 (*)"));
+    if (path.isEmpty())
+        return;
+
+    const QString enc = m_csvEncodingCombo ? m_csvEncodingCombo->currentData().toString() : QString();
+    QVector<dep::MasterConfigRow> imported;
+    QString err;
+    if (!dep::importAllConfigsFromCsv(path, enc, &imported, &err)) {
+        QMessageBox::warning(this, QStringLiteral("导入总配置 CSV 失败"), err);
+        return;
+    }
+
+    bool replaceAll = false;
+    if (m_table->rowCount() > 0) {
+        QMessageBox box(this);
+        box.setWindowTitle(QStringLiteral("选择导入方式"));
+        box.setText(QStringLiteral("已从 CSV 解析 %1 条配置修改规则，请选择导入方式：").arg(imported.size()));
+        QPushButton *mergeBtn = box.addButton(QStringLiteral("合并更新（按目标文件更新/追加）"), QMessageBox::AcceptRole);
+        QPushButton *replaceBtn = box.addButton(QStringLiteral("替换总表全部配置"), QMessageBox::DestructiveRole);
+        QPushButton *cancelBtn = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+        box.setDefaultButton(mergeBtn);
+        box.exec();
+        if (box.clickedButton() == cancelBtn)
+            return;
+        replaceAll = (box.clickedButton() == replaceBtn);
+    }
+
+    if (replaceAll) {
+        populateTable(imported);
+    } else {
+        // 合并模式：保留其他目标文件的已有规则，同目标文件则用导入的规则替换，并追加新文件规则
+        QSet<QString> importedTargets;
+        for (const dep::MasterConfigRow &r : imported)
+            importedTargets.insert(r.targetPath.trimmed());
+        QVector<dep::MasterConfigRow> merged;
+        for (const dep::MasterConfigRow &old : this->rows()) {
+            if (!importedTargets.contains(old.targetPath.trimmed()))
+                merged.append(old);
+        }
+        for (const dep::MasterConfigRow &r : imported)
+            merged.append(r);
+        populateTable(merged);
+    }
+
+    QMessageBox::information(this, QStringLiteral("导入成功"),
+                             QStringLiteral("已%1 %2 条配置修改规则到总表，点击「保存并同步到方案」即可生效。")
+                                 .arg(replaceAll ? QStringLiteral("替换导入") : QStringLiteral("合并导入"))
+                                 .arg(imported.size()));
+}
+
+void AllConfigsDialog::exportMasterCsv()
+{
+    const QVector<dep::MasterConfigRow> currentRows = this->rows();
+    if (currentRows.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("导出总配置 CSV"),
+                                 QStringLiteral("当前总表为空，可先新增配置行或点击「导出模板 CSV」生成示例。"));
+        return;
+    }
+    const QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("一键导出全部配置修改为总 CSV"),
+        QStringLiteral("all_configs_master.csv"),
+        QStringLiteral("CSV 文件 (*.csv)"));
+    if (path.isEmpty())
+        return;
+    QString enc = m_csvEncodingCombo ? m_csvEncodingCombo->currentData().toString() : QString();
+    if (enc.isEmpty())
+        enc = QStringLiteral("UTF-8-BOM");
+    QString err;
+    if (!dep::exportAllConfigsToCsv(currentRows, path, enc, &err)) {
+        QMessageBox::warning(this, QStringLiteral("导出失败"), err);
+        return;
+    }
+    QMessageBox::information(this, QStringLiteral("导出成功"),
+                             QStringLiteral("已一键导出 %1 条配置修改规则至：\n%2（编码：%3）")
+                                 .arg(currentRows.size()).arg(path, enc));
+}
+
+void AllConfigsDialog::exportTemplateCsv()
+{
+    const QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("导出总配置 CSV 示例模板"),
+        QStringLiteral("all_configs_template.csv"),
+        QStringLiteral("CSV 文件 (*.csv)"));
+    if (path.isEmpty())
+        return;
+    QString enc = m_csvEncodingCombo ? m_csvEncodingCombo->currentData().toString() : QString();
+    if (enc.isEmpty())
+        enc = QStringLiteral("UTF-8-BOM");
+    QString err;
+    if (!dep::exportMasterConfigTemplateCsv(path, enc, &err)) {
+        QMessageBox::warning(this, QStringLiteral("导出模板失败"), err);
+        return;
+    }
+    QMessageBox::information(this, QStringLiteral("模板已导出"),
+                             QStringLiteral("已导出包含 INI / CONF / Hosts / XML / 注释示例的总配置模板：\n%1\n用 Excel/WPS 编辑后即可点击「一键导入总 CSV」。").arg(path));
 }
 
 } // namespace tw

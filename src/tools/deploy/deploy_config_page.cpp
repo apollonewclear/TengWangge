@@ -146,6 +146,8 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     m_planVarsBtn->setToolTip(QStringLiteral("配置方案级共享环境变量（如 ${NODE_HOST}、${APP_PORT}），多配置文件联动一致"));
     m_dbProfilesBtn = ui::makeActionButton(QStringLiteral("数据源 (0)"), QStringLiteral("settings"));
     m_dbProfilesBtn->setToolTip(QStringLiteral("管理方案级数据库连接（达梦 DM8 disql / 人大金仓 ksql / Shell / SQLite）"));
+    m_allConfigsBtn = ui::makeActionButton(QStringLiteral("配置总表"), QStringLiteral("export"));
+    m_allConfigsBtn->setToolTip(QStringLiteral("在一张总表单中集中编辑当前方案全部「配置修改」步骤与规则，支持一键导入/导出总 CSV 与导出模板"));
     QPushButton *saveMetaBtn = ui::makeActionButton(QStringLiteral("保存方案"), QStringLiteral("save"));
     QLabel *planNameLbl = ui::makeLabel(QStringLiteral("方案名:"), "fieldLabel");
     planNameLbl->setWordWrap(false);
@@ -155,6 +157,7 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     metaRow->addWidget(m_autoBackupCheck);
     metaRow->addWidget(m_planVarsBtn);
     metaRow->addWidget(m_dbProfilesBtn);
+    metaRow->addWidget(m_allConfigsBtn);
     metaRow->addWidget(saveMetaBtn);
     rightLayout->addLayout(metaRow);
 
@@ -384,6 +387,7 @@ DeployConfigPage::DeployConfigPage(const ToolServices &services, QWidget *parent
     connect(m_editRulesBtn, &QPushButton::clicked, this, &DeployConfigPage::editConfigRules);
     connect(m_previewDiffBtn, &QPushButton::clicked, this, &DeployConfigPage::previewConfigDiff);
     connect(m_dbProfilesBtn, &QPushButton::clicked, this, &DeployConfigPage::editDbProfiles);
+    connect(m_allConfigsBtn, &QPushButton::clicked, this, &DeployConfigPage::editAllConfigsSheet);
     connect(m_editSqlScriptsBtn, &QPushButton::clicked, this, &DeployConfigPage::editSqlScripts);
     connect(m_dbProfileCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
         updatePreviewLabel();
@@ -699,6 +703,7 @@ void DeployConfigPage::selectPlan(int planIndex)
     m_currentStepPath = p.steps.isEmpty() ? QVector<int>{} : QVector<int>{0};
     updatePlanVarsButtonText();
     updateDbProfilesButtonText();
+    updateAllConfigsButtonText();
     rebuildDbProfileCombo();
     rebuildStepTree();
     loadStepIntoEditor(m_currentStepPath);
@@ -1774,6 +1779,39 @@ void DeployConfigPage::updateDbProfilesButtonText()
                                    : QStringLiteral("数据源"));
 }
 
+void DeployConfigPage::updateAllConfigsButtonText()
+{
+    if (!m_allConfigsBtn)
+        return;
+    const int n = (m_currentPlanIdx >= 0 && m_currentPlanIdx < m_plans.size())
+        ? dep::extractAllConfigRows(m_plans.at(m_currentPlanIdx)).size()
+        : 0;
+    m_allConfigsBtn->setText(n > 0 ? QStringLiteral("配置总表 (%1)").arg(n)
+                                   : QStringLiteral("配置总表"));
+}
+
+void DeployConfigPage::editAllConfigsSheet()
+{
+    if (m_currentPlanIdx < 0 || m_currentPlanIdx >= m_plans.size())
+        return;
+    dep::DeployPlan &plan = m_plans[m_currentPlanIdx];
+    const QVector<dep::MasterConfigRow> initialRows = dep::extractAllConfigRows(plan);
+    AllConfigsDialog dlg(initialRows, this);
+    if (dlg.exec() == QDialog::Accepted) {
+        const QVector<dep::MasterConfigRow> editedRows = dlg.rows();
+        int updated = 0;
+        int created = 0;
+        dep::applyMasterConfigRowsToPlan(&plan, editedRows, /*replaceAllConfigSteps=*/true, &updated, &created);
+        rebuildPlanTable();
+        rebuildStepTree();
+        loadStepIntoEditor(m_currentStepPath);
+        updateAllConfigsButtonText();
+        persistAndNotify(QStringLiteral("已从配置总表同步 %1 个配置步骤（共 %2 条规则）")
+                             .arg(updated + created)
+                             .arg(editedRows.size()));
+    }
+}
+
 void DeployConfigPage::updateSqlScriptsButtonText()
 {
     if (!m_editSqlScriptsBtn)
@@ -1901,6 +1939,7 @@ void DeployConfigPage::persistAndNotify(const QString &statusMsg)
         m_services.showStatus(StatusState::Error, err);
         return;
     }
+    updateAllConfigsButtonText();
     m_services.logInfo(statusMsg);
     m_services.showStatus(StatusState::Success, statusMsg);
     emit plansChanged(m_plans, m_currentPlanIdx);

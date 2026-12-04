@@ -4,6 +4,31 @@
 
 ---
 
+## 2026-12-04 · 第二十四批改进（全方案「配置总表」与总 CSV 一键导入/导出/模板生成）
+
+**主题**：在「平台部署 -> 方案配置」中新增「配置总表」总表单弹窗，支持在一张表或单张总 CSV 中集中管理方案内全部「配置修改」步骤及其所有规则
+
+### 修改前备份
+- **本地 Git 备份分支**：`backup/pre-master-cfg-5f958db`
+
+### 主要改动
+1. **全方案配置总表与总 CSV 引擎**（`deploy_engine.{h,cpp}`）
+   - 新增 `MasterConfigRow` 模型及 `extractAllConfigRows()`、`exportAllConfigsToCsv()`、`exportMasterConfigTemplateCsv()`、`importAllConfigsFromCsv()`、`applyMasterConfigRowsToPlan()`；
+   - 支持标准 13 列总 CSV（`流程组,步骤名称,目标文件,执行用户,文件编码,启用,格式,操作,节/路径,键/属性/主机名,新值/IP/注释,附加注释,备注`），默认导出 Excel/WPS 兼容的 `UTF-8-BOM`，导入自动识别 `UTF-8 / UTF-8-BOM / GB18030 / GBK`；
+   - 按「流程组 + 目标文件 + 步骤名」自动归组写回方案，支持「合并更新」与「替换全部配置步骤」两种模式，**完整保留解压、新建目录、拷贝、SQL 等其他类型步骤及已缓存的特权会话密码**。
+2. **「配置总表」弹窗与一键入口**（`config_rules_dialog.{h,cpp}`、`deploy_config_page.{h,cpp}`）
+   - 方案配置页顶部新增 **`配置总表 (N)`** 按钮，打开 `AllConfigsDialog` 集中总表单；
+   - 支持按目标文件筛选、全字段关键字实时检索、双击单元格内联编辑、新增/复制/删除行，以及 **「一键导入总 CSV」「一键导出总 CSV」「导出模板 CSV」**（内置 INI/CONF/Hosts/XML/注释示例）。
+3. **全链路单测验证**（`tests/ui_tests.cpp`）
+   - 补充模板导出/读回、GB18030 编码自动识别、合并/替换归组与非配置步骤保护单测，麒麟 `x86_64` 与 `ARM64` 全量 CTest `3/3` 通过。
+
+### 双架构免源码部署包（全量 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `11789545a3f8a66ff64de884a82085ebfd24b23aecb68cf201904fb3dc2fb44e`）
+- `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `6d0b49e49b2f4628f9feb06198a8c1afbfbd1e89687968b7553404260e994b44`）
+- `TengWangge-0.1.0-kylin-aarch64.tar.gz`（SHA-256: `301f682fba30a51b32e3ed716bb197c6028c81a7eaa7a2c0ac63f2942a7e4da3`）
+
+---
+
 ## 2026-12-03 · 第二十三批改进（INI/CONF 新增配置项改为紧密格式 `key=value`）
 
 **主题**：修复 INI/CONF 与 Key=Value 规则在新增配置项时等号两侧多出空格（`key = value`）的问题

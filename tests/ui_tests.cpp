@@ -2423,6 +2423,68 @@ void UiTests::deploy_modifyConfigAndPlanVariables()
     QFile xfCheck(xmlPath);
     QVERIFY(xfCheck.open(QIODevice::ReadOnly));
     QCOMPARE(xfCheck.readAll(), origXml);
+
+    // 10. 全方案「配置总表」一键导出/导入总 CSV（含 GB18030 自动识别、合并/替换归组、保留非配置步骤）
+    const QString tplCsv = dir.filePath(QStringLiteral("master_tpl.csv"));
+    QString csvErr;
+    QVERIFY2(dep::exportMasterConfigTemplateCsv(tplCsv, QStringLiteral("UTF-8-BOM"), &csvErr), qPrintable(csvErr));
+    QVector<dep::MasterConfigRow> tplRows;
+    QVERIFY2(dep::importAllConfigsFromCsv(tplCsv, QString(), &tplRows, &csvErr), qPrintable(csvErr));
+    QCOMPARE(tplRows.size(), 5);
+
+    dep::DeployPlan masterPlan;
+    masterPlan.id = QStringLiteral("master-cfg-plan");
+    masterPlan.name = QStringLiteral("总表归组测试方案");
+    dep::DeployStep keepDir;
+    keepDir.id = QStringLiteral("keep-mkdir");
+    keepDir.name = QStringLiteral("保留的新建目录步骤");
+    keepDir.type = dep::StepType::CreateDirectory;
+    keepDir.targetPath = dir.filePath(QStringLiteral("kept_dir"));
+    dep::DeployStep grp1;
+    grp1.id = QStringLiteral("grp-init");
+    grp1.name = QStringLiteral("阶段1：目录准备");
+    grp1.type = dep::StepType::Group;
+    grp1.children = {keepDir};
+    masterPlan.steps = {grp1};
+
+    int updatedSteps = 0;
+    int createdSteps = 0;
+    dep::applyMasterConfigRowsToPlan(&masterPlan, tplRows, /*replaceAllConfigSteps=*/true, &updatedSteps, &createdSteps);
+    QCOMPARE(createdSteps, 4); // dm.ini, app.conf(2条合并为1步), /etc/hosts, server.xml
+    QCOMPARE(masterPlan.steps.size(), 2); // 阶段1 + 阶段2：配置文件修改
+    QCOMPARE(masterPlan.steps.at(0).children.size(), 1);
+    QCOMPARE(masterPlan.steps.at(0).children.at(0).type, dep::StepType::CreateDirectory);
+
+    const QVector<dep::MasterConfigRow> extracted = dep::extractAllConfigRows(masterPlan);
+    QCOMPARE(extracted.size(), 5);
+
+    // 导出为 GB18030 总 CSV 再以自动编码读回，校验中文与全部字段零损往返
+    const QString gbkMasterCsv = dir.filePath(QStringLiteral("master_gbk.csv"));
+    QVERIFY2(dep::exportAllConfigsToCsv(extracted, gbkMasterCsv, QStringLiteral("GB18030"), &csvErr), qPrintable(csvErr));
+    QVector<dep::MasterConfigRow> gbkRows;
+    QVERIFY2(dep::importAllConfigsFromCsv(gbkMasterCsv, QString(), &gbkRows, &csvErr), qPrintable(csvErr));
+    QCOMPARE(gbkRows.size(), 5);
+    QCOMPARE(gbkRows.at(0).stepName, QStringLiteral("修改达梦参数 dm.ini"));
+    // app.conf 两条规则归入同一步骤后，/etc/hosts 位于第 4 行（下标 3），server.xml 位于第 5 行（下标 4）
+    QCOMPARE(gbkRows.at(3).runAsUser, QStringLiteral("root"));
+    QCOMPARE(gbkRows.at(4).rule.format, dep::ConfigFileFormat::Xml);
+    QCOMPARE(gbkRows.at(4).rule.key, QStringLiteral("@port"));
+
+    // 合并模式更新：修改其中一个值并新增一个新文件，原有步骤更新且新增步骤追加
+    gbkRows[0].rule.value = QStringLiteral("5237");
+    dep::MasterConfigRow extraRow;
+    extraRow.groupPath = QStringLiteral("阶段2：配置文件修改");
+    extraRow.stepName = QStringLiteral("修改新增配置 extra.conf");
+    extraRow.targetPath = QStringLiteral("/opt/app/conf/extra.conf");
+    extraRow.rule = dep::ConfigModifyRule{true, dep::ConfigFileFormat::KeyValue, dep::ConfigModifyAction::SetOrAdd,
+                                          QString(), QStringLiteral("timeout"), QStringLiteral("30"), QString(), QString()};
+    gbkRows.append(extraRow);
+    dep::applyMasterConfigRowsToPlan(&masterPlan, gbkRows, /*replaceAllConfigSteps=*/false, &updatedSteps, &createdSteps);
+    QCOMPARE(updatedSteps, 4);
+    QCOMPARE(createdSteps, 1);
+    const QVector<dep::MasterConfigRow> afterMerge = dep::extractAllConfigRows(masterPlan);
+    QCOMPARE(afterMerge.size(), 6);
+    QCOMPARE(afterMerge.at(0).rule.value, QStringLiteral("5237"));
 }
 
 void UiTests::deploy_crossFileConsistencyAndSqlExecution()
