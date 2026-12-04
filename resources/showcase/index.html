@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>滕王阁（TengWangge）全功能介绍与语音操作演示</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #121a30;
+    --panel-2: #182340;
+    --border: rgba(148, 163, 184, 0.16);
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #818cf8;
+    --success: #34d399;
+    --warn: #fbbf24;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: radial-gradient(1200px 600px at 15% -10%, rgba(56, 189, 248, 0.14), transparent 60%),
+                radial-gradient(900px 500px at 90% 0%, rgba(129, 140, 248, 0.14), transparent 55%),
+                var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "WenQuanYi Micro Hei", sans-serif;
+    overflow: hidden;
+  }
+  .app {
+    display: grid;
+    grid-template-rows: 58px 1fr 76px;
+    height: 100vh;
+  }
+  /* Header */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    background: rgba(18, 26, 48, 0.85);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .brand-logo {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    color: #0b1020;
+    font-size: 16px;
+    box-shadow: 0 4px 16px rgba(56, 189, 248, 0.35);
+  }
+  .brand h1 { font-size: 16px; font-weight: 700; letter-spacing: 0.4px; }
+  .brand p { font-size: 12px; color: var(--muted); margin-top: 1px; }
+  .header-actions { display: flex; align-items: center; gap: 10px; }
+  .pill {
+    font-size: 12px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    color: var(--accent);
+  }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--panel-2);
+    color: var(--text);
+    padding: 7px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn:hover { border-color: var(--accent); background: rgba(56, 189, 248, 0.15); }
+  .btn-primary {
+    background: linear-gradient(135deg, #0284c7, #4f46e5);
+    border-color: transparent;
+    color: #fff;
+    font-weight: 600;
+    box-shadow: 0 4px 14px rgba(79, 70, 229, 0.35);
+  }
+  .btn-primary:hover { filter: brightness(1.1); }
+
+  /* Main layout */
+  main {
+    display: grid;
+    grid-template-columns: 270px 1fr 330px;
+    min-height: 0;
+  }
+  /* Left sidebar */
+  .sidebar {
+    background: rgba(18, 26, 48, 0.65);
+    border-right: 1px solid var(--border);
+    padding: 14px 12px;
+    overflow-y: auto;
+  }
+  .sidebar-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: var(--muted);
+    padding: 0 8px 10px;
+  }
+  .chapter-item {
+    display: flex;
+    gap: 10px;
+    padding: 11px 10px;
+    border-radius: 10px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    margin-bottom: 6px;
+    transition: all 0.18s ease;
+  }
+  .chapter-item:hover { background: rgba(255, 255, 255, 0.04); }
+  .chapter-item.active {
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(129, 140, 248, 0.12));
+    border-color: rgba(56, 189, 248, 0.42);
+  }
+  .ch-num {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: rgba(148, 163, 184, 0.14);
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    flex-shrink: 0;
+    color: var(--muted);
+  }
+  .chapter-item.active .ch-num {
+    background: var(--accent);
+    color: #0b1020;
+  }
+  .chapter-item.done .ch-num {
+    background: rgba(52, 211, 153, 0.2);
+    color: var(--success);
+  }
+  .ch-meta { min-width: 0; flex: 1; }
+  .ch-title { font-size: 13px; font-weight: 600; line-height: 1.35; }
+  .ch-sub { font-size: 11px; color: var(--muted); margin-top: 3px; display: flex; justify-content: space-between; }
+
+  /* Center stage */
+  .stage-wrap {
+    display: flex;
+    flex-direction: column;
+    padding: 16px 18px;
+    gap: 12px;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .stage-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .stage-head h2 { font-size: 18px; font-weight: 700; }
+  .stage-head .badge {
+    font-size: 12px;
+    color: var(--accent);
+    background: rgba(56, 189, 248, 0.12);
+    padding: 3px 10px;
+    border-radius: 6px;
+    white-space: nowrap;
+  }
+  .viewport {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    border-radius: 14px;
+    background: #070b14;
+    border: 1px solid var(--border);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  }
+  .shot-container {
+    position: relative;
+    max-width: 100%;
+    max-height: 100%;
+    display: inline-flex;
+  }
+  .shot-container img {
+    display: block;
+    max-width: 100%;
+    max-height: calc(100vh - 285px);
+    object-fit: contain;
+    border-radius: 8px;
+    transition: opacity 0.25s ease;
+  }
+  /* Animated hotspot callouts */
+  .hotspot {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    z-index: 5;
+    cursor: pointer;
+  }
+  .hotspot-dot {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: rgba(15, 23, 42, 0.9);
+    border: 2px solid var(--accent);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.6);
+    transition: all 0.25s ease;
+  }
+  .hotspot.active .hotspot-dot {
+    background: var(--accent);
+    color: #0b1020;
+    transform: scale(1.18);
+    animation: pulse 1.6s infinite;
+  }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.75); }
+    70% { box-shadow: 0 0 0 16px rgba(56, 189, 248, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+  }
+  .hotspot-tip {
+    position: absolute;
+    left: 50%;
+    bottom: 36px;
+    transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.95);
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    color: #f8fafc;
+    padding: 6px 11px;
+    border-radius: 8px;
+    font-size: 12px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  }
+  .hotspot.active .hotspot-tip,
+  .hotspot:hover .hotspot-tip {
+    opacity: 1;
+    transform: translateX(-50%) translateY(-2px);
+  }
+
+  /* Synced subtitle bar */
+  .subtitle-box {
+    background: rgba(18, 26, 48, 0.9);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 54px;
+  }
+  .eq-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    height: 18px;
+    width: 22px;
+    flex-shrink: 0;
+  }
+  .eq-bars span {
+    width: 4px;
+    height: 5px;
+    background: var(--accent);
+    border-radius: 2px;
+    transition: height 0.15s ease;
+  }
+  .eq-bars.playing span:nth-child(1) { animation: eq 0.65s infinite alternate; }
+  .eq-bars.playing span:nth-child(2) { animation: eq 0.45s infinite alternate 0.15s; }
+  .eq-bars.playing span:nth-child(3) { animation: eq 0.75s infinite alternate 0.25s; }
+  .eq-bars.playing span:nth-child(4) { animation: eq 0.55s infinite alternate 0.1s; }
+  @keyframes eq { from { height: 4px; } to { height: 18px; } }
+  .subtitle-text {
+    font-size: 14px;
+    line-height: 1.55;
+    color: #f1f5f9;
+  }
+
+  /* Right panel: walkthrough steps */
+  .guide-panel {
+    background: rgba(18, 26, 48, 0.65);
+    border-left: 1px solid var(--border);
+    padding: 16px 14px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .guide-section h3 {
+    font-size: 12px;
+    color: var(--accent);
+    letter-spacing: 0.6px;
+    margin-bottom: 9px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .step-card {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border);
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .step-card.active {
+    background: rgba(56, 189, 248, 0.13);
+    border-color: rgba(56, 189, 248, 0.5);
+    transform: translateX(-2px);
+  }
+  .step-card .st-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .step-card .st-idx {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: rgba(56, 189, 248, 0.2);
+    color: var(--accent);
+    display: grid;
+    place-items: center;
+    font-size: 11px;
+    flex-shrink: 0;
+  }
+  .step-card.active .st-idx { background: var(--accent); color: #0b1020; }
+  .step-card p { font-size: 12px; color: var(--muted); margin-top: 5px; line-height: 1.5; padding-left: 28px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tag {
+    font-size: 11px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    background: rgba(129, 140, 248, 0.14);
+    border: 1px solid rgba(129, 140, 248, 0.3);
+    color: #c7d2fe;
+  }
+  .tip-box {
+    background: rgba(52, 211, 153, 0.08);
+    border: 1px solid rgba(52, 211, 153, 0.28);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 12px;
+    line-height: 1.55;
+    color: #a7f3d0;
+  }
+
+  /* Bottom player bar */
+  footer {
+    background: rgba(15, 23, 42, 0.94);
+    border-top: 1px solid var(--border);
+    padding: 0 20px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .ctrl-group { display: flex; align-items: center; gap: 8px; }
+  .play-btn {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    border: none;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    color: #0b1020;
+    font-size: 16px;
+    font-weight: 800;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 4px 16px rgba(56, 189, 248, 0.4);
+  }
+  .play-btn:hover { transform: scale(1.06); }
+  .progress-wrap {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .time-lbl { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 84px; text-align: center; }
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    background: rgba(148, 163, 184, 0.25);
+    height: 6px;
+    border-radius: 999px;
+    outline: none;
+    cursor: pointer;
+  }
+  #seekBar { flex: 1; }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+    box-shadow: 0 0 8px rgba(56, 189, 248, 0.7);
+  }
+  select {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  label.toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  @media (max-width: 1120px) {
+    main { grid-template-columns: 220px 1fr 270px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="brand-logo">滕</div>
+      <div>
+        <h1>滕王阁（TengWangge）全功能介绍与语音操作演示</h1>
+        <p>国产麒麟 x86_64 / ARM64 双架构免源码桌面运维工具箱 · 离线真人质感中文语音导览</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <span class="pill">7 大核心模块 · 全程语音解说</span>
+      <button class="btn btn-primary" id="autoTourBtn">▶ 一键全程语音演示</button>
+      <button class="btn" id="fullscreenBtn" title="快捷键 F">⛶ 全屏</button>
+    </div>
+  </header>
+
+  <main>
+    <aside class="sidebar">
+      <div class="sidebar-title">功能演示目录（点击切换）</div>
+      <div id="chapterList"></div>
+    </aside>
+
+    <section class="stage-wrap">
+      <div class="stage-head">
+        <h2 id="stageTitle">加载中...</h2>
+        <span class="badge" id="stageBadge">第 1 / 7 章</span>
+      </div>
+      <div class="viewport">
+        <div class="shot-container" id="shotContainer">
+          <img id="stageImg" src="" alt="界面演示截图" />
+          <div id="hotspotLayer"></div>
+        </div>
+      </div>
+      <div class="subtitle-box">
+        <div class="eq-bars" id="eqBars"><span></span><span></span><span></span><span></span></div>
+        <div class="subtitle-text" id="subtitleText">点击下方播放按钮或顶部「一键全程语音演示」开始带声音的功能导览。</div>
+      </div>
+    </section>
+
+    <aside class="guide-panel">
+      <div class="guide-section">
+        <h3>🎯 实战操作步骤（随语音自动高亮）</h3>
+        <div id="stepsList"></div>
+      </div>
+      <div class="guide-section">
+        <h3>✨ 核心能力标签</h3>
+        <div class="tags" id="tagsList"></div>
+      </div>
+      <div class="guide-section">
+        <h3>💡 现场技巧提示</h3>
+        <div class="tip-box" id="tipBox"></div>
+      </div>
+    </aside>
+  </main>
+
+  <footer>
+    <div class="ctrl-group">
+      <button class="btn" id="prevBtn" title="上一章 (←)">⏮ 上一章</button>
+      <button class="play-btn" id="playBtn" title="播放/暂停 (空格)">▶</button>
+      <button class="btn" id="nextBtn" title="下一章 (→)">下一章 ⏭</button>
+    </div>
+    <div class="progress-wrap">
+      <span class="time-lbl" id="timeLbl">00:00 / 00:00</span>
+      <input type="range" id="seekBar" min="0" max="100" value="0" step="0.1" />
+    </div>
+    <div class="ctrl-group">
+      <select id="speedSel" title="播报倍速">
+        <option value="0.85">0.85x</option>
+        <option value="1" selected>1.0x</option>
+        <option value="1.25">1.25x</option>
+        <option value="1.5">1.5x</option>
+      </select>
+      <label class="toggle"><input type="checkbox" id="autoNextChk" checked /> 自动连播</label>
+      <span style="font-size:13px;">🔊</span>
+      <input type="range" id="volBar" min="0" max="1" step="0.05" value="1" style="width:74px;" title="音量" />
+    </div>
+  </footer>
+</div>
+
+<audio id="audioEl" preload="auto"></audio>
+
+<script>
+const CHAPTERS = [
+  {
+    id: "ch01",
+    title: "平台总览与工作台",
+    sub: "双架构免源码 · 全局快捷导航",
+    duration: "00:29",
+    img: "shots/01_welcome.png",
+    audio: "audio/ch01_overview.wav",
+    narration: "欢迎使用滕王阁桌面工具箱平台。滕王阁专为国产麒麟桌面环境打造，支持 x86_64 与 ARM64 双架构免源码便携部署，解压即用、无需管理员权限。界面采用左侧工具导航栏、顶部命令面板与底部实时日志联动设计，按下 Ctrl 加 K 即可快速检索并切换任意工具模块。",
+    tags: ["麒麟 x86_64", "麒麟 ARM64", "免源码解压即用", "Ctrl+K 快捷启动", "fcitx 中文输入法"],
+    tip: "在任意页面按下 Ctrl+K 即可唤出全局命令搜索框；按下 F6 可在导航栏、主工作区与底部日志抽屉之间快速切换焦点。",
+    hotspots: [
+      { x: 6, y: 38, label: "左侧工具导航栏：一键切换所有工具模块", at: 0.12 },
+      { x: 52, y: 12, label: "顶部工具栏与 Ctrl+K 命令面板", at: 0.48 },
+      { x: 52, y: 52, label: "欢迎页工具卡片：点击直达核心功能", at: 0.72 }
+    ],
+    steps: [
+      { title: "解压即用启动", desc: "在目标机执行 ./TengWangge.sh 即可启动，无需 root，可选 ./install_desktop.sh 创建桌面图标。", at: 0.0 },
+      { title: "工具导航与命令面板", desc: "通过左侧图标栏或快捷键 Ctrl+K 快速切换文件对比、平台部署、系统信息等模块。", at: 0.35 },
+      { title: "底部实时日志与状态联动", desc: "所有耗时任务均在后台异步执行，底部日志支持按级别/关键字过滤并一键导出。", at: 0.70 }
+    ]
+  },
+  {
+    id: "ch02",
+    title: "文件与目录多维对比",
+    sub: "文本 · 三方合并 · INI · 目录 MD5",
+    duration: "00:32",
+    img: "shots/02_compare.png",
+    audio: "audio/ch02_compare.wav",
+    narration: "文件与目录对比模块提供四大专业比对视图。文本对比支持并排差异高亮、行内细粒度定位与单块一键复制；三方合并支持基准、本地与远端自动合并及冲突裁决；配置对比按 INI 节与键进行语义比对并完整保留注释；目录对比支持递归扫描、MD5 校验、GBK 与 UTF8 自动编码识别及差异报告导出。",
+    tags: ["文本并排 Diff", "三方冲突合并", "INI 语义对比", "目录 MD5 校验", "UTF-8/GBK/UTF-16"],
+    tip: "对比老系统 GBK 或 UTF-16 配置文件时无需手动转码，系统会自动识别编码并完整保留原有注释行。",
+    hotspots: [
+      { x: 26, y: 8, label: "四大视图页签：文本 / 三方合并 / INI / 目录", at: 0.08 },
+      { x: 50, y: 20, label: "一键打开左右文件、同步滚动与差异块导航", at: 0.36 },
+      { x: 52, y: 58, label: "并排差异高亮与单块一键合并复制", at: 0.68 }
+    ],
+    steps: [
+      { title: "文本并排差异比对", desc: "打开左右文本或拖拽文件，行内高亮精确到字符级，支持逐块向左/向右复制。", at: 0.0 },
+      { title: "三方合并与冲突裁决", desc: "加载 Base / Local / Remote 三方版本，无冲突变更自动合并，冲突块一键选择保留方。", at: 0.32 },
+      { title: "INI 语义与目录 MD5 对比", desc: "按 [Section]+Key 语义对比配置项并保留注释；目录视图递归核验文件 MD5 并导出报告。", at: 0.65 }
+    ]
+  },
+  {
+    id: "ch03",
+    title: "平台部署 · 多级流程编排",
+    sub: "树形大流程 · 共享变量 · 压缩包浏览",
+    duration: "00:27",
+    img: "shots/03_deploy_config.png",
+    audio: "audio/ch03_deploy_plan.wav",
+    narration: "平台部署配置页支持多方案管理与多层级树形流程编排。您可以自由组合解压压缩包、拷贝目录、拷贝文件、原子迁移目录和新建目录等步骤，并通过方案级共享环境变量实现多步骤参数联动。点击浏览压缩包结构，还能在解压前以树形视图预览并精准勾选所需目录或文件。",
+    tags: ["多层级流程组", "解压/拷贝/迁移/建目录", "${VAR} 共享变量", "压缩包树形浏览", "JSON 方案导入导出"],
+    tip: "点击左侧「示例」可一键生成完整可运行的演示方案；支持 Ctrl+C / Ctrl+V 复制粘贴整个大流程或子步骤。",
+    hotspots: [
+      { x: 14, y: 42, label: "左侧多部署方案列表与 JSON 导入/导出", at: 0.08 },
+      { x: 75, y: 12, label: "顶部方案级「环境变量」「数据源」「配置总表」入口", at: 0.42 },
+      { x: 58, y: 42, label: "多级树形流程编排与底部步骤属性卡片", at: 0.72 }
+    ],
+    steps: [
+      { title: "编排大流程与嵌套子步骤", desc: "按阶段划分大流程（如解压准备、目录迁移、配置修改、SQL 升级），支持任意多层嵌套。", at: 0.0 },
+      { title: "配置方案级共享环境变量", desc: "点击顶部「环境变量」定义 ${NODE_HOST}、${APP_PORT}，所有配置文件与 SQL 同步引用。", at: 0.36 },
+      { title: "免解压预览压缩包目录树", desc: "点击「浏览压缩包结构」直接以树形视图筛选勾选压缩包内目标路径，自动填充来源路径。", at: 0.68 }
+    ]
+  },
+  {
+    id: "ch04",
+    title: "平台部署 · 全格式配置修改与总表",
+    sub: "INI/CONF · Hosts · 多层级 XML · 总 CSV",
+    duration: "00:35",
+    img: "shots/04_deploy_rules.png",
+    audio: "audio/ch04_deploy_config.wav",
+    narration: "配置文件修改引擎全面支持 INI、CONF、Key-Value、hosts 映射以及任意深度的多层级 XML 节点与属性修改。内置特权文件原位覆写策略，修改 root 或达梦用户文件时完整保留属主权限；支持自动保编码读写与并排 Diff 预览。点击顶部配置总表，还可以在一张总表单中集中编辑全部配置文件，或通过总 CSV 一键导入与导出。",
+    tags: ["INI/CONF key=value", "/etc/hosts TAB 映射", "多层级 XML @属性", "root 原位特权覆写", "配置总表 + 总 CSV"],
+    tip: "修改深层 XML 时点击「从原文件读取键」可自动生成带 [id=\"...\"] / @属性 的精准路径；在「配置总表」中可导出模板 CSV 用 Excel 填完一键导入。",
+    hotspots: [
+      { x: 32, y: 12, label: "从原文件读取键、CSV 导入导出与并排 Diff 预览", at: 0.10 },
+      { x: 50, y: 38, label: "规则总览表：支持启用勾选与多格式混合编排", at: 0.42 },
+      { x: 50, y: 74, label: "动态结构化表单与实时落盘预览栏", at: 0.72 }
+    ],
+    steps: [
+      { title: "全格式规则编辑与读取键", desc: "支持 INI/CONF（紧密 key=value）、/etc/hosts（IP+TAB+主机名）、多层级 XML 及注释行插入。", at: 0.0 },
+      { title: "特权文件与保编码读写", desc: "自动识别 root 等非当前用户属主并原位覆写保权限；默认自动识别并保持 GBK/UTF-8 原编码。", at: 0.34 },
+      { title: "全方案配置总表与总 CSV", desc: "点击「配置总表」统一查看和编辑所有文件的配置规则，一键导出/导入总 CSV 或空白示例模板。", at: 0.68 }
+    ]
+  },
+  {
+    id: "ch05",
+    title: "平台部署 · 数据库脚本批量执行",
+    sub: "达梦 DM8 disql · 人大金仓 ksql · Shell",
+    duration: "00:31",
+    img: "shots/03_deploy_config.png",
+    audio: "audio/ch05_deploy_sql.wav",
+    narration: "数据库脚本批量执行模块深度适配国产达梦 DM8 的 disql、人大金仓 ksql、Shell 包装脚本与 SQLite。支持多数据源统一管理、按自然版本号智能排序海量 SQL 文件、执行前自动扫描 DROP 与 TRUNCATE 等高危语句，并支持配置执行后 SQL 断言校验与配对回退脚本。",
+    tags: ["达梦 DM8 disql", "人大金仓 ksql", "Shell + disql", "自然版本号排序", "高危 SQL 风险扫描"],
+    tip: "导入几十上百个升级脚本时，点击「自然版本号排序」可自动确保 V1.0.2.sql 排在 V1.0.10.sql 之前执行。",
+    hotspots: [
+      { x: 66, y: 12, label: "方案级「数据源」管理（达梦/金仓/Shell/SQLite）", at: 0.10 },
+      { x: 55, y: 68, label: "批量导入 SQL/SH 脚本与自然版本号智能排序", at: 0.46 },
+      { x: 55, y: 86, label: "高危语句扫描、断言校验 SQL 与配对回退脚本", at: 0.76 }
+    ],
+    steps: [
+      { title: "配置方案级数据源", desc: "点击顶部「数据源」维护达梦 disql、金仓 ksql 或 Shell 执行环境，密码仅存会话内存不落盘。", at: 0.0 },
+      { title: "批量导入与版本号排序", desc: "一键导入整个目录的 .sql / .sh 文件，自动按自然版本号排序并执行高危 DDL/DML 扫描。", at: 0.35 },
+      { title: "执行后断言校验与回退", desc: "配置验证 SQL 及预期结果，自动校验库表变更；绑定配对回退脚本，异常时一键回滚。", at: 0.70 }
+    ]
+  },
+  {
+    id: "ch06",
+    title: "执行监控、结果校验与一键回退",
+    sub: "预检 · 实时流程图 · 事务回退 · 跨文件校验",
+    duration: "00:30",
+    img: "shots/05_deploy_execute.png",
+    audio: "audio/ch06_deploy_exec_verify.wav",
+    narration: "在执行监控页，点击执行前预检即可提前发现路径、权限与变量风险。执行过程中，流程图实时展示各步骤状态与日志输出，覆盖前自动生成备份，随时支持按步或全量事务级精准回退。部署完成后，前往结果校验页即可一键核验全量文件 MD5、配置落盘值及跨文件共享变量一致性。",
+    tags: ["执行前静态预检", "可视化流程图", "按步/全量精准回退", "全量 MD5 核验", "跨文件一致性校验"],
+    tip: "覆盖前自动备份原始字节，即便是 root 属主文件或新建的多级目录，也能按逆序精准恢复到部署前状态。",
+    hotspots: [
+      { x: 40, y: 12, label: "执行前预检、全部执行、单步执行与一键回退", at: 0.08 },
+      { x: 52, y: 36, label: "可视化流程图：按大流程分组实时显示进度与耗时", at: 0.42 },
+      { x: 52, y: 74, label: "执行明细表与实时日志输出", at: 0.74 }
+    ],
+    steps: [
+      { title: "执行前静态预检", desc: "提前检查压缩包存在性、目标目录写权限、root 密码与未定义变量，避免半途报错。", at: 0.0 },
+      { title: "流程图监控与事务级回退", desc: "支持全部执行、单步执行或遇错中止；任意步骤可一键精准回退原文件并清理新增目录。", at: 0.35 },
+      { title: "全量与跨文件一致性校验", desc: "切换「结果校验」页，一键核验 MD5、配置键值及跨多配置文件的共享变量一致性。", at: 0.70 }
+    ]
+  },
+  {
+    id: "ch07",
+    title: "系统信息巡检与双架构现场交付",
+    sub: "环境巡检 · SHA-256 核验 · 双架构部署包",
+    duration: "00:33",
+    img: "shots/07_sysinfo.png",
+    audio: "audio/ch07_sysinfo_delivery.wav",
+    narration: "系统信息模块可一键巡检本机操作系统、内核版本、CPU 内存、磁盘与网络状态，辅助现场环境排障。全平台所有功能均已通过自动化单元测试，并同步产出 x86_64 全量版、轻量版与 ARM64 全量版三套免源码部署包，附带 SHA256 校验与中文输入法插件，助力高效、可靠、可回退的现场交付。",
+    tags: ["系统硬件/网络巡检", "100% 自动化单测", "x86_64 全量/轻量", "ARM64 全量包", "SHA-256 完整性校验"],
+    tip: "每次版本更新均同步刷新 x86_64 与 ARM64 免源码包并内置 fcitx-qt5 中文输入法插件，现场校验 sha256sum -c 后解压即可运行。",
+    hotspots: [
+      { x: 50, y: 24, label: "操作系统、内核架构与主机环境概览", at: 0.12 },
+      { x: 50, y: 54, label: "CPU、内存、磁盘挂载与网络接口巡检", at: 0.48 },
+      { x: 50, y: 82, label: "一键复制环境快照，便于现场排障与反馈", at: 0.78 }
+    ],
+    steps: [
+      { title: "本机系统与硬件环境巡检", desc: "快速查看麒麟 OS 版本、内核架构、CPU/内存占用与磁盘容量，判断部署前置条件。", at: 0.0 },
+      { title: "三套免源码包统一交付", desc: "同步提供 x86_64 全量版、轻量版及 ARM64 全量版，内置 Qt5 运行库与中文输入法插件。", at: 0.36 },
+      { title: "SHA-256 校验与无忧上线", desc: "现场执行 sha256sum -c 核验完整性，解压执行 ./TengWangge.sh 即可投入使用。", at: 0.70 }
+    ]
+  }
+];
+
+let curIdx = 0;
+const completed = new Set();
+const audio = document.getElementById("audioEl");
+const chapterList = document.getElementById("chapterList");
+const stageTitle = document.getElementById("stageTitle");
+const stageBadge = document.getElementById("stageBadge");
+const stageImg = document.getElementById("stageImg");
+const hotspotLayer = document.getElementById("hotspotLayer");
+const subtitleText = document.getElementById("subtitleText");
+const eqBars = document.getElementById("eqBars");
+const stepsList = document.getElementById("stepsList");
+const tagsList = document.getElementById("tagsList");
+const tipBox = document.getElementById("tipBox");
+const playBtn = document.getElementById("playBtn");
+const seekBar = document.getElementById("seekBar");
+const timeLbl = document.getElementById("timeLbl");
+const speedSel = document.getElementById("speedSel");
+const autoNextChk = document.getElementById("autoNextChk");
+const volBar = document.getElementById("volBar");
+
+function fmtTime(sec) {
+  if (!isFinite(sec) || sec < 0) return "00:00";
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+}
+
+function renderSidebar() {
+  chapterList.innerHTML = "";
+  CHAPTERS.forEach((ch, i) => {
+    const el = document.createElement("div");
+    el.className = "chapter-item" + (i === curIdx ? " active" : "") + (completed.has(i) ? " done" : "");
+    el.innerHTML = `
+      <div class="ch-num">${completed.has(i) && i !== curIdx ? "✓" : (i + 1)}</div>
+      <div class="ch-meta">
+        <div class="ch-title">${ch.title}</div>
+        <div class="ch-sub"><span>${ch.sub}</span><span>${ch.duration}</span></div>
+      </div>`;
+    el.onclick = () => loadChapter(i, true);
+    chapterList.appendChild(el);
+  });
+}
+
+function loadChapter(idx, autoPlay) {
+  curIdx = (idx + CHAPTERS.length) % CHAPTERS.length;
+  const ch = CHAPTERS[curIdx];
+  stageTitle.textContent = `第 ${curIdx + 1} 章 · ${ch.title}`;
+  stageBadge.textContent = `第 ${curIdx + 1} / ${CHAPTERS.length} 章 · ${ch.sub}`;
+  stageImg.src = ch.img;
+  subtitleText.textContent = ch.narration;
+  tipBox.textContent = ch.tip;
+
+  tagsList.innerHTML = ch.tags.map(t => `<span class="tag">${t}</span>`).join("");
+
+  hotspotLayer.innerHTML = "";
+  ch.hotspots.forEach((hs, hi) => {
+    const d = document.createElement("div");
+    d.className = "hotspot" + (hi === 0 ? " active" : "");
+    d.style.left = hs.x + "%";
+    d.style.top = hs.y + "%";
+    d.innerHTML = `<div class="hotspot-dot">${hi + 1}</div><div class="hotspot-tip">${hs.label}</div>`;
+    d.onclick = () => {
+      if (isFinite(audio.duration) && audio.duration > 0) {
+        audio.currentTime = hs.at * audio.duration;
+        if (audio.paused) audio.play().catch(() => {});
+      }
+      highlightByRatio(hs.at + 0.01);
+    };
+    hotspotLayer.appendChild(d);
+  });
+
+  stepsList.innerHTML = "";
+  ch.steps.forEach((st, si) => {
+    const c = document.createElement("div");
+    c.className = "step-card" + (si === 0 ? " active" : "");
+    c.innerHTML = `<div class="st-head"><span class="st-idx">${si + 1}</span><span>${st.title}</span></div><p>${st.desc}</p>`;
+    c.onclick = () => {
+      if (isFinite(audio.duration) && audio.duration > 0) {
+        audio.currentTime = st.at * audio.duration;
+        if (audio.paused) audio.play().catch(() => {});
+      }
+      highlightByRatio(st.at + 0.01);
+    };
+    stepsList.appendChild(c);
+  });
+
+  audio.src = ch.audio;
+  audio.playbackRate = parseFloat(speedSel.value);
+  audio.volume = parseFloat(volBar.value);
+  seekBar.value = 0;
+  timeLbl.textContent = `00:00 / ${ch.duration}`;
+  renderSidebar();
+
+  if (autoPlay) {
+    audio.play().catch(() => {});
+  } else {
+    updatePlayState();
+  }
+}
+
+function highlightByRatio(ratio) {
+  const ch = CHAPTERS[curIdx];
+  // Active hotspot
+  let activeHs = 0;
+  ch.hotspots.forEach((h, i) => { if (ratio >= h.at) activeHs = i; });
+  hotspotLayer.querySelectorAll(".hotspot").forEach((el, i) => {
+    el.classList.toggle("active", i === activeHs);
+  });
+  // Active step
+  let activeSt = 0;
+  ch.steps.forEach((s, i) => { if (ratio >= s.at) activeSt = i; });
+  stepsList.querySelectorAll(".step-card").forEach((el, i) => {
+    el.classList.toggle("active", i === activeSt);
+  });
+  // Highlight current sentence in narration
+  const sentences = ch.narration.split(/(?<=[。；！？])/).filter(Boolean);
+  if (sentences.length > 1) {
+    const sIdx = Math.min(sentences.length - 1, Math.floor(ratio * sentences.length));
+    subtitleText.innerHTML = sentences.map((s, i) =>
+      i === sIdx
+        ? `<span style="color:#38bdf8;font-weight:600;">${s}</span>`
+        : `<span style="color:#94a3b8;">${s}</span>`
+    ).join("");
+  }
+}
+
+function updatePlayState() {
+  const playing = !audio.paused && !audio.ended;
+  playBtn.textContent = playing ? "⏸" : "▶";
+  eqBars.classList.toggle("playing", playing);
+}
+
+audio.addEventListener("play", updatePlayState);
+audio.addEventListener("pause", updatePlayState);
+audio.addEventListener("timeupdate", () => {
+  if (!isFinite(audio.duration) || audio.duration <= 0) return;
+  const ratio = audio.currentTime / audio.duration;
+  seekBar.value = (ratio * 100).toFixed(1);
+  timeLbl.textContent = `${fmtTime(audio.currentTime)} / ${fmtTime(audio.duration)}`;
+  highlightByRatio(ratio);
+});
+audio.addEventListener("ended", () => {
+  completed.add(curIdx);
+  updatePlayState();
+  renderSidebar();
+  if (autoNextChk.checked && curIdx + 1 < CHAPTERS.length) {
+    loadChapter(curIdx + 1, true);
+  }
+});
+
+playBtn.onclick = () => {
+  if (audio.paused) audio.play().catch(() => {});
+  else audio.pause();
+};
+document.getElementById("prevBtn").onclick = () => loadChapter(curIdx - 1, !audio.paused);
+document.getElementById("nextBtn").onclick = () => loadChapter(curIdx + 1, !audio.paused);
+document.getElementById("autoTourBtn").onclick = () => {
+  autoNextChk.checked = true;
+  loadChapter(0, true);
+};
+document.getElementById("fullscreenBtn").onclick = () => {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+  else document.exitFullscreen().catch(() => {});
+};
+seekBar.oninput = () => {
+  if (isFinite(audio.duration) && audio.duration > 0) {
+    audio.currentTime = (parseFloat(seekBar.value) / 100) * audio.duration;
+  }
+};
+speedSel.onchange = () => { audio.playbackRate = parseFloat(speedSel.value); };
+volBar.oninput = () => { audio.volume = parseFloat(volBar.value); };
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.code === "Space") { e.preventDefault(); playBtn.click(); }
+  else if (e.code === "ArrowRight") loadChapter(curIdx + 1, !audio.paused);
+  else if (e.code === "ArrowLeft") loadChapter(curIdx - 1, !audio.paused);
+  else if (e.key === "f" || e.key === "F") document.getElementById("fullscreenBtn").click();
+});
+
+loadChapter(0, false);
+</script>
+</body>
+</html>

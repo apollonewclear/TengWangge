@@ -92,6 +92,6 @@ cd TengWangge-0.1.0-kylin-<arch>
 
 | 产物 | 架构 | SHA-256 | 验证状态 |
 | --- | --- | --- | --- |
-| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `11789545a3f8a66ff64de884a82085ebfd24b23aecb68cf201904fb3dc2fb44e` | KylinSec 3.5 双模式 + `fcitx-qt5` + 全量 CTest（含全方案配置总表与总 CSV 一键导入导出单测）通过 |
-| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `6d0b49e49b2f4628f9feb06198a8c1afbfbd1e89687968b7553404260e994b44` | KylinSec 3.5 系统 Qt5 实测通过 |
-| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `301f682fba30a51b32e3ed716bb197c6028c81a7eaa7a2c0ac63f2942a7e4da3` | openEuler 22.03 ARM64 + `fcitx-qt5` 中文输入法插件 0 missing libs + `bin/qt.conf` 零泄漏通过 |
+| `TengWangge-0.1.0-kylin-x86_64.tar.gz` | x86_64（全量） | `0e1aa191f37c5ce753e2e4114d957d29d67b89f18ef7457fe92398b00bd3ce78` | KylinSec 3.5 双模式 + `fcitx-qt5` + 内置 `share/showcase` 语音导览与离线演示页 + 全量 CTest 通过 |
+| `TengWangge-0.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量） | `be4a1599e9c082703fe15887fd97685f1694c6077588e0a295fdaf53c2e513b3` | KylinSec 3.5 系统 Qt5 实测通过 |
+| `TengWangge-0.1.0-kylin-aarch64.tar.gz` | ARM64（全量） | `31467093649945e8f12798f3ffc1ad719e46900f40a1dfc7ea3ed0da19ef03fc` | openEuler 22.03 ARM64 + `fcitx-qt5` + 内置 `share/showcase` 语音导览资源 + 0 missing libs 通过 |

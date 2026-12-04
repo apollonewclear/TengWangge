@@ -18,6 +18,7 @@ mkdir -p "$STAGE/bin" "$STAGE/lib" \
   "$STAGE/plugins/iconengines" \
   "$STAGE/plugins/xcbglintegrations" \
   "$STAGE/plugins/platforminputcontexts" \
+  "$STAGE/share" \
   "$STAGE/doc"
 
 cp build_arm64/src/app/TengWangge "$STAGE/bin/"
@@ -26,6 +27,11 @@ cp scripts/TengWangge.sh "$STAGE/TengWangge.sh"
 cp scripts/qt.conf "$STAGE/bin/qt.conf"
 chmod +x "$STAGE/bin/TengWangge" "$STAGE/TengWangge.sh"
 cp docs/DEPLOYMENT.md "$STAGE/doc/" 2>/dev/null || true
+if [ -d resources/showcase ]; then
+  cp -a resources/showcase "$STAGE/share/"
+  test -f "$STAGE/share/showcase/index.html"
+  test -f "$STAGE/share/showcase/audio/ch01_overview.wav"
+fi
 
 QT_PLUGINS=$(qmake-qt5 -query QT_INSTALL_PLUGINS 2>/dev/null || echo /usr/lib64/qt5/plugins)
 for sub in platforms imageformats iconengines xcbglintegrations platforminputcontexts; do

@@ -2,6 +2,7 @@
 
 #include "tools/compare/compare_tool.h"
 #include "tools/deploy/deploy_tool.h"
+#include "tools/showcase/showcase_tool.h"
 #include "tools/sysinfo/sysinfo_tool.h"
 #include "tools/task_demo/task_demo_tool.h"
 #include "tools/welcome/welcome_tool.h"
@@ -13,6 +14,7 @@ namespace tw {
 bool registerBuiltinTools(ToolRegistry &registry, QString *error)
 {
     return registry.add(std::make_unique<WelcomeTool>(), error)
+        && registry.add(std::make_unique<ShowcaseTool>(), error)
         && registry.add(std::make_unique<CompareTool>(), error)
         && registry.add(std::make_unique<DeployTool>(), error)
         && registry.add(std::make_unique<TaskDemoTool>(), error)
