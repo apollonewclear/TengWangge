@@ -49,6 +49,17 @@ SessionState ShellConfig::load() const
     if (logHeight >= 80 && logHeight <= 1200)
         state.logHeight = logHeight;
 
+    state.sidebarCollapsed = settings.value(QStringLiteral("sidebar/collapsed"), false).toBool();
+    state.hasPinnedOverride = settings.value(QStringLiteral("sidebar/hasPinnedOverride"), false).toBool();
+    for (const QString &id : settings.value(QStringLiteral("sidebar/pinned")).toStringList()) {
+        if (isValidIdentifier(id) && !state.pinnedToolIds.contains(id))
+            state.pinnedToolIds.append(id);
+    }
+    for (const QString &id : settings.value(QStringLiteral("sidebar/recent")).toStringList()) {
+        if (isValidIdentifier(id) && !state.recentToolIds.contains(id))
+            state.recentToolIds.append(id);
+    }
+
     const QString toolId = settings.value(QStringLiteral("navigation/currentTool")).toString();
     if (isValidIdentifier(toolId))
         state.currentToolId = toolId;
@@ -80,6 +91,12 @@ bool ShellConfig::save(const SessionState &state, QString *error) const
     settings.setValue(QStringLiteral("log/visible"), state.logVisible);
     if (state.logHeight > 0)
         settings.setValue(QStringLiteral("log/height"), state.logHeight);
+    settings.setValue(QStringLiteral("sidebar/collapsed"), state.sidebarCollapsed);
+    settings.setValue(QStringLiteral("sidebar/hasPinnedOverride"), state.hasPinnedOverride);
+    if (!state.pinnedToolIds.isEmpty())
+        settings.setValue(QStringLiteral("sidebar/pinned"), state.pinnedToolIds);
+    if (!state.recentToolIds.isEmpty())
+        settings.setValue(QStringLiteral("sidebar/recent"), state.recentToolIds);
     if (isValidIdentifier(state.currentToolId))
         settings.setValue(QStringLiteral("navigation/currentTool"), state.currentToolId);
 

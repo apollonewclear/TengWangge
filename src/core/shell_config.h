@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 
 namespace tw {
 
@@ -14,6 +15,10 @@ struct SessionState
     QSize windowSize;
     bool logVisible = false;
     int logHeight = 0;
+    bool sidebarCollapsed = false;
+    bool hasPinnedOverride = false;
+    QStringList pinnedToolIds;
+    QStringList recentToolIds;
     QString currentToolId;
     QHash<QString, QString> toolPages; // toolId -> pageId
 };

@@ -13,13 +13,102 @@ QToolTip {
     border: 1px solid @border@; padding: 4px 8px;
 }
 
-/* ---------- unified 68px top ribbon bar ---------- */
+/* ---------- 44px sleek workspace top bar + open tool tabs ---------- */
 QFrame#topBar {
     background: @chrome@;
     border: none;
     border-bottom: 1px solid @chromeBorder@;
 }
 QFrame#topBar QLabel { background: transparent; }
+
+QToolButton#sidebarToggleBtn {
+    background: transparent;
+    color: @chromeText@;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    font-size: 14px;
+}
+QToolButton#sidebarToggleBtn:hover {
+    background: @chromeHover@;
+    border-color: @borderSoft@;
+}
+
+QTabBar#openToolTabs {
+    background: transparent;
+    border: none;
+}
+QTabBar#openToolTabs::tab {
+    background: transparent;
+    color: @chromeMuted@;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding: 4px 10px;
+    margin-right: 4px;
+    min-height: 22px;
+    max-width: 168px;
+    font-size: 12px;
+}
+QTabBar#openToolTabs::tab:hover:!selected {
+    background: @chromeHover@;
+    color: @chromeText@;
+}
+QTabBar#openToolTabs::tab:selected {
+    background: @panel@;
+    color: @text@;
+    border-color: @border@;
+    font-weight: 600;
+}
+
+/* ---------- collapsible left navigation sidebar ---------- */
+QFrame#sidebar {
+    background: @chrome@;
+    border: none;
+    border-right: 1px solid @chromeBorder@;
+}
+QPushButton#sidebarFilterBtn {
+    background: transparent;
+    color: @chromeMuted@;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 2px 4px;
+    min-height: 22px;
+    font-size: 11px;
+}
+QPushButton#sidebarFilterBtn:hover {
+    background: @chromeHover@;
+    color: @chromeText@;
+}
+QPushButton#sidebarFilterBtn:checked {
+    background: @chromeSelected@;
+    color: @primary@;
+    border-color: @chromeSelectedBorder@;
+    font-weight: 600;
+}
+QFrame#sidebarDivider {
+    background: @borderSoft@;
+    border: none;
+    margin: 2px 8px;
+}
+QToolButton#sidebarHubBtn {
+    background: transparent;
+    color: @chromeText@;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    margin: 2px 6px;
+    padding: 4px 8px;
+    font-size: 12px;
+    text-align: left;
+}
+QToolButton#sidebarHubBtn:hover {
+    background: @chromeHover@;
+}
+QToolButton#sidebarHubBtn:checked {
+    background: @chromeSelected@;
+    color: @primary@;
+    border-color: @chromeSelectedBorder@;
+    font-weight: 600;
+}
+
 QListWidget#toolRail {
     background: transparent;
     border: none;
@@ -31,8 +120,8 @@ QToolButton#topActionBtn {
     background: transparent;
     color: @chromeText@;
     border: 1px solid transparent;
-    border-radius: 6px;
-    padding: 4px 2px 2px 2px;
+    border-radius: 5px;
+    padding: 3px 8px;
     font-size: 12px;
 }
 QToolButton#topActionBtn:hover {

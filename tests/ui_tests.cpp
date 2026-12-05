@@ -52,6 +52,7 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <memory>
@@ -251,6 +252,7 @@ private slots:
     void window_emptyRegistryDoesNotCrash();
     void window_toolHubAndQuickLauncherScaleTo20Tools();
     void phase1_svgIconsPinyinSearchAndToastComponents();
+    void phase2_collapsibleSidebarPinnedRecentAndOpenTabs();
 
     // ---- 导航锁 ----
     void lock_blocksToolAndPageNavigation();
@@ -2937,6 +2939,68 @@ void UiTests::phase1_svgIconsPinyinSearchAndToastComponents()
     QVERIFY(cta != nullptr);
     cta->click();
     QVERIFY(actionFired);
+}
+
+void UiTests::phase2_collapsibleSidebarPinnedRecentAndOpenTabs()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const DataPaths paths(dir.path() + QStringLiteral("/data"));
+
+    {
+        ToolRegistry reg;
+        QVERIFY(registerBuiltinTools(reg));
+        auto platform = std::make_unique<PlatformServices>(paths);
+        MainWindow w(std::move(platform), std::move(reg));
+        w.resize(1180, 740);
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.activateWindow();
+        QApplication::processEvents();
+
+        // 初始展开态 + 打开 1 个工具标签
+        QVERIFY(!w.isSidebarCollapsed());
+        QCOMPARE(w.toolRail()->width(), ToolRail::kExpandedWidth);
+        QCOMPARE(w.openToolTabCount(), 1);
+
+        // 切换多个工具：顶部多标签累计 + 最近使用记录更新
+        QVERIFY(w.selectToolById(QStringLiteral("compare")));
+        QVERIFY(w.selectToolById(QStringLiteral("deploy")));
+        QCOMPARE(w.openToolTabCount(), 3);
+        QVERIFY(w.recentToolIds().contains(QStringLiteral("deploy")));
+        QCOMPARE(w.recentToolIds().first(), QStringLiteral("deploy"));
+
+        // 关闭中间标签（compare）
+        w.closeToolTab(1);
+        QCOMPARE(w.openToolTabCount(), 2);
+
+        // 点击侧栏折叠按钮切换到 52px 图标栏
+        auto *toggleBtn = w.findChild<QToolButton *>(QStringLiteral("sidebarToggleBtn"));
+        QVERIFY(toggleBtn != nullptr);
+        toggleBtn->click();
+        QVERIFY(w.isSidebarCollapsed());
+        QCOMPARE(w.toolRail()->width(), ToolRail::kCollapsedWidth);
+
+        // 切换常用置顶并过滤
+        w.toolRail()->togglePin(QStringLiteral("task-demo"));
+        QVERIFY(w.toolRail()->isToolPinned(QStringLiteral("task-demo")));
+        w.toolRail()->setFilterMode(ToolRail::FilterMode::Pinned);
+        QVERIFY(!w.toolRail()->isRowHidden(w.currentToolIndex()));
+
+        QVERIFY(w.saveSessionState());
+    }
+
+    // 重启后验证侧栏折叠态、常用置顶与最近使用持久化恢复
+    {
+        ToolRegistry reg;
+        QVERIFY(registerBuiltinTools(reg));
+        auto platform = std::make_unique<PlatformServices>(paths);
+        MainWindow w2(std::move(platform), std::move(reg));
+        QVERIFY(w2.loadSessionState(false, true));
+        QVERIFY(w2.isSidebarCollapsed());
+        QVERIFY(w2.toolRail()->isToolPinned(QStringLiteral("task-demo")));
+        QVERIFY(w2.recentToolIds().contains(QStringLiteral("deploy")));
+    }
 }
 
 QTEST_MAIN(UiTests)

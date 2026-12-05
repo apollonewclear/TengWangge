@@ -11,11 +11,13 @@
 #include <functional>
 #include <memory>
 
+class QButtonGroup;
 class QFrame;
 class QLabel;
 class QPushButton;
 class QSplitter;
 class QStackedWidget;
+class QTabBar;
 class QToolButton;
 
 namespace tw {
@@ -62,11 +64,17 @@ public:
     void setLogPanelVisible(bool visible);
     bool isLogPanelVisible() const;
 
-    // 面向 20+ 工具模块的「工具中心」与 Ctrl+K 快速切换。
+    // 面向 20+ 工具模块的「工具中心」、Ctrl+K 速搜、可折叠左侧栏与顶部多标签工作区。
     void showToolHub(bool visible);
     bool isToolHubVisible() const;
     void openQuickLauncher();
     ToolHubView *toolHub() const { return m_hubView; }
+
+    void setSidebarCollapsed(bool collapsed);
+    bool isSidebarCollapsed() const;
+    int openToolTabCount() const;
+    void closeToolTab(int tabIndex);
+    QStringList recentToolIds() const { return m_recentToolIds; }
 
     // 会话状态持久化（窗口尺寸、日志展开状态/高度、上次选中工具与各工具页面）。
     SessionState captureSessionState() const;
@@ -102,6 +110,8 @@ private:
     void refreshStatus();
     void refreshNavigationLock();
     void syncRailSelection();
+    void syncOpenToolTabs();
+    void recordRecentTool(const QString &toolId);
     void showShortcutHelp();
     void showMoreToolsMenu();
 
@@ -110,7 +120,12 @@ private:
     ToolRegistry m_registry;
 
     ToolHost *m_host = nullptr;
+    QFrame *m_sidebar = nullptr;
+    QWidget *m_sidebarFilterBar = nullptr;
+    QButtonGroup *m_sidebarFilterGroup = nullptr;
+    QToolButton *m_sidebarToggleBtn = nullptr;
     ToolRail *m_rail = nullptr;
+    QTabBar *m_openTabs = nullptr;
     QStackedWidget *m_bodyStack = nullptr;
     ToolHubView *m_hubView = nullptr;
     QStackedWidget *m_stack = nullptr;
@@ -130,8 +145,12 @@ private:
     QPointer<QWidget> m_focusBeforeLock;
     std::function<bool(const QString &)> m_closeGuard;
     QHash<QString, QString> m_savedToolPages;
+    QVector<int> m_openToolIndices;
+    QStringList m_recentToolIds;
     int m_preferredLogHeight = 0;
+    bool m_hasPinnedOverride = false;
     bool m_syncingRail = false;
+    bool m_syncingTabs = false;
     bool m_tornDown = false;
 };
 

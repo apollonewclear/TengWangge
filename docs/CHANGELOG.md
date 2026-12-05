@@ -4,6 +4,29 @@
 
 ---
 
+## 2026-12-05 · 主框架布局重构（Phase 2：左侧可折叠导航 + 常用置顶/最近使用 + 44px 多标签顶栏）
+
+**主题**：彻底突破顶部单行工具条 ~9 个模块上限，面向 20~30 个工具模块重构主窗口空间与导航架构（参考 VS Code / DevToys / JetBrains New UI）
+
+### 主要改动
+1. **左侧可折叠垂直导航栏**（`src/shell/tool_rail.{h,cpp}`、`src/shell/main_window.{h,cpp}`）
+   - 展开态（`188px`）：顶部提供「全部 / 常用 / 最近」三态视图过滤，左侧 3px 主题蓝选中指示条 + 完整中文名 + 置顶星标 `★`，支持右键菜单一键「置顶到常用 / 取消置顶」并弹出非阻塞 Toast 提示；
+   - 折叠态（`52px`，快捷键 `Ctrl+B` 或顶栏 `☰`）：切换为 VS Code Activity Bar 风格极窄图标栏，将横向工作区空间最大化；
+   - 底部固定「工具中心 (`Ctrl+0`)」入口。
+2. **44px 精简多标签顶栏**（`src/shell/main_window.cpp`、`src/shell/resources/theme.qss`）
+   - 顶部高度从 `68px` 瘦身至 `44px`，释放纵向工作空间；
+   - 中央新增「已打开工具多标签条 (`QTabBar#openToolTabs`)」，支持拖拽排序、关闭标签与一键多工具秒切；右侧保留 `Ctrl+K` 速搜、日志、帮助与退出。
+3. **会话状态持久化扩展**（`src/core/shell_config.{h,cpp}`、`tests/ui_tests.cpp`）
+   - `SessionState` 新增持久化 `sidebarCollapsed`、`pinnedToolIds`、`recentToolIds`（最多 8 条 MRU）；
+   - 新增 `phase2_collapsibleSidebarPinnedRecentAndOpenTabs` 自动化单测，麒麟 `x86_64` 与 `ARM64` 全量 6/6 CTest 100% 通过。
+
+### 双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-1.1.0-kylin-x86_64.tar.gz`（SHA-256: `d6ecc21edc982c7d35659351deaaecae9ce7d18aced1ef4d170904d1cf54b768`）
+- `TengWangge-1.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `a5614a159610e805900d116b76a7ec97c5e72ea2c1b45ab8b5ec44f0644b9041`）
+- `TengWangge-1.1.0-kylin-aarch64.tar.gz`（SHA-256: `2b034d0bbe8482a474026d057bf37d70d1081ada2cc3390baade22cfa2008fcc`）
+
+---
+
 ## 2026-12-05 · UI 与扩展基建升级（Phase 1：零依赖 SVG 图标引擎 + 模块元数据与拼音检索 + Toast/InfoBar/EmptyState）
 
 **主题**：面向未来 20+ 工具模块扩展，重构图标系统、统一 9 模块元数据规范、升级 `Ctrl+K` 拼音首字母检索，并补齐共用非阻塞通知与空状态组件库

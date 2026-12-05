@@ -13,6 +13,7 @@
 #include "shell/tool_view.h"
 
 #include <QApplication>
+#include <QButtonGroup>
 #include <QCloseEvent>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -151,23 +152,23 @@ void MainWindow::buildUi()
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
 
-    // ---- 68px 顶部合一 Ribbon 大图标工具带（左：工具中心 + 可滚模块带 + 溢出菜单；右：Ctrl+K 速搜 + 日志/帮助/退出）----
+    // ---- 44px 顶部精简工作区栏（左：侧栏折叠 + 已打开工具多标签条；右：分类菜单 + Ctrl+K 速搜 + 日志/帮助/退出）----
     auto *top = new QFrame;
     top->setObjectName(QStringLiteral("topBar"));
-    top->setFixedHeight(68);
+    top->setFixedHeight(44);
     auto *topLayout = new QHBoxLayout(top);
-    topLayout->setContentsMargins(10, 4, 12, 4);
+    topLayout->setContentsMargins(8, 4, 10, 4);
     topLayout->setSpacing(6);
 
-    auto makeRibbonAction = [&](const QString &text, const QString &iconKey,
-                                const QString &tip, bool checkable) {
+    auto makeCompactAction = [&](const QString &text, const QString &iconKey,
+                                 const QString &tip, bool checkable) {
         auto *btn = new QToolButton;
         btn->setObjectName(QStringLiteral("topActionBtn"));
-        btn->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        btn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         btn->setIcon(IconFactory::icon(iconKey, theme.primary, theme.primary,
                                        theme.disabledText, theme.accent));
-        btn->setIconSize(QSize(28, 28));
-        btn->setFixedSize(74, 58);
+        btn->setIconSize(QSize(16, 16));
+        btn->setFixedHeight(30);
         btn->setText(text);
         btn->setCheckable(checkable);
         btn->setFocusPolicy(Qt::NoFocus);
@@ -175,19 +176,30 @@ void MainWindow::buildUi()
         return btn;
     };
 
-    m_hubBtn = makeRibbonAction(QStringLiteral("工具中心"), QStringLiteral("hub"),
-                                QStringLiteral("按分类浏览与搜索全部工具模块 (Ctrl+0)"), true);
-    auto *divider = new QFrame;
-    divider->setObjectName(QStringLiteral("topDivider"));
-    divider->setFixedHeight(40);
+    m_sidebarToggleBtn = new QToolButton;
+    m_sidebarToggleBtn->setObjectName(QStringLiteral("sidebarToggleBtn"));
+    m_sidebarToggleBtn->setText(QStringLiteral("☰"));
+    m_sidebarToggleBtn->setFixedSize(30, 30);
+    m_sidebarToggleBtn->setFocusPolicy(Qt::NoFocus);
+    m_sidebarToggleBtn->setToolTip(QStringLiteral("展开 / 折叠左侧工具导航栏 (Ctrl+B)"));
 
-    m_rail = new ToolRail;
+    m_openTabs = new QTabBar;
+    m_openTabs->setObjectName(QStringLiteral("openToolTabs"));
+    m_openTabs->setDocumentMode(true);
+    m_openTabs->setExpanding(false);
+    m_openTabs->setMovable(true);
+    m_openTabs->setTabsClosable(true);
+    m_openTabs->setElideMode(Qt::ElideRight);
+    m_openTabs->setUsesScrollButtons(true);
+    m_openTabs->setDrawBase(false);
+    m_openTabs->setIconSize(QSize(15, 15));
+    m_openTabs->setFocusPolicy(Qt::NoFocus);
 
     m_moreToolsBtn = new QToolButton;
     m_moreToolsBtn->setObjectName(QStringLiteral("moreToolsBtn"));
     m_moreToolsBtn->setText(QStringLiteral("»"));
-    m_moreToolsBtn->setToolTip(QStringLiteral("按业务分类查看全部工具模块"));
-    m_moreToolsBtn->setFixedSize(26, 44);
+    m_moreToolsBtn->setToolTip(QStringLiteral("按业务分类快速选择工具模块"));
+    m_moreToolsBtn->setFixedSize(26, 28);
     m_moreToolsBtn->setFocusPolicy(Qt::NoFocus);
     m_moreToolsBtn->hide();
 
@@ -207,20 +219,19 @@ void MainWindow::buildUi()
     m_quickSearchBtn->setIcon(IconFactory::icon(QStringLiteral("search"), theme.primary, theme.primary,
                                                 theme.disabledText, theme.accent));
     m_quickSearchBtn->setIconSize(QSize(14, 14));
-    m_quickSearchBtn->setFixedWidth(122);
+    m_quickSearchBtn->setFixedWidth(132);
     m_quickSearchBtn->setFocusPolicy(Qt::NoFocus);
-    m_quickSearchBtn->setToolTip(QStringLiteral("快速搜索并切换任意工具模块 (Ctrl+K)"));
+    m_quickSearchBtn->setToolTip(QStringLiteral("快速搜索并切换任意工具模块（支持拼音首字母）(Ctrl+K)"));
 
-    m_topLogBtn = makeRibbonAction(QStringLiteral("消息日志"), QStringLiteral("log"),
-                                   QStringLiteral("显示/隐藏底部消息日志 (Ctrl+L)"), true);
-    m_topHelpBtn = makeRibbonAction(QStringLiteral("操作帮助"), QStringLiteral("help"),
-                                    QStringLiteral("查看键盘快捷键与操作说明 (F1)"), false);
-    m_topExitBtn = makeRibbonAction(QStringLiteral("退出"), QStringLiteral("exit"),
-                                    QStringLiteral("安全退出程序"), false);
+    m_topLogBtn = makeCompactAction(QStringLiteral("日志"), QStringLiteral("log"),
+                                    QStringLiteral("显示/隐藏底部消息日志 (Ctrl+L)"), true);
+    m_topHelpBtn = makeCompactAction(QStringLiteral("帮助"), QStringLiteral("help"),
+                                     QStringLiteral("查看键盘快捷键与操作说明 (F1)"), false);
+    m_topExitBtn = makeCompactAction(QStringLiteral("退出"), QStringLiteral("exit"),
+                                     QStringLiteral("安全退出程序"), false);
 
-    topLayout->addWidget(m_hubBtn, 0, Qt::AlignVCenter);
-    topLayout->addWidget(divider, 0, Qt::AlignVCenter);
-    topLayout->addWidget(m_rail, 1, Qt::AlignVCenter);
+    topLayout->addWidget(m_sidebarToggleBtn, 0, Qt::AlignVCenter);
+    topLayout->addWidget(m_openTabs, 1, Qt::AlignVCenter);
     topLayout->addWidget(m_moreToolsBtn, 0, Qt::AlignVCenter);
     topLayout->addSpacing(4);
     topLayout->addWidget(m_quickSearchBtn, 0, Qt::AlignVCenter);
@@ -229,7 +240,65 @@ void MainWindow::buildUi()
     topLayout->addWidget(m_topExitBtn, 0, Qt::AlignVCenter);
     root->addWidget(top);
 
-    // ---- 全宽主工作区（工具栈 + 工具中心页）+ 五圆点拖拽条 + 底部常驻白底消息日志框 ----
+    // ---- 主体区：左侧可折叠分类导航栏 + 右侧主工作区（工具栈/工具中心 + 底部日志抽屉）----
+    auto *workspace = new QWidget;
+    auto *wsLayout = new QHBoxLayout(workspace);
+    wsLayout->setContentsMargins(0, 0, 0, 0);
+    wsLayout->setSpacing(0);
+
+    m_sidebar = new QFrame;
+    m_sidebar->setObjectName(QStringLiteral("sidebar"));
+    m_sidebar->setFixedWidth(ToolRail::kExpandedWidth);
+    auto *sideLayout = new QVBoxLayout(m_sidebar);
+    sideLayout->setContentsMargins(0, 6, 0, 6);
+    sideLayout->setSpacing(4);
+
+    // 侧栏顶部视图筛选条（全部 / 常用 / 最近），展开态显示、折叠态自动隐藏
+    m_sidebarFilterBar = new QWidget(m_sidebar);
+    m_sidebarFilterBar->setObjectName(QStringLiteral("sidebarFilterBar"));
+    auto *filterLay = new QHBoxLayout(m_sidebarFilterBar);
+    filterLay->setContentsMargins(8, 0, 8, 4);
+    filterLay->setSpacing(4);
+    m_sidebarFilterGroup = new QButtonGroup(this);
+    m_sidebarFilterGroup->setExclusive(true);
+    auto makeFilterBtn = [&](const QString &label, int id, bool checked) {
+        auto *b = new QPushButton(label, m_sidebarFilterBar);
+        b->setObjectName(QStringLiteral("sidebarFilterBtn"));
+        b->setCheckable(true);
+        b->setChecked(checked);
+        b->setFocusPolicy(Qt::NoFocus);
+        m_sidebarFilterGroup->addButton(b, id);
+        filterLay->addWidget(b, 1);
+    };
+    makeFilterBtn(QStringLiteral("全部"), static_cast<int>(ToolRail::FilterMode::All), true);
+    makeFilterBtn(QStringLiteral("常用"), static_cast<int>(ToolRail::FilterMode::Pinned), false);
+    makeFilterBtn(QStringLiteral("最近"), static_cast<int>(ToolRail::FilterMode::Recent), false);
+    sideLayout->addWidget(m_sidebarFilterBar);
+
+    m_rail = new ToolRail(m_sidebar);
+    sideLayout->addWidget(m_rail, 1);
+
+    auto *sideSep = new QFrame(m_sidebar);
+    sideSep->setObjectName(QStringLiteral("sidebarDivider"));
+    sideSep->setFixedHeight(1);
+    sideLayout->addWidget(sideSep);
+
+    m_hubBtn = new QToolButton(m_sidebar);
+    m_hubBtn->setObjectName(QStringLiteral("sidebarHubBtn"));
+    m_hubBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_hubBtn->setIcon(IconFactory::icon(QStringLiteral("hub"), theme.primary, theme.primary,
+                                        theme.disabledText, theme.accent));
+    m_hubBtn->setIconSize(QSize(18, 18));
+    m_hubBtn->setText(QStringLiteral(" 工具中心 (Ctrl+0)"));
+    m_hubBtn->setCheckable(true);
+    m_hubBtn->setFocusPolicy(Qt::NoFocus);
+    m_hubBtn->setFixedHeight(34);
+    m_hubBtn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_hubBtn->setToolTip(QStringLiteral("按分类浏览与搜索全部工具模块 (Ctrl+0)"));
+    sideLayout->addWidget(m_hubBtn);
+
+    wsLayout->addWidget(m_sidebar, 0);
+
     m_bodyStack = new QStackedWidget;
     m_bodyStack->setObjectName(QStringLiteral("bodyStack"));
     m_stack = new QStackedWidget;
@@ -247,7 +316,9 @@ void MainWindow::buildUi()
     m_splitter->addWidget(m_log);
     m_splitter->setStretchFactor(0, 1);
     m_splitter->setStretchFactor(1, 0);
-    root->addWidget(m_splitter, 1);
+    wsLayout->addWidget(m_splitter, 1);
+
+    root->addWidget(workspace, 1);
 
     setCentralWidget(central);
 
@@ -261,6 +332,34 @@ void MainWindow::buildUi()
 void MainWindow::connectServices()
 {
     connect(m_rail, &QListWidget::currentRowChanged, this, &MainWindow::onRailRowChanged);
+    connect(m_rail, &ToolRail::pinToggled, this, [this](const QString &toolId, bool pinned) {
+        m_hasPinnedOverride = true;
+        const int idx = m_registry.indexOf(toolId);
+        const QString title = idx >= 0 ? m_registry.infoAt(idx).title : toolId;
+        ui::showToast(this, ui::ToastTone::Info,
+                      pinned ? QStringLiteral("已将「%1」置顶到常用栏").arg(title)
+                             : QStringLiteral("已将「%1」移出常用栏").arg(title),
+                      2000);
+    });
+    connect(m_sidebarToggleBtn, &QToolButton::clicked, this, [this]() {
+        setSidebarCollapsed(!isSidebarCollapsed());
+    });
+    connect(m_sidebarFilterGroup, &QButtonGroup::idClicked, this, [this](int id) {
+        m_rail->setFilterMode(static_cast<ToolRail::FilterMode>(id));
+    });
+    connect(m_openTabs, &QTabBar::currentChanged, this, [this](int tabIndex) {
+        if (m_syncingTabs || tabIndex < 0 || tabIndex >= m_openToolIndices.size())
+            return;
+        if (!selectTool(m_openToolIndices.at(tabIndex)))
+            syncOpenToolTabs();
+    });
+    connect(m_openTabs, &QTabBar::tabCloseRequested, this, &MainWindow::closeToolTab);
+    connect(m_openTabs, &QTabBar::tabMoved, this, [this](int from, int to) {
+        if (m_syncingTabs || from < 0 || to < 0
+            || from >= m_openToolIndices.size() || to >= m_openToolIndices.size())
+            return;
+        m_openToolIndices.move(from, to);
+    });
     connect(m_host, &ToolHost::viewCreated, this, &MainWindow::onViewCreated);
     connect(m_host, &ToolHost::toolFailed, this, [this](int index, const QString &error) {
         m_rail->setAvailable(index, false, error);
@@ -333,6 +432,7 @@ void MainWindow::installShortcuts()
     for (int i = 0; i < 9; ++i)
         add(QKeySequence(Qt::CTRL + Qt::Key_1 + i), [this, i] { selectTool(i); });
     add(QKeySequence(Qt::CTRL + Qt::Key_0), [this] { showToolHub(!isToolHubVisible()); });
+    add(QKeySequence(Qt::CTRL + Qt::Key_B), [this] { setSidebarCollapsed(!isSidebarCollapsed()); });
     add(QKeySequence(Qt::CTRL + Qt::Key_K), [this] { openQuickLauncher(); });
     add(QKeySequence(Qt::ALT + Qt::Key_Up), [this] { stepTool(-1); });
     add(QKeySequence(Qt::ALT + Qt::Key_Down), [this] { stepTool(+1); });
@@ -348,7 +448,8 @@ QString MainWindow::shortcutHelpText()
     return QStringLiteral(
         "<table cellspacing='6' cellpadding='2'>"
         "<tr><td><b>Ctrl+0</b></td><td>打开 / 返回工具中心（按分类浏览全部模块）</td></tr>"
-        "<tr><td><b>Ctrl+K</b></td><td>全局快速搜索并直达任意工具模块</td></tr>"
+        "<tr><td><b>Ctrl+B</b></td><td>展开 / 折叠左侧工具导航栏</td></tr>"
+        "<tr><td><b>Ctrl+K</b></td><td>全局快速搜索并直达任意工具模块（支持拼音首字母）</td></tr>"
         "<tr><td><b>Ctrl+1 … Ctrl+9</b></td><td>切换到第 N 个工具模块</td></tr>"
         "<tr><td><b>Alt+↑ / Alt+↓</b></td><td>上一个 / 下一个工具模块</td></tr>"
         "<tr><td><b>Ctrl+PageUp / PageDown</b></td><td>当前工具的上一页 / 下一页</td></tr>"
@@ -402,7 +503,11 @@ bool MainWindow::selectTool(int index)
     showToolHub(false);
     if (index != m_host->currentIndex())
         m_host->activate(index);
+    if (!m_openToolIndices.contains(index))
+        m_openToolIndices.append(index);
+    recordRecentTool(m_host->info(index).id);
     syncRailSelection();
+    syncOpenToolTabs();
     refreshChrome();
     return true;
 }
@@ -465,6 +570,90 @@ void MainWindow::syncRailSelection()
     }
     if (QListWidgetItem *it = m_rail->item(index))
         m_rail->scrollToItem(it, QAbstractItemView::EnsureVisible);
+}
+
+void MainWindow::setSidebarCollapsed(bool collapsed)
+{
+    if (!m_sidebar || !m_rail)
+        return;
+    m_rail->setCollapsed(collapsed);
+    m_sidebar->setFixedWidth(collapsed ? ToolRail::kCollapsedWidth : ToolRail::kExpandedWidth);
+    if (m_sidebarFilterBar)
+        m_sidebarFilterBar->setVisible(!collapsed);
+    if (m_hubBtn) {
+        m_hubBtn->setToolButtonStyle(collapsed ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
+        m_hubBtn->setText(collapsed ? QString() : QStringLiteral(" 工具中心 (Ctrl+0)"));
+    }
+}
+
+bool MainWindow::isSidebarCollapsed() const
+{
+    return m_rail && m_rail->isCollapsed();
+}
+
+int MainWindow::openToolTabCount() const
+{
+    return m_openToolIndices.size();
+}
+
+void MainWindow::closeToolTab(int tabIndex)
+{
+    if (navigationLocked() || tabIndex < 0 || tabIndex >= m_openToolIndices.size())
+        return;
+    // 至少保留 1 个打开的标签；若仅剩 1 个则切换到工具中心
+    if (m_openToolIndices.size() <= 1) {
+        showToolHub(true);
+        return;
+    }
+    const int removedTool = m_openToolIndices.takeAt(tabIndex);
+    if (removedTool == currentToolIndex()) {
+        const int nextTab = qBound(0, tabIndex - 1, m_openToolIndices.size() - 1);
+        selectTool(m_openToolIndices.at(nextTab));
+    } else {
+        syncOpenToolTabs();
+    }
+}
+
+void MainWindow::syncOpenToolTabs()
+{
+    if (!m_openTabs || !m_host)
+        return;
+    const Theme &theme = Theme::workbench();
+    m_syncingTabs = true;
+    while (m_openTabs->count() > 0)
+        m_openTabs->removeTab(0);
+
+    int activeTab = -1;
+    const int cur = currentToolIndex();
+    for (int i = 0; i < m_openToolIndices.size(); ++i) {
+        const int toolIdx = m_openToolIndices.at(i);
+        if (toolIdx < 0 || toolIdx >= m_host->count())
+            continue;
+        const ToolInfo info = m_host->info(toolIdx);
+        const bool avail = m_host->state(toolIdx) != ToolHost::State::Failed;
+        const int t = m_openTabs->addTab(
+            avail ? IconFactory::icon(info.iconKey, theme.primary, theme.primary, theme.disabledText, theme.accent)
+                  : IconFactory::icon(info.iconKey, theme.disabledText, theme.disabledText, theme.disabledText, theme.disabledText),
+            info.title);
+        m_openTabs->setTabToolTip(t, QStringLiteral("[%1] %2").arg(info.effectiveCategory(), info.summary));
+        if (toolIdx == cur)
+            activeTab = t;
+    }
+    if (activeTab >= 0)
+        m_openTabs->setCurrentIndex(activeTab);
+    m_syncingTabs = false;
+}
+
+void MainWindow::recordRecentTool(const QString &toolId)
+{
+    if (toolId.isEmpty())
+        return;
+    m_recentToolIds.removeAll(toolId);
+    m_recentToolIds.prepend(toolId);
+    while (m_recentToolIds.size() > 8)
+        m_recentToolIds.removeLast();
+    if (m_rail)
+        m_rail->setRecentToolIds(m_recentToolIds);
 }
 
 void MainWindow::onViewCreated(int index)
@@ -549,6 +738,8 @@ void MainWindow::refreshNavigationLock()
     }
 
     m_rail->setEnabled(!locked);
+    if (m_openTabs)
+        m_openTabs->setEnabled(!locked);
     if (m_hubBtn)
         m_hubBtn->setEnabled(!locked);
     if (m_moreToolsBtn)
@@ -734,6 +925,12 @@ SessionState MainWindow::captureSessionState() const
         state.logHeight = m_preferredLogHeight;
     }
 
+    state.sidebarCollapsed = isSidebarCollapsed();
+    state.hasPinnedOverride = m_hasPinnedOverride;
+    if (m_rail)
+        state.pinnedToolIds = m_rail->pinnedToolIds();
+    state.recentToolIds = m_recentToolIds;
+
     const int cur = currentToolIndex();
     if (cur >= 0 && m_host->state(cur) == ToolHost::State::Ready)
         state.currentToolId = m_host->info(cur).id;
@@ -759,6 +956,17 @@ void MainWindow::applySessionState(const SessionState &state, bool restoreGeomet
 
     if (state.logHeight > 0)
         m_preferredLogHeight = state.logHeight;
+
+    setSidebarCollapsed(state.sidebarCollapsed);
+    if (state.hasPinnedOverride && m_rail) {
+        m_hasPinnedOverride = true;
+        m_rail->setPinnedToolIds(state.pinnedToolIds);
+    }
+    if (!state.recentToolIds.isEmpty()) {
+        m_recentToolIds = state.recentToolIds;
+        if (m_rail)
+            m_rail->setRecentToolIds(m_recentToolIds);
+    }
 
     if (restoreTool && !state.currentToolId.isEmpty())
         selectToolById(state.currentToolId);
