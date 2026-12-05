@@ -2657,6 +2657,7 @@ struct BatchTemplateOptions
 {
     int startIndex = 1;
     bool iniMerge = true;
+    bool replaceKeys = false;                       // mode=replace_keys：原位整组替换已有同名键行（支持空白/TAB/=）
     QString conflict = QStringLiteral("overwrite"); // replace_all / continue / overwrite
     QString pos = QStringLiteral("bottom");         // top / before / replace_before / bottom
     QString anchor;                                 // 指定锚点节名（如 server）
@@ -2689,7 +2690,13 @@ BatchTemplateOptions parseBatchTemplateOptions(const QString &sectionOptions)
             if (ok)
                 opt.startIndex = n;
         } else if (k == QStringLiteral("mode")) {
-            opt.iniMerge = !(v == QStringLiteral("raw") || v == QStringLiteral("raw_block") || v == QStringLiteral("append"));
+            if (v == QStringLiteral("replace_keys") || v == QStringLiteral("replace_same_keys")) {
+                opt.iniMerge = false;
+                opt.replaceKeys = true;
+            } else {
+                opt.replaceKeys = false;
+                opt.iniMerge = !(v == QStringLiteral("raw") || v == QStringLiteral("raw_block") || v == QStringLiteral("append"));
+            }
         } else if (k == QStringLiteral("conflict") || k == QStringLiteral("seq")) {
             if (v == QStringLiteral("replace_all") || v == QStringLiteral("clear") || v == QStringLiteral("continue"))
                 opt.conflict = (v == QStringLiteral("clear")) ? QStringLiteral("replace_all") : v;
@@ -2977,6 +2984,72 @@ bool applyBatchTemplateToLines(QStringList *lines,
         const int anchorIdx = findSectionHeaderLine(*lines, opt.anchor);
         if (anchorIdx > 0)
             lines->erase(lines->begin(), lines->begin() + anchorIdx);
+    }
+
+    // 1.5 原位整组替换已有同名键行（如空白/TAB 或 = 分隔的多行 name tom / name jam / name tim）
+    if (opt.replaceKeys) {
+        auto extractLeadingKey = [](const QString &line) -> QString {
+            const QString t = line.trimmed();
+            if (t.isEmpty() || t.startsWith(QLatin1Char('#')) || t.startsWith(QLatin1Char(';'))
+                || (t.startsWith(QLatin1Char('[')) && t.endsWith(QLatin1Char(']')))) {
+                return {};
+            }
+            int end = 0;
+            while (end < t.size() && !t.at(end).isSpace() && t.at(end) != QLatin1Char('='))
+                ++end;
+            return t.left(end);
+        };
+
+        QStringList generatedLines;
+        QSet<QString> targetKeys;
+        for (int idx = 0; idx < items.size(); ++idx) {
+            const int seq = effectiveStart + idx;
+            const QString expanded = expandBatchTemplateItemText(templateText, seq, items.at(idx));
+            const QStringList blockLines = expanded.split(QLatin1Char('\n'));
+            for (const QString &bl : blockLines) {
+                if (bl.trimmed().isEmpty() && blockLines.size() > 1)
+                    continue;
+                generatedLines.append(bl);
+                const QString lk = extractLeadingKey(bl);
+                if (!lk.isEmpty())
+                    targetKeys.insert(lk);
+            }
+        }
+
+        int firstMatchIdx = -1;
+        if (!targetKeys.isEmpty()) {
+            QStringList kept;
+            kept.reserve(lines->size());
+            for (int i = 0; i < lines->size(); ++i) {
+                const QString lk = extractLeadingKey(lines->at(i));
+                if (!lk.isEmpty() && targetKeys.contains(lk)) {
+                    if (firstMatchIdx < 0)
+                        firstMatchIdx = kept.size();
+                    continue;
+                }
+                kept.append(lines->at(i));
+            }
+            *lines = kept;
+        }
+
+        int insertAt = firstMatchIdx;
+        if (insertAt < 0) {
+            if (opt.pos == QStringLiteral("top")) {
+                insertAt = 0;
+            } else if ((opt.pos == QStringLiteral("before") || opt.pos == QStringLiteral("replace_before"))
+                       && !opt.anchor.isEmpty()) {
+                const int anchorIdx = findSectionHeaderLine(*lines, opt.anchor);
+                insertAt = (anchorIdx >= 0) ? anchorIdx : lines->size();
+            } else {
+                insertAt = lines->size();
+            }
+        }
+        for (int i = 0; i < generatedLines.size(); ++i)
+            lines->insert(insertAt + i, generatedLines.at(i));
+
+        if (outAppliedOps)
+            *outAppliedOps = generatedLines.size();
+        return true;
     }
 
     // 2. 处理目标索引节（支持 [NODE__NO_NAME] 等静态节及 [{ITEM}] 展开后的动态节）中已有的数字序号：

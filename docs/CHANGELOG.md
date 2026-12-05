@@ -4,6 +4,22 @@
 
 ---
 
+## 2026-12-05 · 批量模板新增「原位替换已有同名键行（空白/TAB/等号）」写入模式
+
+**主题**：支持 1 条规则直接原位整组替换配置文件中的多行同名键（如 `name\ttom` / `name\tjam` / `name\ttim`），无需手写正则，保留前后其他配置行位置不变
+
+### 主要改动
+1. **引擎支持 `mode=replace_keys`**（`src/tools/deploy/deploy_engine.cpp`）：自动提取模板每行首列键名（兼容空格、TAB 与 `=` 分隔），清除原文件中全部同名键行，并在首条匹配行原位整组写入新列表（新旧条目数不同亦无残余）；
+2. **批量模板表单新增下拉选项**（`src/tools/deploy/config_rules_dialog.cpp`）：在「写入模式」下拉框新增「原位替换已有同名键行（空白/TAB/等号）」；
+3. **单元测试**（`tests/ui_tests.cpp`）：新增 `deploy_batchTemplateReplaceSameKeysInPlace`，验证 3 换 3 与 3 换 2 均精准原位替换，双架构 6/6 CTest 全部通过。
+
+### 双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-1.1.1-kylin-x86_64.tar.gz`（SHA-256: `7490a3182f9a8a045357e503b5129525759b2d5f2cda60b3e6cf5c116c838480`）
+- `TengWangge-1.1.1-kylin-x86_64-lite.tar.gz`（SHA-256: `4f11a4b6e485ba8a802b88e70054362de22dc0ff47d25864bced7a1d9be122eb`）
+- `TengWangge-1.1.1-kylin-aarch64.tar.gz`（SHA-256: `129b8f91474a1a2d8d38f395c57675a740bbc688d1e40386c55f7bd47b5d9130`）
+
+---
+
 ## 2026-12-05 · 版本号与标签统一对齐：`tengwangge_v1.1.1`（`v1.1.1` 正式版）
 
 **主题**：将全仓版本号（`CMakeLists.txt`、`build_arm64_bundle.sh`、`tengwangge.spec`、`build_rpm.sh`）、文档、双架构三包产物名与 Git 标签统一对齐至 **`1.1.1`**（`tengwangge_v1.1.1`），涵盖 Phase 1~3 UI/布局/双主题/SVG 图标/命令面板、深色 `QPalette` 修复、三新模块示例/示例回退对齐及文档同步

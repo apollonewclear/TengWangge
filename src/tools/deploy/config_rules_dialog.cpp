@@ -1469,6 +1469,11 @@ BatchTemplateDialog::BatchTemplateDialog(const dep::ConfigModifyRule &initialRul
     m_modeCombo = new QComboBox;
     m_modeCombo->addItem(QStringLiteral("INI 按节合并写入"), QStringLiteral("ini_merge"));
     m_modeCombo->addItem(QStringLiteral("纯文本块逐项追加"), QStringLiteral("raw_block"));
+    m_modeCombo->addItem(QStringLiteral("原位替换已有同名键行（空白/TAB/等号）"), QStringLiteral("replace_keys"));
+    m_modeCombo->setToolTip(QStringLiteral(
+        "• INI 按节合并写入：按 [节] 合并键值；\n"
+        "• 纯文本块逐项追加：按顺序直接追加；\n"
+        "• 原位替换已有同名键行：自动删除文件中所有同名键行（如多行 name tom/jam/tim），并在原位写入新列表。"));
     optRow->addWidget(m_modeCombo);
 
     QPushButton *sampleBtn = ui::makeActionButton(QStringLiteral("载入节点示例"), QStringLiteral("refresh"));

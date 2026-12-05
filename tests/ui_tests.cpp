@@ -255,6 +255,7 @@ private slots:
     void phase2_collapsibleSidebarPinnedRecentAndOpenTabs();
     void phase3_darkThemeDensityAndCommandPalette();
     void threeMergedTools_sampleAndRevertAlignment();
+    void deploy_batchTemplateReplaceSameKeysInPlace();
 
     // ---- 导航锁 ----
     void lock_blocksToolAndPageNavigation();
@@ -3125,6 +3126,36 @@ void UiTests::threeMergedTools_sampleAndRevertAlignment()
 
     paramRevertBtn->click();
     QVERIFY(!paramRevertBtn->isEnabled());
+}
+
+void UiTests::deploy_batchTemplateReplaceSameKeysInPlace()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString cfgPath = dir.filePath(QStringLiteral("kv_tab.conf"));
+    {
+        QFile f(cfgPath);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("id\t111\nname\ttom\nname\tjam\nname\ttim\nport\t8080\n");
+    }
+
+    // 1. 原位将 3 个旧 name 值替换为 3 个新值，id 与 port 位置不变
+    dep::ConfigModifyRule rule;
+    rule.format = dep::ConfigFileFormat::BatchTemplate;
+    rule.action = dep::ConfigModifyAction::SetOrAdd;
+    rule.section = QStringLiteral("start=1;mode=replace_keys;conflict=overwrite;pos=bottom");
+    rule.key = QStringLiteral("alice;bob;charlie");
+    rule.value = QStringLiteral("name\t{ITEM}");
+
+    const dep::ConfigPreviewResult prev = dep::previewConfigModification(cfgPath, {rule}, {}, {});
+    QVERIFY2(prev.ok, qPrintable(prev.error));
+    QCOMPARE(prev.afterText, QStringLiteral("id\t111\nname\talice\nname\tbob\nname\tcharlie\nport\t8080\n"));
+
+    // 2. 新列表仅 2 项时也应清空全部 3 个旧 name 行，不留残余
+    rule.key = QStringLiteral("neo;trinity");
+    const dep::ConfigPreviewResult prev2 = dep::previewConfigModification(cfgPath, {rule}, {}, {});
+    QVERIFY2(prev2.ok, qPrintable(prev2.error));
+    QCOMPARE(prev2.afterText, QStringLiteral("id\t111\nname\tneo\nname\ttrinity\nport\t8080\n"));
 }
 
 QTEST_MAIN(UiTests)
