@@ -4,7 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-VERSION="0.1.0"
+VERSION="1.0.0"
 RPM_TOP="${RPM_TOPDIR:-${HOME}/rpmbuild}"
 
 if ! command -v rpmbuild >/dev/null 2>&1; then

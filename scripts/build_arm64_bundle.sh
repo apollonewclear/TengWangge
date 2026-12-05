@@ -10,7 +10,7 @@ cd /tmp/tw_src
 cmake -S . -B build_arm64 -DCMAKE_BUILD_TYPE=Release -DTENGWANGGE_BUILD_TESTS=OFF -DTENGWANGGE_WARNINGS_AS_ERRORS=ON
 cmake --build build_arm64 -j"$(nproc)"
 
-STAGE=/tmp/TengWangge-0.1.0-kylin-aarch64
+STAGE=/tmp/TengWangge-1.0.0-kylin-aarch64
 rm -rf "$STAGE"
 mkdir -p "$STAGE/bin" "$STAGE/lib" \
   "$STAGE/plugins/platforms" \
@@ -77,7 +77,7 @@ HOME=/tmp/tw_home XDG_DATA_HOME=/tmp/tw_home/.local/share QT_QPA_PLATFORM=offscr
 test -s /tmp/arm64_deploy.png
 
 cd /tmp
-tar -czf /out/TengWangge-0.1.0-kylin-aarch64.tar.gz TengWangge-0.1.0-kylin-aarch64
-(cd /out && sha256sum TengWangge-0.1.0-kylin-aarch64.tar.gz > TengWangge-0.1.0-kylin-aarch64.tar.gz.sha256)
+tar -czf /out/TengWangge-1.0.0-kylin-aarch64.tar.gz TengWangge-1.0.0-kylin-aarch64
+(cd /out && sha256sum TengWangge-1.0.0-kylin-aarch64.tar.gz > TengWangge-1.0.0-kylin-aarch64.tar.gz.sha256)
 ls -la "$STAGE/plugins/platforminputcontexts/"
-cat /out/TengWangge-0.1.0-kylin-aarch64.tar.gz.sha256
+cat /out/TengWangge-1.0.0-kylin-aarch64.tar.gz.sha256
