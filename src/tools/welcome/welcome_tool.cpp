@@ -370,6 +370,8 @@ ToolInfo WelcomeTool::info() const
     info.summary = QStringLiteral("平台配置总览与键盘操作规范");
     info.iconKey = QStringLiteral("overview");
     info.category = QStringLiteral("平台导航");
+    info.keywords = QStringList{QStringLiteral("gl"), QStringLiteral("home"), QStringLiteral("dashboard"),
+                                QStringLiteral("首页"), QStringLiteral("欢迎")};
     info.order = 10;
     return info;
 }

@@ -553,7 +553,7 @@ void HighAnalyzeTests::initializeCreatesNoWidgets()
     QVERIFY(tool.initialize(context, &error));
     QCOMPARE(QApplication::allWidgets().size(), before);
     QCOMPARE(tool.info().id, QStringLiteral("core-analyze-high"));
-    QCOMPARE(tool.info().title, QStringLiteral("文件分析high"));
+    QCOMPARE(tool.info().title, QStringLiteral("崩溃分析"));
 }
 
 void HighAnalyzeTests::pageRejectsInvalidFile()

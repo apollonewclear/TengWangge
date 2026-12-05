@@ -163,9 +163,9 @@ void HighFilterTests::identifierRejectsBadDataRoot()
     const tw::ToolInfo info = tool.info();
     QCOMPARE(info.id, QStringLiteral("filter-unique-high"));
     QVERIFY(!info.id.contains(QLatin1Char('_')));
-    QCOMPARE(info.title, QStringLiteral("筛选去重high"));
+    QCOMPARE(info.title, QStringLiteral("筛选去重"));
     QVERIFY(!info.summary.trimmed().isEmpty());
-    QCOMPARE(info.order, 40);
+    QCOMPARE(info.order, 35);
 
     tw::PlatformServices blocked(tw::DataPaths(QStringLiteral("/")));
     tw::ToolContext context;
@@ -801,7 +801,7 @@ void HighFilterTests::resultTableStaysVisibleInTypicalWindow()
 
     bool sawTitle = false;
     for (int i = 0; i < window.toolRail()->count(); ++i) {
-        if (window.toolRail()->item(i)->text() == QStringLiteral("筛选去重high"))
+        if (window.toolRail()->item(i)->text() == QStringLiteral("筛选去重"))
             sawTitle = true;
     }
     QVERIFY(sawTitle);

@@ -96,7 +96,10 @@ ToolInfo SysInfoTool::info() const
     info.summary = QStringLiteral("操作系统、Qt 运行时与显示环境");
     info.iconKey = QStringLiteral("environment");
     info.category = QStringLiteral("系统与诊断");
-    info.order = 30;
+    info.keywords = QStringList{QStringLiteral("bjxx"), QStringLiteral("sys"), QStringLiteral("env"),
+                                QStringLiteral("os"), QStringLiteral("qt"), QStringLiteral("系统"),
+                                QStringLiteral("环境")};
+    info.order = 90;
     return info;
 }
 

@@ -1057,10 +1057,14 @@ ToolInfo HighAnalyzeTool::info() const
 {
     ToolInfo info;
     info.id = QStringLiteral("core-analyze-high");
-    info.title = QStringLiteral("文件分析high");
+    info.title = QStringLiteral("崩溃分析");
     info.summary = QStringLiteral("查看 Linux core 文件为何停止，并写出能看懂的说明");
-    info.iconKey = QStringLiteral("status");
-    info.order = 40;
+    info.iconKey = QStringLiteral("core-analyze");
+    info.category = QStringLiteral("分析与诊断");
+    info.keywords = QStringList{QStringLiteral("bfx"), QStringLiteral("wjfx"), QStringLiteral("core"),
+                                QStringLiteral("dump"), QStringLiteral("gdb"), QStringLiteral("crash"),
+                                QStringLiteral("文件分析"), QStringLiteral("核心转储")};
+    info.order = 30;
     return info;
 }
 

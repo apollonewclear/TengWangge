@@ -284,7 +284,7 @@ void EditorTests::toolRegistersWithoutCreatingWidgets()
 
     ParamCheckHighTool probe;
     QCOMPARE(probe.info().id, QStringLiteral("param-check-high"));
-    QCOMPARE(probe.info().title, QStringLiteral("参数检查high"));
+    QCOMPARE(probe.info().title, QStringLiteral("参数检查"));
     ToolContext context;
     context.info = probe.info();
     context.services = fixture.services;
@@ -295,7 +295,7 @@ void EditorTests::toolRegistersWithoutCreatingWidgets()
     auto pages = probe.createPages();
     QCOMPARE(pages.size(), 1);
     QCOMPARE(pages.at(0).info.id, QStringLiteral("editor"));
-    QCOMPARE(pages.at(0).info.title, QStringLiteral("参数检查high"));
+    QCOMPARE(pages.at(0).info.title, QStringLiteral("参数检查"));
     QVERIFY(pages.at(0).widget != nullptr);
     delete pages.at(0).widget;
 

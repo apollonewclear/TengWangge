@@ -786,10 +786,10 @@ void ConfigRulesDialog::importCsv()
     rebuildTable();
     if (!m_rules.isEmpty())
         loadRuleIntoForm(m_rules.size() - 1);
-    QMessageBox::information(this, QStringLiteral("导入完成"),
-                             QStringLiteral("成功导入 %1 条配置修改规则（解码方式：%2）。")
-                                 .arg(imported)
-                                 .arg(detectedEnc.isEmpty() ? QStringLiteral("UTF-8") : detectedEnc));
+    ui::showToast(this, ui::ToastTone::Success,
+                  QStringLiteral("成功导入 %1 条配置修改规则（解码方式：%2）")
+                      .arg(imported)
+                      .arg(detectedEnc.isEmpty() ? QStringLiteral("UTF-8") : detectedEnc));
 }
 
 void ConfigRulesDialog::exportCsv()
@@ -1376,18 +1376,18 @@ void AllConfigsDialog::importMasterCsv()
         populateTable(merged);
     }
 
-    QMessageBox::information(this, QStringLiteral("导入成功"),
-                             QStringLiteral("已%1 %2 条配置修改规则到总表，点击「保存并同步到方案」即可生效。")
-                                 .arg(replaceAll ? QStringLiteral("替换导入") : QStringLiteral("合并导入"))
-                                 .arg(imported.size()));
+    ui::showToast(this, ui::ToastTone::Success,
+                  QStringLiteral("已%1 %2 条配置修改规则到总表，点击「保存并同步到方案」即可生效")
+                      .arg(replaceAll ? QStringLiteral("替换导入") : QStringLiteral("合并导入"))
+                      .arg(imported.size()));
 }
 
 void AllConfigsDialog::exportMasterCsv()
 {
     const QVector<dep::MasterConfigRow> currentRows = this->rows();
     if (currentRows.isEmpty()) {
-        QMessageBox::information(this, QStringLiteral("导出总配置 CSV"),
-                                 QStringLiteral("当前总表为空，可先新增配置行或点击「导出模板 CSV」生成示例。"));
+        ui::showToast(this, ui::ToastTone::Info,
+                      QStringLiteral("当前总表为空，可先新增配置行或点击「导出模板 CSV」生成示例"));
         return;
     }
     const QString path = QFileDialog::getSaveFileName(
@@ -1404,9 +1404,9 @@ void AllConfigsDialog::exportMasterCsv()
         QMessageBox::warning(this, QStringLiteral("导出失败"), err);
         return;
     }
-    QMessageBox::information(this, QStringLiteral("导出成功"),
-                             QStringLiteral("已一键导出 %1 条配置修改规则至：\n%2（编码：%3）")
-                                 .arg(currentRows.size()).arg(path, enc));
+    ui::showToast(this, ui::ToastTone::Success,
+                  QStringLiteral("已导出 %1 条配置修改规则（编码：%2）至 %3")
+                      .arg(currentRows.size()).arg(enc, path), 3600);
 }
 
 void AllConfigsDialog::exportTemplateCsv()
@@ -1425,8 +1425,8 @@ void AllConfigsDialog::exportTemplateCsv()
         QMessageBox::warning(this, QStringLiteral("导出模板失败"), err);
         return;
     }
-    QMessageBox::information(this, QStringLiteral("模板已导出"),
-                             QStringLiteral("已导出包含 INI / CONF / Hosts / XML / 注释示例的总配置模板：\n%1\n用 Excel/WPS 编辑后即可点击「一键导入总 CSV」。").arg(path));
+    ui::showToast(this, ui::ToastTone::Success,
+                  QStringLiteral("已导出总配置模板至 %1，用 Excel/WPS 编辑后即可一键导入").arg(path), 3600);
 }
 
 // ============================================================================

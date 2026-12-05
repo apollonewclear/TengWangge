@@ -2,15 +2,231 @@
 
 #include "shell/theme.h"
 
+#include <QFile>
 #include <QFont>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
 #include <QPixmapCache>
 #include <QPolygonF>
+#include <QRegularExpression>
+#include <QXmlStreamReader>
+
+static void initIconResources()
+{
+    Q_INIT_RESOURCE(tengwangge_shell);
+}
 
 namespace tw {
 namespace {
+
+QVector<qreal> parseNumbers(const QString &text)
+{
+    static const QRegularExpression re(QStringLiteral("[-+]?(?:\\d*\\.\\d+|\\d+)(?:[eE][-+]?\\d+)?"));
+    QVector<qreal> nums;
+    auto it = re.globalMatch(text);
+    while (it.hasNext())
+        nums.append(it.next().captured(0).toDouble());
+    return nums;
+}
+
+QPainterPath parseSvgPath(const QString &d)
+{
+    QPainterPath path;
+    static const QRegularExpression tokenRe(
+        QStringLiteral("([MmLlHhVvCcQqZz])|([-+]?(?:\\d*\\.\\d+|\\d+)(?:[eE][-+]?\\d+)?)"));
+    auto it = tokenRe.globalMatch(d);
+    QStringList tokens;
+    while (it.hasNext())
+        tokens.append(it.next().captured(0));
+
+    int idx = 0;
+    QChar cmd;
+    QPointF cur(0.0, 0.0);
+    QPointF start(0.0, 0.0);
+
+    auto hasNum = [&]() -> bool {
+        return idx < tokens.size() && !tokens.at(idx).isEmpty() && !tokens.at(idx).at(0).isLetter();
+    };
+    auto nextNum = [&]() -> qreal {
+        return hasNum() ? tokens.at(idx++).toDouble() : 0.0;
+    };
+
+    while (idx < tokens.size()) {
+        if (tokens.at(idx).at(0).isLetter()) {
+            cmd = tokens.at(idx++).at(0);
+        } else if (cmd.isNull()) {
+            ++idx;
+            continue;
+        }
+        const bool rel = cmd.isLower();
+        const QChar up = cmd.toUpper();
+
+        if (up == QLatin1Char('Z')) {
+            path.closeSubpath();
+            cur = start;
+            cmd = QChar();
+        } else if (up == QLatin1Char('M')) {
+            const qreal x = nextNum();
+            const qreal y = nextNum();
+            cur = rel ? QPointF(cur.x() + x, cur.y() + y) : QPointF(x, y);
+            start = cur;
+            path.moveTo(cur);
+            cmd = rel ? QLatin1Char('l') : QLatin1Char('L');
+        } else if (up == QLatin1Char('L')) {
+            const qreal x = nextNum();
+            const qreal y = nextNum();
+            cur = rel ? QPointF(cur.x() + x, cur.y() + y) : QPointF(x, y);
+            path.lineTo(cur);
+        } else if (up == QLatin1Char('H')) {
+            const qreal x = nextNum();
+            cur.setX(rel ? cur.x() + x : x);
+            path.lineTo(cur);
+        } else if (up == QLatin1Char('V')) {
+            const qreal y = nextNum();
+            cur.setY(rel ? cur.y() + y : y);
+            path.lineTo(cur);
+        } else if (up == QLatin1Char('C')) {
+            const qreal x1 = nextNum(), y1 = nextNum();
+            const qreal x2 = nextNum(), y2 = nextNum();
+            const qreal x = nextNum(), y = nextNum();
+            const QPointF c1 = rel ? QPointF(cur.x() + x1, cur.y() + y1) : QPointF(x1, y1);
+            const QPointF c2 = rel ? QPointF(cur.x() + x2, cur.y() + y2) : QPointF(x2, y2);
+            const QPointF end = rel ? QPointF(cur.x() + x, cur.y() + y) : QPointF(x, y);
+            path.cubicTo(c1, c2, end);
+            cur = end;
+        } else if (up == QLatin1Char('Q')) {
+            const qreal x1 = nextNum(), y1 = nextNum();
+            const qreal x = nextNum(), y = nextNum();
+            const QPointF c1 = rel ? QPointF(cur.x() + x1, cur.y() + y1) : QPointF(x1, y1);
+            const QPointF end = rel ? QPointF(cur.x() + x, cur.y() + y) : QPointF(x, y);
+            path.quadTo(c1, end);
+            cur = end;
+        } else {
+            ++idx;
+        }
+    }
+    return path;
+}
+
+// 零依赖 SVG 矢量图标渲染引擎（基于 Qt5::Core QXmlStreamReader）：
+// 优先加载 :/tengwangge/icons/<key>.svg，支持主题色与多语义双色自动着色。
+bool tryDrawSvgResource(QPainter &painter, const QString &key, int size,
+                        const QColor &color, const QColor &accent)
+{
+    initIconResources();
+    QFile file(QStringLiteral(":/tengwangge/icons/%1.svg").arg(key));
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+
+    const Theme &theme = Theme::workbench();
+    const bool dual = accent.isValid() && accent != color;
+    const QColor secondary = dual ? accent : color;
+    const QColor emerald = dual ? theme.emerald : color;
+    const QColor teal = dual ? theme.teal : color;
+    const QColor danger = dual ? theme.danger : color;
+
+    auto toneColor = [&](const QString &tone) -> QColor {
+        if (tone == QLatin1String("accent"))
+            return secondary;
+        if (tone == QLatin1String("emerald"))
+            return emerald;
+        if (tone == QLatin1String("teal"))
+            return teal;
+        if (tone == QLatin1String("danger"))
+            return danger;
+        return color;
+    };
+
+    qreal vbW = 24.0;
+    qreal vbH = 24.0;
+    qreal defaultStrokeWidth = 1.85;
+
+    QXmlStreamReader xml(&file);
+    bool scaled = false;
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    while (!xml.atEnd()) {
+        if (xml.readNext() != QXmlStreamReader::StartElement)
+            continue;
+        const QStringRef tag = xml.name();
+        const QXmlStreamAttributes attrs = xml.attributes();
+
+        if (tag == QLatin1String("svg")) {
+            const QVector<qreal> vb = parseNumbers(attrs.value(QStringLiteral("viewBox")).toString());
+            if (vb.size() == 4 && vb[2] > 0.0 && vb[3] > 0.0) {
+                vbW = vb[2];
+                vbH = vb[3];
+            }
+            if (attrs.hasAttribute(QStringLiteral("stroke-width"))) {
+                const qreal sw = attrs.value(QStringLiteral("stroke-width")).toDouble();
+                if (sw > 0.0)
+                    defaultStrokeWidth = sw;
+            }
+            painter.scale(size / vbW, size / vbH);
+            scaled = true;
+            continue;
+        }
+        if (!scaled) {
+            painter.scale(size / vbW, size / vbH);
+            scaled = true;
+        }
+
+        const QColor c = toneColor(attrs.value(QStringLiteral("data-tone")).toString());
+        const qreal sw = attrs.hasAttribute(QStringLiteral("stroke-width"))
+            ? attrs.value(QStringLiteral("stroke-width")).toDouble()
+            : defaultStrokeWidth;
+        const QString fillAttr = attrs.value(QStringLiteral("fill")).toString();
+        const bool filled = !fillAttr.isEmpty() && fillAttr != QLatin1String("none");
+
+        painter.setPen(QPen(c, sw > 0.0 ? sw : defaultStrokeWidth,
+                            Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.setBrush(filled ? QBrush(c) : Qt::NoBrush);
+
+        if (tag == QLatin1String("rect")) {
+            const qreal x = attrs.value(QStringLiteral("x")).toDouble();
+            const qreal y = attrs.value(QStringLiteral("y")).toDouble();
+            const qreal w = attrs.value(QStringLiteral("width")).toDouble();
+            const qreal h = attrs.value(QStringLiteral("height")).toDouble();
+            const qreal rx = attrs.value(QStringLiteral("rx")).toDouble();
+            if (rx > 0.0)
+                painter.drawRoundedRect(QRectF(x, y, w, h), rx, rx);
+            else
+                painter.drawRect(QRectF(x, y, w, h));
+        } else if (tag == QLatin1String("circle")) {
+            const qreal cx = attrs.value(QStringLiteral("cx")).toDouble();
+            const qreal cy = attrs.value(QStringLiteral("cy")).toDouble();
+            const qreal r = attrs.value(QStringLiteral("r")).toDouble();
+            painter.drawEllipse(QPointF(cx, cy), r, r);
+        } else if (tag == QLatin1String("ellipse")) {
+            const qreal cx = attrs.value(QStringLiteral("cx")).toDouble();
+            const qreal cy = attrs.value(QStringLiteral("cy")).toDouble();
+            const qreal rx = attrs.value(QStringLiteral("rx")).toDouble();
+            const qreal ry = attrs.value(QStringLiteral("ry")).toDouble();
+            painter.drawEllipse(QPointF(cx, cy), rx, ry);
+        } else if (tag == QLatin1String("line")) {
+            painter.drawLine(QPointF(attrs.value(QStringLiteral("x1")).toDouble(),
+                                     attrs.value(QStringLiteral("y1")).toDouble()),
+                             QPointF(attrs.value(QStringLiteral("x2")).toDouble(),
+                                     attrs.value(QStringLiteral("y2")).toDouble()));
+        } else if (tag == QLatin1String("polyline") || tag == QLatin1String("polygon")) {
+            const QVector<qreal> pts = parseNumbers(attrs.value(QStringLiteral("points")).toString());
+            QPolygonF poly;
+            for (int i = 0; i + 1 < pts.size(); i += 2)
+                poly << QPointF(pts[i], pts[i + 1]);
+            if (tag == QLatin1String("polygon"))
+                painter.drawPolygon(poly);
+            else
+                painter.drawPolyline(poly);
+        } else if (tag == QLatin1String("path")) {
+            painter.drawPath(parseSvgPath(attrs.value(QStringLiteral("d")).toString()));
+        }
+    }
+
+    painter.restore();
+    return !xml.hasError();
+}
 
 // 在 32x32 高精度逻辑坐标里绘制工业软件双色/多色矢量图标（兼容单色模式与任意尺寸缩放）。
 void drawGlyph32(QPainter &p, const QString &key, const QColor &color, const QColor &accent)
@@ -334,8 +550,10 @@ QPixmap IconFactory::pixmap(const QString &key, int size, const QColor &color,
 
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.scale(size / 32.0, size / 32.0);
-    drawGlyph32(painter, key, color, effectiveAccent);
+    if (!tryDrawSvgResource(painter, key, size, color, effectiveAccent)) {
+        painter.scale(size / 32.0, size / 32.0);
+        drawGlyph32(painter, key, color, effectiveAccent);
+    }
     painter.end();
 
     QPixmapCache::insert(cacheKey, pixmap);
@@ -363,16 +581,8 @@ QIcon IconFactory::appIcon()
 {
     const Theme &theme = Theme::workbench();
     QIcon icon;
-    for (int sz : {16, 24, 32, 48, 64}) {
-        QPixmap px(sz, sz);
-        px.fill(Qt::transparent);
-        QPainter p(&px);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.scale(sz / 32.0, sz / 32.0);
-        drawGlyph32(p, QStringLiteral("overview"), theme.primary, theme.accent);
-        p.end();
-        icon.addPixmap(px);
-    }
+    for (int sz : {16, 24, 32, 48, 64})
+        icon.addPixmap(pixmap(QStringLiteral("overview"), sz, theme.primary, 1.0, theme.accent));
     return icon;
 }
 

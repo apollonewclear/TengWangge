@@ -94,6 +94,6 @@ cd TengWangge-1.1.0-kylin-<arch>
 
 | 产物 | 架构 | SHA-256 | 验证状态 |
 | --- | --- | --- | --- |
-| `TengWangge-1.1.0-kylin-x86_64.tar.gz` | x86_64（全量，31 MB） | `82e5a30e74953889c3e542b352e81d262ae3220b7940ded3b156af46f2f3a3fb` | KylinSec 3.5 双模式 + `fcitx-qt5` + `libQt5Concurrent` + 9 大模块 + 全量 CTest（6/6）通过 |
-| `TengWangge-1.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量，968 KB） | `49647ff81b167abc4c345151cf0f17f5de4fce86a960effc22168df02d9fec95` | KylinSec 3.5 系统 Qt5 实测通过 |
-| `TengWangge-1.1.0-kylin-aarch64.tar.gz` | ARM64（全量，38 MB） | `4b98a4a0ed2ed76dfd1cec209894808a3ec0f105ee21380c1ab3c44063d6d02b` | openEuler 22.03 ARM64 + `fcitx-qt5` + `share/showcase` + 6/6 CTest + 0 missing libs 通过 |
+| `TengWangge-1.1.0-kylin-x86_64.tar.gz` | x86_64（全量，31 MB） | `264faf95818cc6a7eac801e9f25085f6fd3082910a9379aa89210c7a27a44a0a` | KylinSec 3.5 双模式 + `fcitx-qt5` + `libQt5Concurrent` + 零依赖 SVG 图标 + 6/6 CTest 通过 |
+| `TengWangge-1.1.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量，968 KB） | `bb158d60f30cfd7f569f82f99058828d315d76454e7b1b577fc238876d818611` | KylinSec 3.5 系统 Qt5 实测通过 |
+| `TengWangge-1.1.0-kylin-aarch64.tar.gz` | ARM64（全量，38 MB） | `58f20cb9f43a5d1855259723a0752e87b8e78db1e54bb2bee3cd34ab638333ec` | openEuler 22.03 ARM64 + `fcitx-qt5` + `share/showcase` + 6/6 CTest + 0 missing libs 通过 |

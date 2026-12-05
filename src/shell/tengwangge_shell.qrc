@@ -1,5 +1,19 @@
 <RCC>
     <qresource prefix="/tengwangge">
         <file alias="theme.qss">resources/theme.qss</file>
+        <file alias="icons/overview.svg">resources/icons/overview.svg</file>
+        <file alias="icons/showcase.svg">resources/icons/showcase.svg</file>
+        <file alias="icons/compare.svg">resources/icons/compare.svg</file>
+        <file alias="icons/deploy.svg">resources/icons/deploy.svg</file>
+        <file alias="icons/core-analyze.svg">resources/icons/core-analyze.svg</file>
+        <file alias="icons/filter-unique.svg">resources/icons/filter-unique.svg</file>
+        <file alias="icons/param-check.svg">resources/icons/param-check.svg</file>
+        <file alias="icons/task.svg">resources/icons/task.svg</file>
+        <file alias="icons/environment.svg">resources/icons/environment.svg</file>
+        <file alias="icons/hub.svg">resources/icons/hub.svg</file>
+        <file alias="icons/check-circle.svg">resources/icons/check-circle.svg</file>
+        <file alias="icons/alert-triangle.svg">resources/icons/alert-triangle.svg</file>
+        <file alias="icons/x-circle.svg">resources/icons/x-circle.svg</file>
+        <file alias="icons/info-circle.svg">resources/icons/info-circle.svg</file>
     </qresource>
 </RCC>

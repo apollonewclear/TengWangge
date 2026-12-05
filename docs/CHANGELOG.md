@@ -4,6 +4,30 @@
 
 ---
 
+## 2026-12-05 · UI 与扩展基建升级（Phase 1：零依赖 SVG 图标引擎 + 模块元数据与拼音检索 + Toast/InfoBar/EmptyState）
+
+**主题**：面向未来 20+ 工具模块扩展，重构图标系统、统一 9 模块元数据规范、升级 `Ctrl+K` 拼音首字母检索，并补齐共用非阻塞通知与空状态组件库
+
+### 主要改动
+1. **零依赖 SVG 矢量图标引擎**（`src/shell/icon_factory.cpp`、`src/shell/resources/icons/*.svg`、`tengwangge_shell.qrc`）
+   - 基于 `Qt5::Core` 内置 `QXmlStreamReader` 实现零外部依赖 SVG 渲染引擎，支持双色/多语义动态着色与高分屏缓存；
+   - 新增 14 个独立 `.svg` 图标资源（9 大模块一工具一图标 + 5 个语义状态图标），彻底解决原 `high` 三模块复用同一图标的问题，后续新增工具只需放入 `.svg` 资源即可。
+2. **统一 9 模块元数据与 `Ctrl+K` 拼音首字母检索**（`src/core/tool_info.h`、`quick_launcher.cpp`、`tool_hub_view.cpp` 及 9 个工具）
+   - `ToolInfo` 扩展 `keywords`、`defaultPinned` 与多词 `matchesQuery()`；
+   - 清理 `high` 临时后缀为正式产品名（`崩溃分析`、`筛选去重`、`参数检查`，保留 `id` 不变兼容数据目录），补齐分类与拼音首字母关键词（如 `wjdb`、`ptbs`、`bfx`、`sxqz`、`csjc`）。
+3. **共用 UI 组件库与按钮层级强化**（`src/shell/page_chrome.{h,cpp}`、`src/shell/resources/theme.qss`、`config_rules_dialog.cpp`）
+   - 新增 `ui::showToast()` 非阻塞通知条、`ui::makeInfoBar()` 内联提示条与 `ui::makeEmptyState()` 居中空状态引导卡；
+   - 强化 `QPushButton[role="primary"]` 视觉层级，并将 `config_rules_dialog.cpp` 中高频非破坏性成功提示替换为非阻塞 Toast。
+4. **全量验证**（`tests/ui_tests.cpp`）
+   - 新增 `phase1_svgIconsPinyinSearchAndToastComponents` 单测，麒麟 `x86_64` 与 `ARM64` 均 6/6 CTest 100% 通过。
+
+### 双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-1.1.0-kylin-x86_64.tar.gz`（SHA-256: `264faf95818cc6a7eac801e9f25085f6fd3082910a9379aa89210c7a27a44a0a`）
+- `TengWangge-1.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `bb158d60f30cfd7f569f82f99058828d315d76454e7b1b577fc238876d818611`）
+- `TengWangge-1.1.0-kylin-aarch64.tar.gz`（SHA-256: `58f20cb9f43a5d1855259723a0752e87b8e78db1e54bb2bee3cd34ab638333ec`）
+
+---
+
 ## 2026-12-05 · 里程碑版本发布：`tengwangge_v1.1`（`v1.1.0` 正式版）
 
 **主题**：在 `tengwangge_v1.0` 基础上合入 3 个 `high` 版专业工具（共 **9 大内置模块**、**6 项 CTest** 100% 通过），清理全部历史分支并全量审计代码、构建脚本、RPM 规格与全部 Markdown 文档，正式升级版本号至 **`1.1.0`** 并打 Git 发行标签 **`tengwangge_v1.1`**

@@ -11,10 +11,14 @@ ToolInfo HighFilterTool::info() const
 {
     ToolInfo info;
     info.id = QStringLiteral("filter-unique-high");
-    info.title = QStringLiteral("筛选去重high");
+    info.title = QStringLiteral("筛选去重");
     info.summary = QStringLiteral("按名单对目录做不区分大小写的子串筛选，确认后才删除");
-    info.iconKey = QStringLiteral("status");
-    info.order = 40;
+    info.iconKey = QStringLiteral("filter-unique");
+    info.category = QStringLiteral("文件与对比");
+    info.keywords = QStringList{QStringLiteral("sxqz"), QStringLiteral("filter"), QStringLiteral("unique"),
+                                QStringLiteral("dedup"), QStringLiteral("clean"), QStringLiteral("过滤"),
+                                QStringLiteral("去重")};
+    info.order = 35;
     return info;
 }
 

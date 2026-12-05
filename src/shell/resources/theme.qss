@@ -378,14 +378,50 @@ QPushButton:checked {
 QPushButton:focus { border: 1px solid @primary@; }
 QPushButton:disabled { color: @disabledText@; background: @panelAlt@; border-color: @borderSoft@; }
 QPushButton[role="primary"] {
-    background: @panel@; color: @text@; border-color: @border@;
+    background: @primary@; color: @panel@; border-color: @primary@; font-weight: 600;
 }
-QPushButton[role="primary"]:hover { background: @chromeHover@; border-color: @primary@; }
+QPushButton[role="primary"]:hover { background: @primaryHover@; border-color: @primaryHover@; }
+QPushButton[role="primary"]:disabled {
+    background: @panelAlt@; color: @disabledText@; border-color: @borderSoft@; font-weight: 400;
+}
 QPushButton[role="teal"] {
     background: @teal@; color: @panel@; border-color: @teal@; font-weight: 600;
 }
 QPushButton[role="danger"] { color: @text@; border-color: @border@; background: @panel@; }
 QPushButton[role="danger"]:hover { background: @dangerSoft@; border-color: @danger@; color: @danger@; }
+
+QFrame[role="toast"] {
+    background: @panel@;
+    border: 1px solid @border@;
+    border-left: 3px solid @primary@;
+    border-radius: 6px;
+}
+QFrame[role="toast"][tone="success"] { border-left-color: @emerald@; }
+QFrame[role="toast"][tone="warning"] { border-left-color: @accent@; }
+QFrame[role="toast"][tone="error"] { border-left-color: @danger@; }
+QLabel[role="toastText"] { color: @text@; font-size: 12px; }
+QToolButton[role="toastClose"] {
+    background: transparent; border: none; color: @textMuted@; font-size: 14px; padding: 0 4px;
+}
+QToolButton[role="toastClose"]:hover { color: @text@; }
+
+QFrame[role="infoBar"] {
+    background: @selectionSoft@;
+    border: 1px solid @chromeSelectedBorder@;
+    border-radius: 5px;
+}
+QFrame[role="infoBar"][tone="success"] { background: #edf8f2; border-color: #a8dfc0; }
+QFrame[role="infoBar"][tone="warning"] { background: @lockBg@; border-color: @lockBorder@; }
+QFrame[role="infoBar"][tone="error"] { background: @dangerSoft@; border-color: #f3b8b5; }
+QLabel[role="infoBarText"] { color: @text@; font-size: 12px; }
+
+QFrame[role="emptyState"] {
+    background: @panel@;
+    border: 1px dashed @border@;
+    border-radius: 8px;
+}
+QLabel[role="emptyStateTitle"] { color: @text@; font-size: 14px; font-weight: 600; }
+QLabel[role="emptyStateDesc"] { color: @textMuted@; font-size: 12px; }
 
 QLineEdit, QSpinBox, QComboBox, QTextEdit {
     background: @panel@; border: 1px solid @border@; border-radius: 3px;

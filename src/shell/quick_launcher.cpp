@@ -26,7 +26,7 @@ QuickLauncherDialog::QuickLauncherDialog(QWidget *parent)
 
     m_query = new QLineEdit;
     m_query->setObjectName(QStringLiteral("quickLauncherInput"));
-    m_query->setPlaceholderText(QStringLiteral("输入工具名称、编码、分类或简介，↑↓ 选择，回车直达..."));
+    m_query->setPlaceholderText(QStringLiteral("输入名称、拼音首字母(如 wjdb/ptbs)、英文别名或分类，↑↓ 选择，回车直达..."));
     m_query->setClearButtonEnabled(true);
     m_query->setAccessibleName(QStringLiteral("快速搜索工具"));
     m_query->installEventFilter(this);
@@ -96,14 +96,8 @@ void QuickLauncherDialog::rebuildList()
     for (int i = 0; i < m_tools.size(); ++i) {
         const ToolInfo &info = m_tools.at(i);
         const bool avail = (i < m_available.size()) ? m_available.at(i) : true;
-        if (!kw.isEmpty()) {
-            const bool hit = info.title.contains(kw, Qt::CaseInsensitive)
-                          || info.id.contains(kw, Qt::CaseInsensitive)
-                          || info.summary.contains(kw, Qt::CaseInsensitive)
-                          || info.effectiveCategory().contains(kw, Qt::CaseInsensitive);
-            if (!hit)
-                continue;
-        }
+        if (!info.matchesQuery(kw))
+            continue;
         const QString text = QStringLiteral("[%1]  %2  (%3)  —  %4")
                                  .arg(info.effectiveCategory(),
                                       info.title,

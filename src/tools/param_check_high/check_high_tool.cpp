@@ -9,10 +9,14 @@ ToolInfo ParamCheckHighTool::info() const
     ToolInfo info;
     // 标识会进入目录名。平台只接受小写字母、数字，以及用 . 或 - 分段。
     info.id = QStringLiteral("param-check-high");
-    info.title = QStringLiteral("参数检查high");
+    info.title = QStringLiteral("参数检查");
     info.summary = QStringLiteral("左右对照检查并修改 JSON、XML、INI 参数文件");
-    info.iconKey = QStringLiteral("status");
-    info.order = 41;
+    info.iconKey = QStringLiteral("param-check");
+    info.category = QStringLiteral("配置与参数");
+    info.keywords = QStringList{QStringLiteral("csjc"), QStringLiteral("param"), QStringLiteral("json"),
+                                QStringLiteral("xml"), QStringLiteral("ini"), QStringLiteral("check"),
+                                QStringLiteral("参数"), QStringLiteral("配置")};
+    info.order = 40;
     return info;
 }
 
@@ -34,8 +38,8 @@ QVector<ToolPage> ParamCheckHighTool::createPages()
     m_page = page;
 
     QVector<ToolPage> pages;
-    pages.append({PageInfo{QStringLiteral("editor"), QStringLiteral("参数检查high"),
-                           QStringLiteral("查看并修改参数文件"), QStringLiteral("status")},
+    pages.append({PageInfo{QStringLiteral("editor"), QStringLiteral("参数检查"),
+                           QStringLiteral("查看并修改参数文件"), QStringLiteral("param-check")},
                   page});
     return pages;
 }

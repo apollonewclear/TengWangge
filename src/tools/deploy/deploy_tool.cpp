@@ -16,7 +16,10 @@ ToolInfo DeployTool::info() const
     info.summary = QStringLiteral("可配置化软件平台部署：解压/目录拷贝/文件拷贝编排、可视化全量与单步执行及覆盖推演 MD5 校验");
     info.iconKey = QStringLiteral("deploy");
     info.category = QStringLiteral("部署运维");
-    info.order = 18;
+    info.keywords = QStringList{QStringLiteral("ptbs"), QStringLiteral("release"), QStringLiteral("config"),
+                                QStringLiteral("xml"), QStringLiteral("sql"), QStringLiteral("dm8"),
+                                QStringLiteral("disql"), QStringLiteral("发布"), QStringLiteral("配置")};
+    info.order = 25;
     return info;
 }
 

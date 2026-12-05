@@ -250,6 +250,7 @@ private slots:
     void window_unavailableToolShowsReasonAndIsSelectable();
     void window_emptyRegistryDoesNotCrash();
     void window_toolHubAndQuickLauncherScaleTo20Tools();
+    void phase1_svgIconsPinyinSearchAndToastComponents();
 
     // ---- 导航锁 ----
     void lock_blocksToolAndPageNavigation();
@@ -2863,6 +2864,79 @@ void UiTests::deploy_uiWorkflowAndScreenshots()
     QCOMPARE(depTool->verifyPage()->result().mismatchCount, 0);
     QCOMPARE(depTool->verifyPage()->result().overriddenCount, 3);
     shot(&window, QStringLiteral("deploy-verify"));
+}
+
+void UiTests::phase1_svgIconsPinyinSearchAndToastComponents()
+{
+    ToolRegistry reg;
+    QString err;
+    QVERIFY2(registerBuiltinTools(reg, &err), qPrintable(err));
+    QCOMPARE(reg.count(), 9);
+
+    QSet<QString> iconKeys;
+    QVector<ToolInfo> infos;
+    QVector<bool> avail;
+    const Theme &theme = Theme::workbench();
+
+    for (int i = 0; i < reg.count(); ++i) {
+        const ToolInfo info = reg.at(i)->info();
+        QVERIFY(!info.category.trimmed().isEmpty());
+        QVERIFY(!info.keywords.isEmpty());
+        QVERIFY2(!iconKeys.contains(info.iconKey),
+                 qPrintable(QStringLiteral("Duplicate iconKey: %1").arg(info.iconKey)));
+        iconKeys.insert(info.iconKey);
+
+        const QPixmap px = IconFactory::pixmap(info.iconKey, 30, theme.primary, 2.0, theme.accent);
+        QVERIFY(!px.isNull());
+        QVERIFY(px.width() > 0 && px.height() > 0);
+        infos.append(info);
+        avail.append(true);
+    }
+
+    // 确认三个新增工具的 SVG 图标像素互不相同（彻底解决撞车）
+    const QImage imgCore = IconFactory::pixmap(QStringLiteral("core-analyze"), 32, theme.primary, 1.0, theme.accent).toImage();
+    const QImage imgFilter = IconFactory::pixmap(QStringLiteral("filter-unique"), 32, theme.primary, 1.0, theme.accent).toImage();
+    const QImage imgParam = IconFactory::pixmap(QStringLiteral("param-check"), 32, theme.primary, 1.0, theme.accent).toImage();
+    QVERIFY(imgCore != imgFilter);
+    QVERIFY(imgCore != imgParam);
+    QVERIFY(imgFilter != imgParam);
+
+    // 验证 Ctrl+K 拼音首字母与英文别名检索
+    QuickLauncherDialog launcher;
+    launcher.setTools(infos, avail);
+    launcher.setQuery(QStringLiteral("wjdb"));
+    QCOMPARE(launcher.matchedCount(), 1);
+    launcher.setQuery(QStringLiteral("ptbs"));
+    QCOMPARE(launcher.matchedCount(), 1);
+    launcher.setQuery(QStringLiteral("bfx"));
+    QCOMPARE(launcher.matchedCount(), 1);
+    launcher.setQuery(QStringLiteral("sxqz"));
+    QCOMPARE(launcher.matchedCount(), 1);
+    launcher.setQuery(QStringLiteral("csjc"));
+    QCOMPARE(launcher.matchedCount(), 1);
+
+    // 验证 Toast / InfoBar / EmptyState 共用组件
+    QWidget host;
+    host.resize(800, 500);
+    host.show();
+    QFrame *toast = ui::showToast(&host, ui::ToastTone::Success, QStringLiteral("保存成功"), 500);
+    QVERIFY(toast != nullptr);
+    QVERIFY(toast->isVisible());
+    toast->close();
+
+    QScopedPointer<QFrame> bar(ui::makeInfoBar(ui::ToastTone::Warning, QStringLiteral("注意：请先备份")));
+    QVERIFY(bar != nullptr);
+
+    bool actionFired = false;
+    QScopedPointer<QFrame> empty(ui::makeEmptyState(
+        QStringLiteral("compare"), QStringLiteral("尚未加载文件"),
+        QStringLiteral("拖入文件或点击下方按钮开始"),
+        QStringLiteral("选择文件"), [&]() { actionFired = true; }));
+    QVERIFY(empty != nullptr);
+    auto *cta = empty->findChild<QPushButton *>();
+    QVERIFY(cta != nullptr);
+    cta->click();
+    QVERIFY(actionFired);
 }
 
 QTEST_MAIN(UiTests)

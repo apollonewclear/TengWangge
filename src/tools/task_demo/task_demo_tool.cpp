@@ -419,8 +419,11 @@ ToolInfo TaskDemoTool::info() const
     info.title = QStringLiteral("任务演示");
     info.summary = QStringLiteral("演示长时间任务、步骤监视与导航锁定");
     info.iconKey = QStringLiteral("task");
-    info.category = QStringLiteral("任务与运维");
-    info.order = 20;
+    info.category = QStringLiteral("系统与诊断");
+    info.keywords = QStringList{QStringLiteral("rwys"), QStringLiteral("task"), QStringLiteral("demo"),
+                                QStringLiteral("async"), QStringLiteral("任务")};
+    info.order = 80;
+    info.defaultPinned = false;
     return info;
 }
 

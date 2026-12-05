@@ -9,11 +9,15 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QPainter>
+#include <QPointer>
 #include <QPushButton>
 #include <QSplitter>
 #include <QSplitterHandle>
 #include <QStyle>
 #include <QTableWidget>
+#include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
 #include <QVariant>
 
 namespace tw {
@@ -170,6 +174,150 @@ QFrame *makeTableRow(const QStringList &columns, const QList<int> &widths,
         layout->addWidget(lbl, (i < widths.size() && widths.at(i) > 0) ? 0 : 1);
     }
     return row;
+}
+
+namespace {
+
+const char *tonePropertyName(ToastTone tone)
+{
+    switch (tone) {
+    case ToastTone::Success: return "success";
+    case ToastTone::Warning: return "warning";
+    case ToastTone::Error:   return "error";
+    case ToastTone::Info:
+    default:                 return "info";
+    }
+}
+
+QString toneIconKey(ToastTone tone)
+{
+    switch (tone) {
+    case ToastTone::Success: return QStringLiteral("check-circle");
+    case ToastTone::Warning: return QStringLiteral("alert-triangle");
+    case ToastTone::Error:   return QStringLiteral("x-circle");
+    case ToastTone::Info:
+    default:                 return QStringLiteral("info-circle");
+    }
+}
+
+} // namespace
+
+QFrame *showToast(QWidget *anchor, ToastTone tone, const QString &message, int durationMs)
+{
+    QWidget *host = anchor ? anchor->window() : nullptr;
+    if (!host)
+        return nullptr;
+
+    const Theme &theme = Theme::workbench();
+    auto *toast = new QFrame(host);
+    toast->setObjectName(QStringLiteral("twToast"));
+    toast->setProperty("role", QStringLiteral("toast"));
+    toast->setProperty("tone", QString::fromLatin1(tonePropertyName(tone)));
+    toast->setAttribute(Qt::WA_StyledBackground, true);
+    toast->setAttribute(Qt::WA_DeleteOnClose, true);
+
+    auto *lay = new QHBoxLayout(toast);
+    lay->setContentsMargins(12, 8, 8, 8);
+    lay->setSpacing(8);
+
+    auto *iconLbl = new QLabel(toast);
+    iconLbl->setFixedSize(18, 18);
+    iconLbl->setPixmap(IconFactory::pixmap(toneIconKey(tone), 18, theme.primary, 2.0, theme.accent));
+    lay->addWidget(iconLbl, 0, Qt::AlignVCenter);
+
+    auto *textLbl = makeLabel(message, "toastText", toast);
+    textLbl->setMaximumWidth(400);
+    lay->addWidget(textLbl, 1, Qt::AlignVCenter);
+
+    auto *closeBtn = new QToolButton(toast);
+    closeBtn->setProperty("role", QStringLiteral("toastClose"));
+    closeBtn->setText(QStringLiteral("×"));
+    closeBtn->setFocusPolicy(Qt::NoFocus);
+    closeBtn->setCursor(Qt::PointingHandCursor);
+    QObject::connect(closeBtn, &QToolButton::clicked, toast, &QWidget::close);
+    lay->addWidget(closeBtn, 0, Qt::AlignTop);
+
+    toast->adjustSize();
+    const int margin = 14;
+    const int yOffset = host->height() > 140 ? 78 : 12;
+    const int x = qMax(margin, host->width() - toast->width() - margin);
+    toast->move(x, yOffset);
+    toast->show();
+    toast->raise();
+
+    if (durationMs > 0) {
+        QPointer<QFrame> guard(toast);
+        QTimer::singleShot(durationMs, host, [guard]() {
+            if (guard)
+                guard->close();
+        });
+    }
+    return toast;
+}
+
+QFrame *makeInfoBar(ToastTone tone, const QString &text, QWidget *parent)
+{
+    const Theme &theme = Theme::workbench();
+    auto *bar = new QFrame(parent);
+    bar->setProperty("role", QStringLiteral("infoBar"));
+    bar->setProperty("tone", QString::fromLatin1(tonePropertyName(tone)));
+    bar->setAttribute(Qt::WA_StyledBackground, true);
+
+    auto *lay = new QHBoxLayout(bar);
+    lay->setContentsMargins(10, 6, 10, 6);
+    lay->setSpacing(8);
+
+    auto *iconLbl = new QLabel(bar);
+    iconLbl->setFixedSize(16, 16);
+    iconLbl->setPixmap(IconFactory::pixmap(toneIconKey(tone), 16, theme.primary, 2.0, theme.accent));
+    lay->addWidget(iconLbl, 0, Qt::AlignTop);
+
+    auto *textLbl = makeLabel(text, "infoBarText", bar);
+    lay->addWidget(textLbl, 1, Qt::AlignVCenter);
+    return bar;
+}
+
+QFrame *makeEmptyState(const QString &iconKey, const QString &title, const QString &description,
+                       const QString &actionText, std::function<void()> onAction,
+                       QWidget *parent)
+{
+    const Theme &theme = Theme::workbench();
+    auto *card = new QFrame(parent);
+    card->setProperty("role", QStringLiteral("emptyState"));
+    card->setAttribute(Qt::WA_StyledBackground, true);
+
+    auto *lay = new QVBoxLayout(card);
+    lay->setContentsMargins(24, 28, 24, 28);
+    lay->setSpacing(8);
+    lay->setAlignment(Qt::AlignCenter);
+
+    if (!iconKey.isEmpty()) {
+        auto *iconLbl = new QLabel(card);
+        iconLbl->setAlignment(Qt::AlignCenter);
+        iconLbl->setPixmap(IconFactory::pixmap(iconKey, 40, theme.primary, 2.0, theme.accent));
+        lay->addWidget(iconLbl, 0, Qt::AlignHCenter);
+    }
+
+    auto *titleLbl = makeLabel(title, "emptyStateTitle", card);
+    titleLbl->setAlignment(Qt::AlignCenter);
+    lay->addWidget(titleLbl);
+
+    if (!description.isEmpty()) {
+        auto *descLbl = makeLabel(description, "emptyStateDesc", card);
+        descLbl->setAlignment(Qt::AlignCenter);
+        descLbl->setMaximumWidth(420);
+        lay->addWidget(descLbl, 0, Qt::AlignHCenter);
+    }
+
+    if (!actionText.isEmpty()) {
+        auto *btn = new QPushButton(actionText, card);
+        setRole(btn, "primary");
+        if (onAction)
+            QObject::connect(btn, &QPushButton::clicked, card, [cb = std::move(onAction)]() { cb(); });
+        lay->addSpacing(4);
+        lay->addWidget(btn, 0, Qt::AlignHCenter);
+    }
+    return card;
 }
 
 } // namespace ui

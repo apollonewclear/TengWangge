@@ -15,7 +15,10 @@ ToolInfo CompareTool::info() const
     info.summary = QStringLiteral("文件夹、文本、INI 配置对比与三方合并（参考 Beyond Compare）");
     info.iconKey = QStringLiteral("compare");
     info.category = QStringLiteral("文件与对比");
-    info.order = 15;
+    info.keywords = QStringList{QStringLiteral("wjdb"), QStringLiteral("diff"), QStringLiteral("merge"),
+                                QStringLiteral("beyond"), QStringLiteral("ini"), QStringLiteral("md5"),
+                                QStringLiteral("合并"), QStringLiteral("目录")};
+    info.order = 20;
     return info;
 }
 

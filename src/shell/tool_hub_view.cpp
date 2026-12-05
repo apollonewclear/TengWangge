@@ -292,14 +292,8 @@ void ToolHubView::rebuildCards()
         const Entry &e = m_entries.at(i);
         if (!m_selectedCategory.isEmpty() && e.info.effectiveCategory() != m_selectedCategory)
             continue;
-        if (!kw.isEmpty()) {
-            const bool hit = e.info.title.contains(kw, Qt::CaseInsensitive)
-                          || e.info.id.contains(kw, Qt::CaseInsensitive)
-                          || e.info.summary.contains(kw, Qt::CaseInsensitive)
-                          || e.info.effectiveCategory().contains(kw, Qt::CaseInsensitive);
-            if (!hit)
-                continue;
-        }
+        if (!e.info.matchesQuery(kw))
+            continue;
         m_visibleIndices.append(i);
     }
 

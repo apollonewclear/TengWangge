@@ -587,8 +587,10 @@ ToolInfo ShowcaseTool::info() const
     ti.id = QStringLiteral("showcase");
     ti.title = QStringLiteral("功能导览");
     ti.summary = QStringLiteral("全功能语音操作演示中心（7 大章节中文解说、实机截图与一键工具跳转）");
-    ti.iconKey = QStringLiteral("info");
+    ti.iconKey = QStringLiteral("showcase");
     ti.category = QStringLiteral("平台导航");
+    ti.keywords = QStringList{QStringLiteral("gndl"), QStringLiteral("tour"), QStringLiteral("demo"),
+                              QStringLiteral("audio"), QStringLiteral("语音"), QStringLiteral("演示")};
     ti.order = 15;
     return ti;
 }
