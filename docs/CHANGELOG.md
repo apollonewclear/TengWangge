@@ -4,6 +4,17 @@
 
 ---
 
+## 2026-12-05 · 版本号与标签统一对齐：`tengwangge_v1.1.1`（`v1.1.1` 正式版）
+
+**主题**：将全仓版本号（`CMakeLists.txt`、`build_arm64_bundle.sh`、`tengwangge.spec`、`build_rpm.sh`）、文档、双架构三包产物名与 Git 标签统一对齐至 **`1.1.1`**（`tengwangge_v1.1.1`），涵盖 Phase 1~3 UI/布局/双主题/SVG 图标/命令面板、深色 `QPalette` 修复、三新模块示例/示例回退对齐及文档同步
+
+### `v1.1.1` 双架构免源码正式包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-1.1.1-kylin-x86_64.tar.gz`（31 MB，SHA-256: `a64df693c321908f597c7a6d611c9176f86bd9bef48096ed4973d17d0e8b0268`）
+- `TengWangge-1.1.1-kylin-x86_64-lite.tar.gz`（1.0 MB，SHA-256: `885e9297fb9d154199131cd8239947762b88ba3e66250aa420cdf58cde76a011`）
+- `TengWangge-1.1.1-kylin-aarch64.tar.gz`（38 MB，SHA-256: `49844ea87752b6c03de407b4aad055eeb06285df8fe1b72aaf9f1f4eeca227a1`）
+
+---
+
 ## 2026-12-05 · 新并入三模块规范对齐（一键「示例」+「示例回退」+ 麒麟实机浅色/深色数据态截图核查）
 
 **主题**：将 **崩溃分析**、**筛选去重**、**参数检查** 全面对齐全平台「示例 / 示例回退」交互规范，补充自动化单测与麒麟实机数据态截图核验
