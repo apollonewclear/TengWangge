@@ -223,6 +223,10 @@ void MainWindow::buildUi()
     m_quickSearchBtn->setFocusPolicy(Qt::NoFocus);
     m_quickSearchBtn->setToolTip(QStringLiteral("快速搜索并切换任意工具模块（支持拼音首字母）(Ctrl+K)"));
 
+    m_topThemeBtn = makeCompactAction(QStringLiteral("深色"), QStringLiteral("overview"),
+                                      QStringLiteral("切换浅色工业风 / 深色护眼主题 (Ctrl+Shift+T)"), true);
+    m_topThemeBtn->setChecked(Theme::activeMode() == ThemeMode::Dark);
+    m_topThemeBtn->setText(Theme::activeMode() == ThemeMode::Dark ? QStringLiteral("浅色") : QStringLiteral("深色"));
     m_topLogBtn = makeCompactAction(QStringLiteral("日志"), QStringLiteral("log"),
                                     QStringLiteral("显示/隐藏底部消息日志 (Ctrl+L)"), true);
     m_topHelpBtn = makeCompactAction(QStringLiteral("帮助"), QStringLiteral("help"),
@@ -235,6 +239,7 @@ void MainWindow::buildUi()
     topLayout->addWidget(m_moreToolsBtn, 0, Qt::AlignVCenter);
     topLayout->addSpacing(4);
     topLayout->addWidget(m_quickSearchBtn, 0, Qt::AlignVCenter);
+    topLayout->addWidget(m_topThemeBtn, 0, Qt::AlignVCenter);
     topLayout->addWidget(m_topLogBtn, 0, Qt::AlignVCenter);
     topLayout->addWidget(m_topHelpBtn, 0, Qt::AlignVCenter);
     topLayout->addWidget(m_topExitBtn, 0, Qt::AlignVCenter);
@@ -398,6 +403,9 @@ void MainWindow::connectServices()
             });
     connect(m_status->logToggle(), &QPushButton::toggled, this,
             [this](bool on) { setLogPanelVisible(on); });
+    connect(m_topThemeBtn, &QToolButton::clicked, this, [this]() {
+        executeGlobalCommand(QStringLiteral("toggle-theme"));
+    });
     connect(m_topLogBtn, &QToolButton::toggled, this,
             [this](bool on) { setLogPanelVisible(on); });
     connect(m_topHelpBtn, &QToolButton::clicked, this, &MainWindow::showShortcutHelp);
@@ -433,6 +441,9 @@ void MainWindow::installShortcuts()
         add(QKeySequence(Qt::CTRL + Qt::Key_1 + i), [this, i] { selectTool(i); });
     add(QKeySequence(Qt::CTRL + Qt::Key_0), [this] { showToolHub(!isToolHubVisible()); });
     add(QKeySequence(Qt::CTRL + Qt::Key_B), [this] { setSidebarCollapsed(!isSidebarCollapsed()); });
+    add(QKeySequence(Qt::CTRL + Qt::SHIFT + Qt::Key_T), [this] {
+        executeGlobalCommand(QStringLiteral("toggle-theme"));
+    });
     add(QKeySequence(Qt::CTRL + Qt::Key_K), [this] { openQuickLauncher(); });
     add(QKeySequence(Qt::ALT + Qt::Key_Up), [this] { stepTool(-1); });
     add(QKeySequence(Qt::ALT + Qt::Key_Down), [this] { stepTool(+1); });
@@ -449,7 +460,8 @@ QString MainWindow::shortcutHelpText()
         "<table cellspacing='6' cellpadding='2'>"
         "<tr><td><b>Ctrl+0</b></td><td>打开 / 返回工具中心（按分类浏览全部模块）</td></tr>"
         "<tr><td><b>Ctrl+B</b></td><td>展开 / 折叠左侧工具导航栏</td></tr>"
-        "<tr><td><b>Ctrl+K</b></td><td>全局快速搜索并直达任意工具模块（支持拼音首字母）</td></tr>"
+        "<tr><td><b>Ctrl+Shift+T</b></td><td>切换浅色工业风 / 深色护眼主题</td></tr>"
+        "<tr><td><b>Ctrl+K</b></td><td>全局命令面板（搜工具/拼音首字母/切换主题与密度）</td></tr>"
         "<tr><td><b>Ctrl+1 … Ctrl+9</b></td><td>切换到第 N 个工具模块</td></tr>"
         "<tr><td><b>Alt+↑ / Alt+↓</b></td><td>上一个 / 下一个工具模块</td></tr>"
         "<tr><td><b>Ctrl+PageUp / PageDown</b></td><td>当前工具的上一页 / 下一页</td></tr>"
@@ -860,6 +872,65 @@ bool MainWindow::isToolHubVisible() const
     return m_bodyStack && m_bodyStack->currentWidget() == m_hubView;
 }
 
+void MainWindow::setAppearance(ThemeMode mode, UiDensity density)
+{
+    m_themeMode = mode;
+    m_uiDensity = density;
+    Theme::setActive(mode, density);
+    const Theme &theme = Theme::workbench();
+    setStyleSheet(theme.styleSheet());
+
+    if (m_topThemeBtn) {
+        const QSignalBlocker blocker(m_topThemeBtn);
+        m_topThemeBtn->setChecked(mode == ThemeMode::Dark);
+        m_topThemeBtn->setText(mode == ThemeMode::Dark ? QStringLiteral("浅色") : QStringLiteral("深色"));
+    }
+    if (m_rail)
+        m_rail->viewport()->update();
+    syncOpenToolTabs();
+    refreshStatus();
+}
+
+bool MainWindow::executeGlobalCommand(const QString &commandId)
+{
+    if (commandId == QLatin1String("toggle-theme")) {
+        const ThemeMode next = (m_themeMode == ThemeMode::Dark) ? ThemeMode::Light : ThemeMode::Dark;
+        setAppearance(next, m_uiDensity);
+        ui::showToast(this, ui::ToastTone::Info,
+                      next == ThemeMode::Dark ? QStringLiteral("已切换至深色护眼主题")
+                                              : QStringLiteral("已切换至经典浅色主题"),
+                      2000);
+        return true;
+    }
+    if (commandId == QLatin1String("toggle-density")) {
+        const UiDensity next = (m_uiDensity == UiDensity::Compact) ? UiDensity::Standard : UiDensity::Compact;
+        setAppearance(m_themeMode, next);
+        ui::showToast(this, ui::ToastTone::Info,
+                      next == UiDensity::Compact ? QStringLiteral("已切换至紧凑界面密度（适配 1366×768 屏）")
+                                                 : QStringLiteral("已切换至标准界面密度"),
+                      2000);
+        return true;
+    }
+    if (commandId == QLatin1String("toggle-sidebar")) {
+        setSidebarCollapsed(!isSidebarCollapsed());
+        return true;
+    }
+    if (commandId == QLatin1String("toggle-log")) {
+        setLogPanelVisible(!isLogPanelVisible());
+        return true;
+    }
+    if (commandId == QLatin1String("open-hub")) {
+        showToolHub(!isToolHubVisible());
+        return true;
+    }
+    if (commandId == QLatin1String("clear-log")) {
+        m_platform->log()->clear();
+        ui::showToast(this, ui::ToastTone::Success, QStringLiteral("已清空全部消息日志"), 1800);
+        return true;
+    }
+    return false;
+}
+
 void MainWindow::openQuickLauncher()
 {
     if (navigationLocked() || !m_host || m_host->count() == 0)
@@ -872,10 +943,57 @@ void MainWindow::openQuickLauncher()
         infos.append(m_host->info(i));
         avail.append(m_host->state(i) != ToolHost::State::Failed);
     }
+
+    QVector<QuickLauncherDialog::CommandItem> commands;
+    commands.append({QStringLiteral("toggle-theme"),
+                     m_themeMode == ThemeMode::Dark ? QStringLiteral("切换至经典浅色主题")
+                                                    : QStringLiteral("切换至深色护眼主题"),
+                     QStringLiteral("Ctrl+Shift+T · 实时切换浅色工业风与深色护眼模式"),
+                     QStringLiteral("overview"),
+                     QStringList{QStringLiteral("dark"), QStringLiteral("light"), QStringLiteral("theme"),
+                                 QStringLiteral("深色"), QStringLiteral("浅色"), QStringLiteral("主题"),
+                                 QStringLiteral("ss"), QStringLiteral("zt")}});
+    commands.append({QStringLiteral("toggle-density"),
+                     m_uiDensity == UiDensity::Compact ? QStringLiteral("切换至标准界面密度")
+                                                       : QStringLiteral("切换至紧凑界面密度"),
+                     QStringLiteral("调整行高与内边距，适配工控小屏或高分大屏"),
+                     QStringLiteral("environment"),
+                     QStringList{QStringLiteral("compact"), QStringLiteral("standard"), QStringLiteral("density"),
+                                 QStringLiteral("紧凑"), QStringLiteral("标准"), QStringLiteral("密度"),
+                                 QStringLiteral("jc"), QStringLiteral("md")}});
+    commands.append({QStringLiteral("toggle-sidebar"),
+                     isSidebarCollapsed() ? QStringLiteral("展开左侧导航栏")
+                                          : QStringLiteral("折叠左侧导航栏"),
+                     QStringLiteral("Ctrl+B · 切换 188px 展开态与 52px 极窄图标栏"),
+                     QStringLiteral("hub"),
+                     QStringList{QStringLiteral("sidebar"), QStringLiteral("collapse"),
+                                 QStringLiteral("侧栏"), QStringLiteral("折叠"), QStringLiteral("cl")}});
+    commands.append({QStringLiteral("toggle-log"),
+                     isLogPanelVisible() ? QStringLiteral("隐藏底部消息日志")
+                                         : QStringLiteral("显示底部消息日志"),
+                     QStringLiteral("Ctrl+L · 展开或收起底部消息日志框"),
+                     QStringLiteral("log"),
+                     QStringList{QStringLiteral("log"), QStringLiteral("日志"), QStringLiteral("rz")}});
+    commands.append({QStringLiteral("open-hub"),
+                     QStringLiteral("打开工具中心"),
+                     QStringLiteral("Ctrl+0 · 按分类卡片浏览全部工具模块"),
+                     QStringLiteral("hub"),
+                     QStringList{QStringLiteral("hub"), QStringLiteral("中心"), QStringLiteral("gjzx")}});
+    commands.append({QStringLiteral("clear-log"),
+                     QStringLiteral("清空消息日志"),
+                     QStringLiteral("清除当前内存中的消息日志记录"),
+                     QStringLiteral("log"),
+                     QStringList{QStringLiteral("clear"), QStringLiteral("清空"), QStringLiteral("qkrz")}});
+
     QuickLauncherDialog dlg(this);
     dlg.setTools(infos, avail);
-    if (dlg.exec() == QDialog::Accepted && dlg.selectedToolIndex() >= 0)
-        selectTool(dlg.selectedToolIndex());
+    dlg.setCommands(commands);
+    if (dlg.exec() == QDialog::Accepted) {
+        if (!dlg.selectedCommandId().isEmpty())
+            executeGlobalCommand(dlg.selectedCommandId());
+        else if (dlg.selectedToolIndex() >= 0)
+            selectTool(dlg.selectedToolIndex());
+    }
 }
 
 void MainWindow::showMoreToolsMenu()
@@ -930,6 +1048,8 @@ SessionState MainWindow::captureSessionState() const
     if (m_rail)
         state.pinnedToolIds = m_rail->pinnedToolIds();
     state.recentToolIds = m_recentToolIds;
+    state.themeMode = (m_themeMode == ThemeMode::Dark) ? QStringLiteral("dark") : QStringLiteral("light");
+    state.uiDensity = (m_uiDensity == UiDensity::Compact) ? QStringLiteral("compact") : QStringLiteral("standard");
 
     const int cur = currentToolIndex();
     if (cur >= 0 && m_host->state(cur) == ToolHost::State::Ready)
@@ -967,6 +1087,11 @@ void MainWindow::applySessionState(const SessionState &state, bool restoreGeomet
         if (m_rail)
             m_rail->setRecentToolIds(m_recentToolIds);
     }
+
+    const ThemeMode mode = (state.themeMode == QLatin1String("dark")) ? ThemeMode::Dark : ThemeMode::Light;
+    const UiDensity density = (state.uiDensity == QLatin1String("compact")) ? UiDensity::Compact : UiDensity::Standard;
+    if (!state.themeMode.isEmpty() || !state.uiDensity.isEmpty())
+        setAppearance(mode, density);
 
     if (restoreTool && !state.currentToolId.isEmpty())
         selectToolById(state.currentToolId);

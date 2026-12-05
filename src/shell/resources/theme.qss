@@ -402,13 +402,13 @@ QLabel[role="statRight"] {
     padding: 1px 7px; font-size: 12px; font-weight: 600;
 }
 QLabel[role="statMd5Ok"] {
-    background: #eaf7ef; color: @statusSuccess@;
-    border: 1px solid #b7e4c7; border-radius: 3px;
+    background: @successSoft@; color: @statusSuccess@;
+    border: 1px solid @successBorder@; border-radius: 3px;
     padding: 1px 7px; font-family: @monoFamily@; font-size: 11px; font-weight: 600;
 }
 QLabel[role="statMd5Diff"] {
     background: @dangerSoft@; color: @danger@;
-    border: 1px solid #f5c2c0; border-radius: 3px;
+    border: 1px solid @dangerBorder@; border-radius: 3px;
     padding: 1px 7px; font-family: @monoFamily@; font-size: 11px; font-weight: 600;
 }
 
@@ -438,11 +438,11 @@ QTableView, QTreeView, QTableWidget, QTreeWidget {
     font-size: 12px;
     outline: none;
 }
-QTreeView::item, QTreeWidget::item { height: 24px; padding: 1px 4px; font-size: 12px; }
+QTreeView::item, QTreeWidget::item { height: @rowHeight@px; padding: 1px 4px; font-size: 12px; }
 QTableView::item, QTableWidget::item { font-size: 12px; }
 QTreeView::item:selected, QTreeWidget::item:selected,
 QTableView::item:selected, QTableWidget::item:selected {
-    background: @primary@; color: @panel@;
+    background: @primary@; color: @onPrimary@;
 }
 QTreeView::item:hover:!selected, QTreeWidget::item:hover:!selected { background: @chromeHover@; }
 QHeaderView::section {
@@ -454,7 +454,7 @@ QHeaderView::section {
 QPushButton {
     background: @panel@; color: @text@;
     border: 1px solid @border@; border-radius: 4px;
-    padding: 3px 11px; min-height: 20px; font-size: 12px;
+    padding: @btnPadV@px 11px; min-height: 20px; font-size: 12px;
 }
 QPushButton:hover { background: @chromeHover@; border-color: @chromeSelectedBorder@; }
 QPushButton:pressed { background: @chromeSelected@; }
@@ -467,14 +467,14 @@ QPushButton:checked {
 QPushButton:focus { border: 1px solid @primary@; }
 QPushButton:disabled { color: @disabledText@; background: @panelAlt@; border-color: @borderSoft@; }
 QPushButton[role="primary"] {
-    background: @primary@; color: @panel@; border-color: @primary@; font-weight: 600;
+    background: @primary@; color: @onPrimary@; border-color: @primary@; font-weight: 600;
 }
 QPushButton[role="primary"]:hover { background: @primaryHover@; border-color: @primaryHover@; }
 QPushButton[role="primary"]:disabled {
     background: @panelAlt@; color: @disabledText@; border-color: @borderSoft@; font-weight: 400;
 }
 QPushButton[role="teal"] {
-    background: @teal@; color: @panel@; border-color: @teal@; font-weight: 600;
+    background: @teal@; color: @onPrimary@; border-color: @teal@; font-weight: 600;
 }
 QPushButton[role="danger"] { color: @text@; border-color: @border@; background: @panel@; }
 QPushButton[role="danger"]:hover { background: @dangerSoft@; border-color: @danger@; color: @danger@; }
@@ -499,9 +499,9 @@ QFrame[role="infoBar"] {
     border: 1px solid @chromeSelectedBorder@;
     border-radius: 5px;
 }
-QFrame[role="infoBar"][tone="success"] { background: #edf8f2; border-color: #a8dfc0; }
+QFrame[role="infoBar"][tone="success"] { background: @successSoft@; border-color: @successBorder@; }
 QFrame[role="infoBar"][tone="warning"] { background: @lockBg@; border-color: @lockBorder@; }
-QFrame[role="infoBar"][tone="error"] { background: @dangerSoft@; border-color: #f3b8b5; }
+QFrame[role="infoBar"][tone="error"] { background: @dangerSoft@; border-color: @dangerBorder@; }
 QLabel[role="infoBarText"] { color: @text@; font-size: 12px; }
 
 QFrame[role="emptyState"] {

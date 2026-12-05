@@ -19,6 +19,8 @@ struct SessionState
     bool hasPinnedOverride = false;
     QStringList pinnedToolIds;
     QStringList recentToolIds;
+    QString themeMode; // "light" | "dark"
+    QString uiDensity; // "standard" | "compact"
     QString currentToolId;
     QHash<QString, QString> toolPages; // toolId -> pageId
 };

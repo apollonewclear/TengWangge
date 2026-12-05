@@ -60,6 +60,13 @@ SessionState ShellConfig::load() const
             state.recentToolIds.append(id);
     }
 
+    const QString theme = settings.value(QStringLiteral("appearance/theme")).toString();
+    if (theme == QLatin1String("light") || theme == QLatin1String("dark"))
+        state.themeMode = theme;
+    const QString density = settings.value(QStringLiteral("appearance/density")).toString();
+    if (density == QLatin1String("standard") || density == QLatin1String("compact"))
+        state.uiDensity = density;
+
     const QString toolId = settings.value(QStringLiteral("navigation/currentTool")).toString();
     if (isValidIdentifier(toolId))
         state.currentToolId = toolId;
@@ -97,6 +104,10 @@ bool ShellConfig::save(const SessionState &state, QString *error) const
         settings.setValue(QStringLiteral("sidebar/pinned"), state.pinnedToolIds);
     if (!state.recentToolIds.isEmpty())
         settings.setValue(QStringLiteral("sidebar/recent"), state.recentToolIds);
+    if (!state.themeMode.isEmpty())
+        settings.setValue(QStringLiteral("appearance/theme"), state.themeMode);
+    if (!state.uiDensity.isEmpty())
+        settings.setValue(QStringLiteral("appearance/density"), state.uiDensity);
     if (isValidIdentifier(state.currentToolId))
         settings.setValue(QStringLiteral("navigation/currentTool"), state.currentToolId);
 

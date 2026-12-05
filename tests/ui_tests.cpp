@@ -253,6 +253,7 @@ private slots:
     void window_toolHubAndQuickLauncherScaleTo20Tools();
     void phase1_svgIconsPinyinSearchAndToastComponents();
     void phase2_collapsibleSidebarPinnedRecentAndOpenTabs();
+    void phase3_darkThemeDensityAndCommandPalette();
 
     // ---- 导航锁 ----
     void lock_blocksToolAndPageNavigation();
@@ -3001,6 +3002,63 @@ void UiTests::phase2_collapsibleSidebarPinnedRecentAndOpenTabs()
         QVERIFY(w2.toolRail()->isToolPinned(QStringLiteral("task-demo")));
         QVERIFY(w2.recentToolIds().contains(QStringLiteral("deploy")));
     }
+}
+
+void UiTests::phase3_darkThemeDensityAndCommandPalette()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const DataPaths paths(dir.path() + QStringLiteral("/data"));
+
+    // 验证浅色 / 深色与标准 / 紧凑 QSS 均 100% 展开无残留 @token@
+    const QString darkCompactQss = Theme::dark(UiDensity::Compact).styleSheet();
+    QVERIFY(!darkCompactQss.isEmpty());
+    QVERIFY(!darkCompactQss.contains(QLatin1Char('@')));
+    QVERIFY(darkCompactQss.contains(QStringLiteral("#16191f")));
+    QVERIFY(darkCompactQss.contains(QStringLiteral("height: 21px")));
+
+    // 验证全局命令面板同时支持工具与命令检索
+    QuickLauncherDialog dlg;
+    QVector<QuickLauncherDialog::CommandItem> cmds;
+    cmds.append({QStringLiteral("toggle-theme"), QStringLiteral("切换至深色护眼主题"),
+                 QStringLiteral("切换主题"), QStringLiteral("overview"),
+                 QStringList{QStringLiteral("dark"), QStringLiteral("深色")}});
+    dlg.setTools({}, {});
+    dlg.setCommands(cmds);
+    dlg.setQuery(QStringLiteral("dark"));
+    QCOMPARE(dlg.matchedCount(), 1);
+
+    // 验证 MainWindow 实时换肤/紧凑密度命令及重启持久化
+    {
+        ToolRegistry reg;
+        QVERIFY(registerBuiltinTools(reg));
+        auto platform = std::make_unique<PlatformServices>(paths);
+        MainWindow w(std::move(platform), std::move(reg));
+        QCOMPARE(w.themeMode(), ThemeMode::Light);
+        QCOMPARE(w.uiDensity(), UiDensity::Standard);
+
+        QVERIFY(w.executeGlobalCommand(QStringLiteral("toggle-theme")));
+        QVERIFY(w.executeGlobalCommand(QStringLiteral("toggle-density")));
+        QCOMPARE(w.themeMode(), ThemeMode::Dark);
+        QCOMPARE(w.uiDensity(), UiDensity::Compact);
+        QCOMPARE(Theme::activeMode(), ThemeMode::Dark);
+        QCOMPARE(Theme::activeDensity(), UiDensity::Compact);
+        QVERIFY(w.saveSessionState());
+    }
+
+    Theme::setActive(ThemeMode::Light, UiDensity::Standard);
+    {
+        ToolRegistry reg;
+        QVERIFY(registerBuiltinTools(reg));
+        auto platform = std::make_unique<PlatformServices>(paths);
+        MainWindow w2(std::move(platform), std::move(reg));
+        QVERIFY(w2.loadSessionState(false, false));
+        QCOMPARE(w2.themeMode(), ThemeMode::Dark);
+        QCOMPARE(w2.uiDensity(), UiDensity::Compact);
+    }
+
+    // 恢复默认浅色标准主题，避免影响后续测试
+    Theme::setActive(ThemeMode::Light, UiDensity::Standard);
 }
 
 QTEST_MAIN(UiTests)

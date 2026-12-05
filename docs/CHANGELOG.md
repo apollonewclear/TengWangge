@@ -4,6 +4,26 @@
 
 ---
 
+## 2026-12-05 · 品质与生态进阶（Phase 3：深色护眼主题 + 紧凑密度 + `Ctrl+K` 全局命令面板）
+
+**主题**：补齐商业级桌面工作台的外观与效率体验——实时双主题/双密度切换、全局命令面板及完整会话持久化
+
+### 主要改动
+1. **双主题（浅色工业风 / 深色护眼模式）与双密度（标准 / 紧凑）动态切换**（`src/shell/theme.{h,cpp}`、`src/shell/resources/theme.qss`、`src/shell/main_window.{h,cpp}`）
+   - 新增 `ThemeMode::{Light, Dark}` 与 `UiDensity::{Standard, Compact}`，收口所有 QSS 语义 Token（含 `successSoft`/`dangerBorder`/`onPrimary`/`rowHeight`/`btnPadV`），支持顶栏按钮或 `Ctrl+Shift+T` 一键实时换肤；
+   - `SessionState` 持久化 `appearance/theme` 与 `appearance/density`，重启自动恢复。
+2. **`Ctrl+K` 升级为「工具 + 全局命令」双模命令面板**（`src/shell/quick_launcher.{h,cpp}`、`src/shell/main_window.cpp`）
+   - 除支持拼音首字母检索 9 大模块外，内置 6 项全局工作台动作：切换深色/浅色主题、切换紧凑/标准密度、折叠/展开左侧导航栏、显示/隐藏日志、打开工具中心、清空日志。
+3. **全量验证**（`tests/ui_tests.cpp`）
+   - 新增 `phase3_darkThemeDensityAndCommandPalette` 单测，验证深色紧凑 QSS 100% 展开、命令面板检索与主题/密度重启持久化，麒麟 `x86_64` 与 `ARM64` 均 6/6 CTest 100% 通过。
+
+### 双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-1.1.0-kylin-x86_64.tar.gz`（SHA-256: `f13563dd8823071ffb9e6c2a81983d63d5b2e63fc33cb6bd087ca3f22ab6bd44`）
+- `TengWangge-1.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `2b79f4a8d5e52c7055776817454ccac2e624dbc3c737eb774b13cf314a7018fe`）
+- `TengWangge-1.1.0-kylin-aarch64.tar.gz`（SHA-256: `05556b4b79fd6250fbd3e79c6873bd51f258accae2a9f40fd3fa36894feac34f`）
+
+---
+
 ## 2026-12-05 · 主框架布局重构（Phase 2：左侧可折叠导航 + 常用置顶/最近使用 + 44px 多标签顶栏）
 
 **主题**：彻底突破顶部单行工具条 ~9 个模块上限，面向 20~30 个工具模块重构主窗口空间与导航架构（参考 VS Code / DevToys / JetBrains New UI）

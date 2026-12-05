@@ -12,13 +12,43 @@
 #include <QVBoxLayout>
 
 namespace tw {
+namespace {
+
+constexpr int kCommandIdRole = Qt::UserRole + 1;
+
+bool matchesCommand(const QuickLauncherDialog::CommandItem &cmd, const QString &query)
+{
+    const QString trimmed = query.trimmed();
+    if (trimmed.isEmpty())
+        return true;
+    const QStringList terms = trimmed.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    for (const QString &term : terms) {
+        bool hit = cmd.title.contains(term, Qt::CaseInsensitive)
+                || cmd.id.contains(term, Qt::CaseInsensitive)
+                || cmd.summary.contains(term, Qt::CaseInsensitive)
+                || QStringLiteral("命令").contains(term, Qt::CaseInsensitive);
+        if (!hit) {
+            for (const QString &kw : cmd.keywords) {
+                if (kw.contains(term, Qt::CaseInsensitive)) {
+                    hit = true;
+                    break;
+                }
+            }
+        }
+        if (!hit)
+            return false;
+    }
+    return true;
+}
+
+} // namespace
 
 QuickLauncherDialog::QuickLauncherDialog(QWidget *parent)
     : QDialog(parent)
 {
     setObjectName(QStringLiteral("quickLauncher"));
-    setWindowTitle(QStringLiteral("快速切换工具 (Ctrl+K)"));
-    resize(520, 360);
+    setWindowTitle(QStringLiteral("全局命令面板 (Ctrl+K)"));
+    resize(560, 390);
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(12, 12, 12, 10);
@@ -26,9 +56,9 @@ QuickLauncherDialog::QuickLauncherDialog(QWidget *parent)
 
     m_query = new QLineEdit;
     m_query->setObjectName(QStringLiteral("quickLauncherInput"));
-    m_query->setPlaceholderText(QStringLiteral("输入名称、拼音首字母(如 wjdb/ptbs)、英文别名或分类，↑↓ 选择，回车直达..."));
+    m_query->setPlaceholderText(QStringLiteral("输入工具名、拼音首字母(wjdb/ptbs)或全局命令(深色/紧凑/侧栏)..."));
     m_query->setClearButtonEnabled(true);
-    m_query->setAccessibleName(QStringLiteral("快速搜索工具"));
+    m_query->setAccessibleName(QStringLiteral("快速搜索工具与命令"));
     m_query->installEventFilter(this);
     layout->addWidget(m_query);
 
@@ -38,7 +68,9 @@ QuickLauncherDialog::QuickLauncherDialog(QWidget *parent)
     m_list->setUniformItemSizes(true);
     layout->addWidget(m_list, 1);
 
-    layout->addWidget(ui::makeLabel(QStringLiteral("提示：回车打开选中工具，Esc 关闭，Ctrl+0 返回工具中心。"), "hint"));
+    layout->addWidget(ui::makeLabel(
+        QStringLiteral("提示：回车执行选中项，Esc 关闭；支持切换深色主题、紧凑密度、折叠侧栏与直达任意模块。"),
+        "hint"));
 
     connect(m_query, &QLineEdit::textChanged, this, [this](const QString &) { rebuildList(); });
     connect(m_list, &QListWidget::itemActivated, this, [this](QListWidgetItem *) { acceptCurrent(); });
@@ -50,9 +82,16 @@ void QuickLauncherDialog::setTools(const QVector<ToolInfo> &tools, const QVector
     m_tools = tools;
     m_available = available;
     m_selectedIndex = -1;
+    m_selectedCommandId.clear();
     m_query->clear();
     rebuildList();
     m_query->setFocus();
+}
+
+void QuickLauncherDialog::setCommands(const QVector<CommandItem> &commands)
+{
+    m_commands = commands;
+    rebuildList();
 }
 
 void QuickLauncherDialog::setQuery(const QString &query)
@@ -113,6 +152,20 @@ void QuickLauncherDialog::rebuildList()
         m_list->addItem(item);
     }
 
+    for (const CommandItem &cmd : m_commands) {
+        if (!matchesCommand(cmd, kw))
+            continue;
+        const QString text = QStringLiteral("[命令]  %1  —  %2").arg(cmd.title, cmd.summary);
+        auto *item = new QListWidgetItem(
+            IconFactory::icon(cmd.iconKey.isEmpty() ? QStringLiteral("overview") : cmd.iconKey,
+                              theme.accent, theme.accent, theme.disabledText, theme.primary),
+            text);
+        item->setData(Qt::UserRole, -1);
+        item->setData(kCommandIdRole, cmd.id);
+        item->setSizeHint(QSize(0, 32));
+        m_list->addItem(item);
+    }
+
     if (m_list->count() > 0)
         m_list->setCurrentRow(0);
 }
@@ -123,6 +176,7 @@ void QuickLauncherDialog::acceptCurrent()
     if (!cur)
         return;
     m_selectedIndex = cur->data(Qt::UserRole).toInt();
+    m_selectedCommandId = cur->data(kCommandIdRole).toString();
     accept();
 }
 

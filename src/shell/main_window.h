@@ -2,6 +2,7 @@
 
 #include "core/platform_services.h"
 #include "core/shell_config.h"
+#include "shell/theme.h"
 #include "shell/tool_registry.h"
 
 #include <QHash>
@@ -76,6 +77,11 @@ public:
     void closeToolTab(int tabIndex);
     QStringList recentToolIds() const { return m_recentToolIds; }
 
+    void setAppearance(ThemeMode mode, UiDensity density);
+    ThemeMode themeMode() const { return m_themeMode; }
+    UiDensity uiDensity() const { return m_uiDensity; }
+    bool executeGlobalCommand(const QString &commandId);
+
     // 会话状态持久化（窗口尺寸、日志展开状态/高度、上次选中工具与各工具页面）。
     SessionState captureSessionState() const;
     void applySessionState(const SessionState &state, bool restoreGeometry = true,
@@ -138,6 +144,7 @@ private:
     QToolButton *m_hubBtn = nullptr;
     QToolButton *m_moreToolsBtn = nullptr;
     QPushButton *m_quickSearchBtn = nullptr;
+    QToolButton *m_topThemeBtn = nullptr;
     QToolButton *m_topLogBtn = nullptr;
     QToolButton *m_topHelpBtn = nullptr;
     QToolButton *m_topExitBtn = nullptr;
@@ -147,6 +154,8 @@ private:
     QHash<QString, QString> m_savedToolPages;
     QVector<int> m_openToolIndices;
     QStringList m_recentToolIds;
+    ThemeMode m_themeMode = ThemeMode::Light;
+    UiDensity m_uiDensity = UiDensity::Standard;
     int m_preferredLogHeight = 0;
     bool m_hasPinnedOverride = false;
     bool m_syncingRail = false;
