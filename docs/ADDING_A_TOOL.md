@@ -117,13 +117,15 @@ add_subdirectory(notes)
         && registry.add(std::make_unique<ShowcaseTool>(), error)
         && registry.add(std::make_unique<CompareTool>(), error)
         && registry.add(std::make_unique<DeployTool>(), error)
+        && registry.add(std::make_unique<HighAnalyzeTool>(), error)
+        && registry.add(std::make_unique<HighFilterTool>(), error)
+        && registry.add(std::make_unique<ParamCheckHighTool>(), error)
         && registry.add(std::make_unique<TaskDemoTool>(), error)
         && registry.add(std::make_unique<SysInfoTool>(), error)
         && registry.add(std::make_unique<NotesTool>(), error);
 ```
 
-重新运行 `cmake -S . -B build && cmake --build build`，启动后工具栏就会多出“便签”，快捷键
-`Ctrl+7` 自动可用。`registry.add` 会拒绝空标题、非法或重复的 id，并通过 `error` 说明原因。
+重新运行 `cmake -S . -B build && cmake --build build`，启动后工具栏就会多出“便签”，可在工具中心（`Ctrl+0`）或 `Ctrl+K` 速搜中一键直达。`registry.add` 会拒绝空标题、非法或重复的 id，并通过 `error` 说明原因。
 
 ## 3. 生命周期要点
 

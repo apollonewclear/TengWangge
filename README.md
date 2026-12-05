@@ -34,7 +34,7 @@ resources/showcase/         7 大章节中文语音配音（.wav）、实机截�
 scripts/                    启动脚本 TengWangge.sh、qt.conf 与 ARM64 一键打包脚本 build_arm64_bundle.sh
 src/core/                   平台语义（Qt Core）：日志、状态、导航锁、数据目录、任务调度、服务句柄
 src/shell/                  Widgets 外壳：ITool、注册表、ToolHost、MainWindow、ToolRail、FrozenViews、Theme + QSS
-src/tools/                  内置工具（welcome / showcase / compare / deploy / task_demo / sysinfo）+ builtin_tools.cpp
+src/tools/                  内置工具（welcome / showcase / compare / deploy / core_analyze_high / filter_unique_high / param_check_high / task_demo / sysinfo）+ builtin_tools.cpp
 src/app/                    可执行文件 TengWangge
 tests/                      core_tests、core_layering、ui_tests（offscreen）
 docs/                       架构、扩展指南、双架构部署规范与全量变更记录
@@ -148,7 +148,10 @@ QT_QPA_PLATFORM=offscreen ctest --output-on-failure
 | --- | --- |
 | `core_tests` | 核心库单元测试，只用 `QCoreApplication` |
 | `core_layering` | 检查 `src/core` 没有引入 Widgets / Gui |
-| `ui_tests` | offscreen UI 测试：注册表、生命周期、两层导航、导航锁、状态栏、日志、键盘、主题、内置工具 |
+| `ui_tests` | offscreen UI 测试：注册表、生命周期、两层导航、导航锁、状态栏、日志、键盘、主题、文件对比、平台部署等 |
+| `core_analyze_high_tests` | Core 崩溃转储文件分析工具专项单测 |
+| `filter_unique_high_tests` | 关键字文件过滤去重工具专项单测 |
+| `param_check_high_tests` | JSON/XML/INI 参数检查与树形编辑器专项单测 |
 
 `ui_tests` 需要 Qt 的 `offscreen` 平台插件（Qt 5.15 默认带），无需 X11/Wayland 显示。
 想看关键状态的截图：

@@ -4,6 +4,28 @@
 
 ---
 
+## 2026-12-05 · 里程碑版本发布：`tengwangge_v1.1`（`v1.1.0` 正式版）
+
+**主题**：在 `tengwangge_v1.0` 基础上合入 3 个 `high` 版专业工具（共 **9 大内置模块**、**6 项 CTest** 100% 通过），清理全部历史分支并全量审计代码、构建脚本、RPM 规格与全部 Markdown 文档，正式升级版本号至 **`1.1.0`** 并打 Git 发行标签 **`tengwangge_v1.1`**
+
+### 纳入 `tengwangge_v1.1` 的全部 9 大模块
+1. **概览（`welcome`）**、**功能导览（`showcase`）**、**文件对比（`compare`）**、**平台部署（`deploy`）**、**任务演示（`task-demo`）**、**本机信息（`sysinfo`）**；
+2. **文件分析high（`core-analyze-high`）**：四窗格可拖拽 Linux `core` 崩溃转储文件分析工具；
+3. **筛选去重high（`filter-unique-high`）**：多窗格关键字文件过滤与去重工具；
+4. **参数检查high（`param-check-high`）**：四窗格 JSON / XML / INI 可视化树形检查与安全编辑器。
+
+### 全量审计与验证
+- 统一升级 `CMakeLists.txt`、`scripts/build_arm64_bundle.sh`、`packaging/tengwangge.spec`、`packaging/build_rpm.sh` 版本号至 `1.1.0`；
+- 全量核对并同步更新 `README.md`、`docs/ADDING_A_TOOL.md`、`docs/DEPLOYMENT.md`、`docs/CHANGELOG.md`、`docs/ARCHITECTURE.md`；
+- 麒麟 `x86_64` 与 openEuler 22.03 `ARM64` 均在 `-Werror` 下零警告编译，**6/6 CTest** 全部通过，`--version` 输出 `1.1.0`，ARM64 无 Qt5 洁净容器 **0 missing libs**。
+
+### `v1.1.0` 双架构免源码正式包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-1.1.0-kylin-x86_64.tar.gz`（31 MB，SHA-256: `82e5a30e74953889c3e542b352e81d262ae3220b7940ded3b156af46f2f3a3fb`）
+- `TengWangge-1.1.0-kylin-x86_64-lite.tar.gz`（968 KB，SHA-256: `49647ff81b167abc4c345151cf0f17f5de4fce86a960effc22168df02d9fec95`）
+- `TengWangge-1.1.0-kylin-aarch64.tar.gz`（38 MB，SHA-256: `4b98a4a0ed2ed76dfd1cec209894808a3ec0f105ee21380c1ab3c44063d6d02b`）
+
+---
+
 ## 2026-12-05 · 分支收敛与功能合入（引入 3 个 `high` 版新工具 + 清理全部历史分支）
 
 **主题**：从远程 `origin/cursor/*` 分支精选合入 3 个互补的 `high` 版专业工具（跳过与内置目录对比重复的 MD5 分支与旧 README），全量 6 项 CTest 通过后统一清理本地 23 个 `backup/*` 分支与远程 9 个 `cursor/*` 分支
