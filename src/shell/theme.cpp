@@ -143,6 +143,33 @@ QColor Theme::logColor(LogLevel level) const
     return logInfo;
 }
 
+QPalette Theme::palette() const
+{
+    QPalette pal;
+    pal.setColor(QPalette::Window, surface);
+    pal.setColor(QPalette::WindowText, text);
+    pal.setColor(QPalette::Base, panel);
+    pal.setColor(QPalette::AlternateBase, panelAlt);
+    pal.setColor(QPalette::ToolTipBase, panel);
+    pal.setColor(QPalette::ToolTipText, text);
+    pal.setColor(QPalette::Text, text);
+    pal.setColor(QPalette::Button, panel);
+    pal.setColor(QPalette::ButtonText, text);
+    pal.setColor(QPalette::BrightText, onPrimary);
+    pal.setColor(QPalette::Link, primary);
+    pal.setColor(QPalette::Highlight, primary);
+    pal.setColor(QPalette::HighlightedText, onPrimary);
+#if QT_VERSION >= QT_VERSION_CHECK(5, 12, 0)
+    pal.setColor(QPalette::PlaceholderText, textMuted);
+#endif
+    pal.setColor(QPalette::Disabled, QPalette::WindowText, disabledText);
+    pal.setColor(QPalette::Disabled, QPalette::Text, disabledText);
+    pal.setColor(QPalette::Disabled, QPalette::ButtonText, disabledText);
+    pal.setColor(QPalette::Disabled, QPalette::Base, panelAlt);
+    pal.setColor(QPalette::Disabled, QPalette::Button, panelAlt);
+    return pal;
+}
+
 QMap<QString, QString> Theme::tokens() const
 {
     QMap<QString, QString> map;

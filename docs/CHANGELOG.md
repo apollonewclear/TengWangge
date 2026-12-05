@@ -4,6 +4,22 @@
 
 ---
 
+## 2026-12-05 · 深色模式全局 `QPalette` 修复与小屏按钮横边距优化
+
+**主题**：修复麒麟实机深色模式下子页面底板透出系统浅色背景、复选框文字不可见以及小屏工具栏偏宽的问题
+
+### 主要改动
+1. **全局 `QPalette` 与页面容器全覆盖**（`src/shell/theme.{h,cpp}`、`src/shell/main_window.cpp`、`src/shell/resources/theme.qss`）
+   - 为 `Theme` 增加完整 `palette()`，切换主题时同步应用到 `qApp->setPalette()` 与主窗口，确保所有子页面、分割条、弹窗、右键菜单、下拉列表与复选框 100% 统一深色底板，彻底消除露白；
+   - 收紧按钮横向内边距（`11px → 8px`），提升 1280/1366 宽屏下工具栏展示余量。
+
+### 双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-1.1.0-kylin-x86_64.tar.gz`（SHA-256: `8edc79b61b6a5d2457b48bb4f8a27d2df6433f30e2ade5d94718d73885f54bdf`）
+- `TengWangge-1.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `8cbe2dc14afb74a8296bda9027798f12c3667eb486e541ea50a668d2669ffe79`）
+- `TengWangge-1.1.0-kylin-aarch64.tar.gz`（SHA-256: `04144022e4c247070292f7d8648f85bae36576f234eaa493d750b22b7fcfad6b`）
+
+---
+
 ## 2026-12-05 · 品质与生态进阶（Phase 3：深色护眼主题 + 紧凑密度 + `Ctrl+K` 全局命令面板）
 
 **主题**：补齐商业级桌面工作台的外观与效率体验——实时双主题/双密度切换、全局命令面板及完整会话持久化

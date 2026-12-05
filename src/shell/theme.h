@@ -5,6 +5,7 @@
 
 #include <QColor>
 #include <QMap>
+#include <QPalette>
 #include <QString>
 
 namespace tw {
@@ -93,6 +94,7 @@ struct Theme
 
     QColor statusColor(StatusState state) const;
     QColor logColor(LogLevel level) const;
+    QPalette palette() const;
     QMap<QString, QString> tokens() const;
     QString styleSheet() const;
     static QString expand(const QString &templateText, const QMap<QString, QString> &tokens);

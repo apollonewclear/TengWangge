@@ -2,11 +2,31 @@
  * Token placeholders are expanded from tw::Theme at load time.
  */
 
-QMainWindow { background: @surface@; }
+QMainWindow, QWidget#centralArea, QWidget#workspaceArea,
+QStackedWidget, QSplitter, QScrollArea, QTabWidget::pane {
+    background-color: @surface@;
+}
 QWidget {
     font-family: @fontFamily@;
     font-size: @fontSize@px;
     color: @text@;
+}
+QLabel { background: transparent; }
+QMenu {
+    background: @panel@;
+    color: @text@;
+    border: 1px solid @border@;
+    padding: 4px 0;
+}
+QMenu::item { padding: 5px 18px; }
+QMenu::item:selected { background: @primary@; color: @onPrimary@; }
+QMenu::separator { height: 1px; background: @borderSoft@; margin: 4px 8px; }
+QComboBox QAbstractItemView {
+    background: @panel@;
+    color: @text@;
+    border: 1px solid @border@;
+    selection-background-color: @primary@;
+    selection-color: @onPrimary@;
 }
 QToolTip {
     background: @panel@; color: @text@;
@@ -454,7 +474,7 @@ QHeaderView::section {
 QPushButton {
     background: @panel@; color: @text@;
     border: 1px solid @border@; border-radius: 4px;
-    padding: @btnPadV@px 11px; min-height: 20px; font-size: 12px;
+    padding: @btnPadV@px 8px; min-height: 20px; font-size: 12px;
 }
 QPushButton:hover { background: @chromeHover@; border-color: @chromeSelectedBorder@; }
 QPushButton:pressed { background: @chromeSelected@; }
@@ -519,7 +539,7 @@ QLineEdit, QSpinBox, QComboBox, QTextEdit {
 }
 QLineEdit:focus, QSpinBox:focus, QComboBox:focus { border: 1px solid @primary@; }
 QLineEdit:disabled, QSpinBox:disabled { color: @disabledText@; background: @panelAlt@; }
-QCheckBox { spacing: 6px; font-size: 12px; }
+QCheckBox { spacing: 5px; font-size: 12px; color: @text@; background: transparent; }
 QCheckBox:disabled { color: @disabledText@; }
 QProgressBar {
     border: 1px solid @border@; border-radius: 3px; background: @panelAlt@;

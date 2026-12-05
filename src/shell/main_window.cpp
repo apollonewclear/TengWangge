@@ -66,6 +66,9 @@ MainWindow::MainWindow(std::unique_ptr<PlatformServices> platform, ToolRegistry 
     setWindowIcon(IconFactory::appIcon());
     resize(1180, 740);
     setMinimumSize(900, 560);
+    if (qApp)
+        qApp->setPalette(Theme::workbench().palette());
+    setPalette(Theme::workbench().palette());
     setStyleSheet(Theme::workbench().styleSheet());
 
     buildUi();
@@ -247,6 +250,8 @@ void MainWindow::buildUi()
 
     // ---- 主体区：左侧可折叠分类导航栏 + 右侧主工作区（工具栈/工具中心 + 底部日志抽屉）----
     auto *workspace = new QWidget;
+    workspace->setObjectName(QStringLiteral("workspaceArea"));
+    workspace->setAttribute(Qt::WA_StyledBackground, true);
     auto *wsLayout = new QHBoxLayout(workspace);
     wsLayout->setContentsMargins(0, 0, 0, 0);
     wsLayout->setSpacing(0);
@@ -878,7 +883,11 @@ void MainWindow::setAppearance(ThemeMode mode, UiDensity density)
     m_uiDensity = density;
     Theme::setActive(mode, density);
     const Theme &theme = Theme::workbench();
+    if (qApp)
+        qApp->setPalette(theme.palette());
+    setPalette(theme.palette());
     setStyleSheet(theme.styleSheet());
+    update();
 
     if (m_topThemeBtn) {
         const QSignalBlocker blocker(m_topThemeBtn);
