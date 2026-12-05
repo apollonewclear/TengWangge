@@ -190,7 +190,7 @@ QPushButton *refreshBtn = ui::makeActionButton(QStringLiteral("刷新"), QString
 
 `QLineEdit`、`QTreeWidget`、`QTableWidget`、`QCheckBox`、`QProgressBar`、滚动条、对话框等无需额外设置，自动套用主题。需要新的通用外观时，改 `src/shell/resources/theme.qss`（颜色改 `src/shell/theme.cpp`），而不是在某个工具里 `setStyleSheet`，这样所有工具保持一致。
 
-> 提示：若工具 `createPages()` 只返回 **1 个页面**，外壳会自动隐藏二层页签条，让页面直接占满顶部大图标模块栏下方空间；返回 **2 个及以上页面**时自动显示紧凑页签条。
+> 提示：若工具 `createPages()` 只返回 **1 个页面**，外壳会自动隐藏二层页签条，让页面直接占满顶部多标签栏下方空间；返回 **2 个及以上页面**时自动显示紧凑页签条。新增工具图标可直接放入 `src/shell/resources/icons/<iconKey>.svg` 并登记到 `tengwangge_shell.qrc`，无需修改 C++ 绘图代码。
 
 ## 6. 图标
 
