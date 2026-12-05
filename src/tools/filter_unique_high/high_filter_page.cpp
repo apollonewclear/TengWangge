@@ -427,6 +427,13 @@ void HighFilterPage::buildUi()
     m_cancel = new QPushButton(QStringLiteral("取消"));
     m_cancel->setObjectName(QStringLiteral("highFilter.cancel"));
     m_cancel->setAccessibleName(QStringLiteral("取消当前任务"));
+    m_sample = new QPushButton(QStringLiteral("示例"));
+    m_sample->setObjectName(QStringLiteral("highFilter.sample"));
+    m_sample->setToolTip(QStringLiteral("在隔离目录生成示例文件树与关键词名单并立即演示筛选结果"));
+    m_revertSample = new QPushButton(QStringLiteral("示例回退"));
+    m_revertSample->setObjectName(QStringLiteral("highFilter.revertSample"));
+    m_revertSample->setToolTip(QStringLiteral("恢复加载示例前的原始目录与关键词名单"));
+    m_revertSample->setEnabled(false);
     m_progress = new QProgressBar;
     m_progress->setObjectName(QStringLiteral("highFilter.progress"));
     m_progress->setRange(0, 1);
@@ -444,6 +451,8 @@ void HighFilterPage::buildUi()
     commandRow->addWidget(m_browse);
     commandRow->addWidget(m_start);
     commandRow->addWidget(m_cancel);
+    commandRow->addWidget(m_sample);
+    commandRow->addWidget(m_revertSample);
     commandRow->addWidget(m_progress);
     barLayout->addLayout(commandRow);
 
@@ -768,6 +777,8 @@ void HighFilterPage::buildUi()
     connect(m_browse, &QPushButton::clicked, this, &HighFilterPage::browseDirectory);
     connect(m_start, &QPushButton::clicked, this, &HighFilterPage::startScan);
     connect(m_cancel, &QPushButton::clicked, this, &HighFilterPage::cancelTask);
+    connect(m_sample, &QPushButton::clicked, this, &HighFilterPage::loadSample);
+    connect(m_revertSample, &QPushButton::clicked, this, &HighFilterPage::revertSample);
     connect(m_search, &QLineEdit::textChanged, this, &HighFilterPage::onSearchChanged);
     connect(m_viewMode, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
             &HighFilterPage::onModeChanged);
@@ -985,6 +996,10 @@ void HighFilterPage::updateControls()
     m_browse->setEnabled(!frozen);
     m_start->setEnabled(!frozen && !m_directory->text().trimmed().isEmpty());
     m_cancel->setEnabled(m_busy);
+    if (m_sample)
+        m_sample->setEnabled(!frozen);
+    if (m_revertSample)
+        m_revertSample->setEnabled(!frozen && m_sampleActive);
     m_deleteMatched->setEnabled(!frozen && m_matched > 0);
     m_deleteUnmatched->setEnabled(!frozen && m_unmatched > 0);
     m_search->setEnabled(!m_busy);
@@ -1580,6 +1595,69 @@ void HighFilterPage::locateFocusedFile()
     if (m_focusRelative.isEmpty())
         return;
     selectRelative(m_focusRelative, true);
+}
+
+void HighFilterPage::loadSample()
+{
+    if (m_busy || m_stage != Stage::Hidden)
+        return;
+    if (!m_sampleActive) {
+        m_savedTerms = m_terms->toPlainText();
+        m_savedDirectory = m_directory->text();
+    }
+
+    const QString base = m_dataDir.isEmpty() ? QDir::tempPath() : m_dataDir;
+    const QString sampleRoot = QDir(base).filePath(QStringLiteral("sample_filter_demo"));
+    QDir(sampleRoot).removeRecursively();
+    const QStringList relFiles = {
+        QStringLiteral("logs/scada_20261205.log"),
+        QStringLiteral("logs/debug_trace.tmp"),
+        QStringLiteral("logs/channel_debug.log"),
+        QStringLiteral("backup/server.ini.bak"),
+        QStringLiteral("backup/db_dump.bak"),
+        QStringLiteral("config/server.ini"),
+        QStringLiteral("config/database.xml"),
+        QStringLiteral("cache/session_01.tmp"),
+        QStringLiteral("bin/scada_svr"),
+    };
+    for (const QString &rel : relFiles) {
+        const QString full = QDir(sampleRoot).filePath(rel);
+        QDir().mkpath(QFileInfo(full).path());
+        QFile f(full);
+        if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+            f.write("sample\n");
+    }
+
+    m_sampleActive = true;
+    m_loading = true;
+    m_terms->setPlainText(QStringLiteral(".tmp\n.bak\ndebug"));
+    m_directory->setText(sampleRoot);
+    m_loading = false;
+    refreshTermCount();
+
+    const QVector<Term> terms = distillTerms(m_terms->toPlainText());
+    std::atomic<bool> cancel{false};
+    const TreeWalk result = walkTree(sampleRoot, terms, cancel, 0, {});
+    applyWalk(result);
+    updateControls();
+    m_services.showStatus(StatusState::Success,
+                          QStringLiteral("已加载筛选去重示例（命中 %1 / 共 %2，点击「示例回退」可恢复原状）")
+                              .arg(m_matched).arg(m_matched + m_unmatched));
+}
+
+void HighFilterPage::revertSample()
+{
+    if (m_busy || m_stage != Stage::Hidden || !m_sampleActive)
+        return;
+    m_sampleActive = false;
+    m_loading = true;
+    m_terms->setPlainText(m_savedTerms);
+    m_directory->setText(m_savedDirectory);
+    m_loading = false;
+    refreshTermCount();
+    clearResults(QStringLiteral("已回退筛选去重示例"));
+    updateControls();
+    m_services.showStatus(StatusState::Info, QStringLiteral("已回退筛选去重示例"));
 }
 
 } // namespace tw

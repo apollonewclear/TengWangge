@@ -50,6 +50,9 @@ public:
     ~HighFilterPage() override;
 
     void abort();
+    void loadSample();
+    void revertSample();
+    bool isSampleActive() const { return m_sampleActive; }
     bool isBusy() const { return m_busy; }
     void setPaceMs(int milliseconds) { m_paceMs = milliseconds < 0 ? 0 : milliseconds; }
     bool loadTermsFromFile(const QString &path, QString *error);
@@ -126,6 +129,9 @@ protected:
     int m_matched = 0;
     int m_unmatched = 0;
     int m_issueCount = 0;
+    bool m_sampleActive = false;
+    QString m_savedTerms;
+    QString m_savedDirectory;
 
     QPlainTextEdit *m_terms = nullptr;
     QDialog *m_termsDialog = nullptr;
@@ -136,6 +142,8 @@ protected:
     QPushButton *m_browse = nullptr;
     QPushButton *m_start = nullptr;
     QPushButton *m_cancel = nullptr;
+    QPushButton *m_sample = nullptr;
+    QPushButton *m_revertSample = nullptr;
     QProgressBar *m_progress = nullptr;
     QLabel *m_detail = nullptr;
     ElidedLabel *m_rule = nullptr;

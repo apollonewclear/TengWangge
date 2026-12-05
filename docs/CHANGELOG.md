@@ -4,6 +4,23 @@
 
 ---
 
+## 2026-12-05 · 新并入三模块规范对齐（一键「示例」+「示例回退」+ 麒麟实机浅色/深色数据态截图核查）
+
+**主题**：将 **崩溃分析**、**筛选去重**、**参数检查** 全面对齐全平台「示例 / 示例回退」交互规范，补充自动化单测与麒麟实机数据态截图核验
+
+### 主要改动
+1. **崩溃分析**（`src/tools/core_analyze_high/high_tool.{h,cpp}`）：新增 `示例`（加载模拟 `SIGSEGV` 崩溃 4 步分析结论、调用栈与中文建议）与 `示例回退`（无缝恢复原输入与状态）；
+2. **筛选去重**（`src/tools/filter_unique_high/high_filter_page.{h,cpp}`）：新增 `示例`（在隔离目录生成含 `logs`/`backup`/`config`/`cache`/`bin` 的 9 文件目录树并自动执行 `.tmp/.bak/debug` 筛选）与 `示例回退`；
+3. **参数检查**（`src/tools/param_check_high/check_high_page.{h,cpp}`）：新增 `示例`（加载 17 项多级 JSON 服务/数据库/告警配置并自动展开结构树）与 `示例回退`；
+4. **验证与截图核查**（`tests/ui_tests.cpp`）：新增 `threeMergedTools_sampleAndRevertAlignment` 单测并截取麒麟实机浅色/深色数据态核验图，四窗格清晰无重叠无露白，双架构 **6/6 CTest** 100% 通过。
+
+### 双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-1.1.0-kylin-x86_64.tar.gz`（SHA-256: `69ddc94dc0c7b4796cfccbf94a162d2ffb4f5bed0520c459e744dadbd5028e3c`）
+- `TengWangge-1.1.0-kylin-x86_64-lite.tar.gz`（SHA-256: `36d1e3a907cf1c4bed92b6621c89f25ee3ecb2b29ce937f7a9dd3add2a966140`）
+- `TengWangge-1.1.0-kylin-aarch64.tar.gz`（SHA-256: `b2d957a6562ae296fdde6e0d45153809a23462c8e05c2af844850a2382146f7e`）
+
+---
+
 ## 2026-12-05 · 深色模式全局 `QPalette` 修复与小屏按钮横边距优化
 
 **主题**：修复麒麟实机深色模式下子页面底板透出系统浅色背景、复选框文字不可见以及小屏工具栏偏宽的问题

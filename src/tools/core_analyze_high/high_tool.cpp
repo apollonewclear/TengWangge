@@ -216,6 +216,17 @@ HighAnalyzePage::HighAnalyzePage(const ToolServices &services, QWidget *dialogPa
     m_save->setObjectName(QStringLiteral("saveButton"));
     m_save->setAccessibleName(QStringLiteral("导出分析说明"));
 
+    m_sample = new QPushButton(QStringLiteral("示例"));
+    plainButton(m_sample);
+    m_sample->setObjectName(QStringLiteral("sampleButton"));
+    m_sample->setToolTip(QStringLiteral("加载一份模拟的 Linux SIGSEGV 崩溃分析示例"));
+
+    m_revertSample = new QPushButton(QStringLiteral("示例回退"));
+    plainButton(m_revertSample);
+    m_revertSample->setObjectName(QStringLiteral("revertSampleButton"));
+    m_revertSample->setToolTip(QStringLiteral("恢复加载示例前的原始路径与分析内容"));
+    m_revertSample->setEnabled(false);
+
     m_bar = new QProgressBar;
     m_bar->setObjectName(QStringLiteral("progressBar"));
     m_bar->setAccessibleName(QStringLiteral("分析进度"));
@@ -242,6 +253,8 @@ HighAnalyzePage::HighAnalyzePage(const ToolServices &services, QWidget *dialogPa
     toolbar->addWidget(m_run);
     toolbar->addWidget(m_stop);
     toolbar->addWidget(m_save);
+    toolbar->addWidget(m_sample);
+    toolbar->addWidget(m_revertSample);
     toolbar->addWidget(m_bar);
     toolbar->addWidget(m_progress);
     layout->addLayout(toolbar);
@@ -472,6 +485,8 @@ HighAnalyzePage::HighAnalyzePage(const ToolServices &services, QWidget *dialogPa
     connect(m_coreEdit, &QLineEdit::returnPressed, this, &HighAnalyzePage::start);
     connect(m_stop, &QPushButton::clicked, this, &HighAnalyzePage::cancel);
     connect(m_save, &QPushButton::clicked, this, &HighAnalyzePage::exportReport);
+    connect(m_sample, &QPushButton::clicked, this, &HighAnalyzePage::loadSample);
+    connect(m_revertSample, &QPushButton::clicked, this, &HighAnalyzePage::revertSample);
     connect(m_copy, &QPushButton::clicked, this, &HighAnalyzePage::copyCurrentCommand);
     connect(m_findEdit, &QLineEdit::returnPressed, this, &HighAnalyzePage::findInReport);
     connect(m_coreEdit, &QLineEdit::editingFinished, this, &HighAnalyzePage::storePaths);
@@ -1035,6 +1050,8 @@ void HighAnalyzePage::refreshControls()
             button->setEnabled(m_running);
         else if (button == m_save)
             button->setEnabled(!m_running && m_command && !m_command->toPlainText().isEmpty());
+        else if (button == m_revertSample)
+            button->setEnabled(!m_running && m_sampleActive);
         else if (button == m_copy)
             button->setEnabled(m_detail && !m_detail->toPlainText().isEmpty());
         else
@@ -1051,6 +1068,114 @@ void HighAnalyzePage::refreshControls()
         m_bar->setRange(0, 1);
         m_bar->setValue(m_progressFull == QStringLiteral("分析完成") ? 1 : 0);
     }
+}
+
+void HighAnalyzePage::loadSample()
+{
+    if (m_running)
+        return;
+    if (!m_sampleActive) {
+        m_savedCorePath = m_coreEdit->text();
+        m_savedProgramPath = m_programEdit->text();
+        m_savedDebugPath = m_debugEdit->text();
+        m_savedFault = m_fault->text();
+        m_savedPlace = m_place->text();
+        m_savedLikely = m_likely->text();
+        m_savedAdvice = m_advice->text();
+        m_savedDocument = m_command->toPlainText();
+        m_savedProgress = m_progressFull;
+        m_savedSteps = m_shown;
+        m_savedMarkers = m_markers;
+    }
+    m_sampleActive = true;
+    m_coreEdit->setText(QStringLiteral("/var/crash/sample_scada_svr.core.18432"));
+    m_programEdit->setText(QStringLiteral("/opt/nusp/bin/scada_svr"));
+    m_debugEdit->clear();
+
+    TriageOutcome sample;
+    sample.accepted = true;
+    sample.coreFile = true;
+    sample.signalCode = 11;
+    sample.signalToken = QStringLiteral("SIGSEGV");
+    sample.fault = QStringLiteral("SIGSEGV（段错误，访问了空指针 0x0000000000000018）");
+    sample.place = QStringLiteral("TelemetryRouter::dispatchFrame() @ telemetry_router.cpp:248");
+    sample.likely = QStringLiteral("通道断链重连期间未对会话指针判空，直接解引用导致进程异常终止");
+    sample.advice = QStringLiteral("1. 在 telemetry_router.cpp:248 访问 session->channel() 前增加空指针保护；2. 核查通道热切换锁顺序");
+
+    TriageStep s1;
+    s1.heading = QStringLiteral("辨认文件");
+    s1.purpose = QStringLiteral("确认文件为有效 ELF core 转储文件");
+    s1.commandLine = QStringLiteral("file -b -- /var/crash/sample_scada_svr.core.18432");
+    s1.situation = QStringLiteral("已确认 core 文件");
+    s1.excerpt = QStringLiteral("ELF 64-bit LSB core file, x86-64, version 1 (SYSV), from '/opt/nusp/bin/scada_svr'");
+    s1.meaning = QStringLiteral("确认是 64 位 Linux 程序 scada_svr 留下的崩溃现场文件。");
+    s1.invoked = true;
+
+    TriageStep s2;
+    s2.heading = QStringLiteral("读取停止信号");
+    s2.purpose = QStringLiteral("读取操作系统发送的终止信号");
+    s2.commandLine = QStringLiteral("eu-readelf -n /var/crash/sample_scada_svr.core.18432");
+    s2.situation = QStringLiteral("收到 SIGSEGV (11)");
+    s2.excerpt = QStringLiteral("si_signo: 11 (SIGSEGV), si_code: 1 (SEGV_MAPERR), fault addr: 0x18");
+    s2.meaning = QStringLiteral("进程访问了非法内存地址 0x18，典型特征是空指针结构体成员访问。");
+    s2.invoked = true;
+
+    TriageStep s3;
+    s3.heading = QStringLiteral("核对调试信息");
+    s3.purpose = QStringLiteral("核对可执行程序与 Build-ID 符号表");
+    s3.commandLine = QStringLiteral("eu-unstrip -n --core=/var/crash/sample_scada_svr.core.18432");
+    s3.situation = QStringLiteral("符号匹配完整");
+    s3.excerpt = QStringLiteral("0x400000+0x284000 9b3e12af... /opt/nusp/bin/scada_svr [debuginfo OK]");
+    s3.meaning = QStringLiteral("主程序与调试符号完全一致，调用栈行号可信。");
+    s3.invoked = true;
+
+    TriageStep s4;
+    s4.heading = QStringLiteral("查看停在哪一步");
+    s4.purpose = QStringLiteral("提取崩溃线程调用栈定位源码位置");
+    s4.commandLine = QStringLiteral("gdb -batch -ex 'bt 10' /opt/nusp/bin/scada_svr /var/crash/sample_scada_svr.core.18432");
+    s4.situation = QStringLiteral("已定位源码第 248 行");
+    s4.excerpt = QStringLiteral("#0 TelemetryRouter::dispatchFrame (this=0x1e4a20, pkt=...) at telemetry_router.cpp:248\n"
+                                "#1 ChannelWorker::onReadyRead () at channel_worker.cpp:112");
+    s4.meaning = QStringLiteral("崩溃发生在 TelemetryRouter::dispatchFrame 第 248 行。");
+    s4.invoked = true;
+
+    sample.steps = {s1, s2, s3, s4};
+    sample.document = QStringLiteral(
+        "【示例分析报告】scada_svr 崩溃诊断（SIGSEGV）\n\n"
+        "【1】辨认文件\n命令：file -b -- /var/crash/sample_scada_svr.core.18432\n"
+        "结论：确认为 64 位 ELF core 文件，来源程序 /opt/nusp/bin/scada_svr。\n\n"
+        "【2】读取停止信号\n命令：eu-readelf -n /var/crash/sample_scada_svr.core.18432\n"
+        "结论：收到信号 SIGSEGV (11)，失效地址 0x18（典型空指针解引用）。\n\n"
+        "【3】核对调试信息\n命令：eu-unstrip -n --core=/var/crash/sample_scada_svr.core.18432\n"
+        "结论：主程序与调试符号 Build-ID 匹配。\n\n"
+        "【4】查看停在哪一步\n命令：gdb -batch -ex 'bt 10' /opt/nusp/bin/scada_svr /var/crash/sample_scada_svr.core.18432\n"
+        "调用栈：\n"
+        "  #0 TelemetryRouter::dispatchFrame() at telemetry_router.cpp:248\n"
+        "  #1 ChannelWorker::onReadyRead() at channel_worker.cpp:112\n\n"
+        "建议措施：在 dispatchFrame() 访问 session->channel() 前增加空指针检查。\n");
+
+    showOutcome(sample);
+    refreshControls();
+    m_services.showStatus(StatusState::Success, QStringLiteral("已加载崩溃分析示例（点击「示例回退」可恢复原状）"));
+}
+
+void HighAnalyzePage::revertSample()
+{
+    if (m_running || !m_sampleActive)
+        return;
+    m_sampleActive = false;
+    m_coreEdit->setText(m_savedCorePath);
+    m_programEdit->setText(m_savedProgramPath);
+    m_debugEdit->setText(m_savedDebugPath);
+    m_fault->setText(m_savedFault);
+    m_place->setText(m_savedPlace);
+    m_likely->setText(m_savedLikely);
+    m_advice->setText(m_savedAdvice);
+    m_command->setPlainText(m_savedDocument);
+    setProgressText(m_savedProgress);
+    showSteps(m_savedSteps, m_savedMarkers);
+    refreshControls();
+    m_services.showStatus(StatusState::Info, QStringLiteral("已回退崩溃分析示例"));
 }
 
 ToolInfo HighAnalyzeTool::info() const

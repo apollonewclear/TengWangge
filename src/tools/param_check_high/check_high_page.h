@@ -39,6 +39,9 @@ public:
     bool saveFileAs(const QString &path, QString *error = nullptr);
 
     void editSourceText(const QString &text);
+    void loadSample();
+    void revertSample();
+    bool isSampleActive() const { return m_sampleActive; }
     void queueSourceParse(const QString &text);
     QString sourceText() const;
     QString parseError() const { return m_error; }
@@ -132,10 +135,17 @@ private:
     QPushButton *m_open = nullptr;
     QPushButton *m_save = nullptr;
     QPushButton *m_saveAs = nullptr;
+    QPushButton *m_sample = nullptr;
+    QPushButton *m_revertSample = nullptr;
     QPushButton *m_add = nullptr;
     QPushButton *m_addAttribute = nullptr;
     QPushButton *m_remove = nullptr;
     QTimer *m_debounce = nullptr;
+    bool m_sampleActive = false;
+    QString m_sampleSavedSource;
+    QString m_sampleSavedPath;
+    QString m_sampleSavedSuffix;
+    bool m_sampleSavedDirty = false;
 };
 
 } // namespace tw

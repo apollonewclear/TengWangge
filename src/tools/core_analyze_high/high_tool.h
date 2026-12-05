@@ -59,6 +59,9 @@ public:
     ~HighAnalyzePage() override;
 
     void abort();
+    void loadSample();
+    void revertSample();
+    bool isSampleActive() const { return m_sampleActive; }
     void setHostFactoryForTest(const ArgvHostFactory &factory) { m_factory = factory; }
     void setLocatorForTest(const ToolLocator &locator) { m_locator = locator; }
 
@@ -116,6 +119,8 @@ private:
     QPushButton *m_run = nullptr;
     QPushButton *m_stop = nullptr;
     QPushButton *m_save = nullptr;
+    QPushButton *m_sample = nullptr;
+    QPushButton *m_revertSample = nullptr;
     QPushButton *m_copy = nullptr;
     QProgressBar *m_bar = nullptr;
     QLabel *m_progress = nullptr;
@@ -133,6 +138,18 @@ private:
     QVector<TriageStep> m_shown;
     QStringList m_markers;
     QString m_progressFull;
+    bool m_sampleActive = false;
+    QString m_savedCorePath;
+    QString m_savedProgramPath;
+    QString m_savedDebugPath;
+    QString m_savedFault;
+    QString m_savedPlace;
+    QString m_savedLikely;
+    QString m_savedAdvice;
+    QString m_savedDocument;
+    QString m_savedProgress;
+    QVector<TriageStep> m_savedSteps;
+    QStringList m_savedMarkers;
 };
 
 class HighAnalyzeTool : public ITool

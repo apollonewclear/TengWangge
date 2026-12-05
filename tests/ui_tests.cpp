@@ -254,6 +254,7 @@ private slots:
     void phase1_svgIconsPinyinSearchAndToastComponents();
     void phase2_collapsibleSidebarPinnedRecentAndOpenTabs();
     void phase3_darkThemeDensityAndCommandPalette();
+    void threeMergedTools_sampleAndRevertAlignment();
 
     // ---- 导航锁 ----
     void lock_blocksToolAndPageNavigation();
@@ -3059,6 +3060,71 @@ void UiTests::phase3_darkThemeDensityAndCommandPalette()
 
     // 恢复默认浅色标准主题，避免影响后续测试
     Theme::setActive(ThemeMode::Light, UiDensity::Standard);
+}
+
+void UiTests::threeMergedTools_sampleAndRevertAlignment()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const DataPaths paths(dir.path() + QStringLiteral("/data"));
+
+    ToolRegistry reg;
+    QVERIFY(registerBuiltinTools(reg));
+    auto platform = std::make_unique<PlatformServices>(paths);
+    MainWindow w(std::move(platform), std::move(reg));
+    w.resize(1180, 740);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+
+    // 1. 崩溃分析：示例 + 示例回退
+    QVERIFY(w.selectToolById(QStringLiteral("core-analyze-high")));
+    QWidget *corePage = w.currentView()->pageWidget(0);
+    auto *coreSampleBtn = corePage->findChild<QPushButton *>(QStringLiteral("sampleButton"));
+    auto *coreRevertBtn = corePage->findChild<QPushButton *>(QStringLiteral("revertSampleButton"));
+    auto *coreEdit = corePage->findChild<QLineEdit *>(QStringLiteral("coreFileEdit"));
+    QVERIFY(coreSampleBtn && coreRevertBtn && coreEdit);
+    QVERIFY(!coreRevertBtn->isEnabled());
+    coreSampleBtn->click();
+    QVERIFY(coreRevertBtn->isEnabled());
+    QVERIFY(coreEdit->text().contains(QStringLiteral("sample_scada_svr")));
+    shot(&w, QStringLiteral("core-analyze-sample-light"));
+    coreRevertBtn->click();
+    QVERIFY(!coreRevertBtn->isEnabled());
+    QVERIFY(!coreEdit->text().contains(QStringLiteral("sample_scada_svr")));
+
+    // 2. 筛选去重：示例 + 示例回退
+    QVERIFY(w.selectToolById(QStringLiteral("filter-unique-high")));
+    QWidget *filterPage = w.currentView()->pageWidget(0);
+    auto *filterSampleBtn = filterPage->findChild<QPushButton *>(QStringLiteral("highFilter.sample"));
+    auto *filterRevertBtn = filterPage->findChild<QPushButton *>(QStringLiteral("highFilter.revertSample"));
+    auto *filterMatched = filterPage->findChild<QLabel *>(QStringLiteral("highFilter.matchedCount"));
+    QVERIFY(filterSampleBtn && filterRevertBtn && filterMatched);
+    QVERIFY(!filterRevertBtn->isEnabled());
+    filterSampleBtn->click();
+    QVERIFY(filterRevertBtn->isEnabled());
+    QVERIFY(filterMatched->text().toInt() > 0);
+    shot(&w, QStringLiteral("filter-unique-sample-light"));
+    filterRevertBtn->click();
+    QVERIFY(!filterRevertBtn->isEnabled());
+    QCOMPARE(filterMatched->text(), QStringLiteral("0"));
+
+    // 3. 参数检查：示例 + 示例回退（同时验证深色主题下数据态截图）
+    QVERIFY(w.selectToolById(QStringLiteral("param-check-high")));
+    QWidget *paramPage = w.currentView()->pageWidget(0);
+    auto *paramSampleBtn = paramPage->findChild<QPushButton *>(QStringLiteral("paramCheck.sample"));
+    auto *paramRevertBtn = paramPage->findChild<QPushButton *>(QStringLiteral("paramCheck.revertSample"));
+    QVERIFY(paramSampleBtn && paramRevertBtn);
+    QVERIFY(!paramRevertBtn->isEnabled());
+    paramSampleBtn->click();
+    QVERIFY(paramRevertBtn->isEnabled());
+    shot(&w, QStringLiteral("param-check-sample-light"));
+
+    w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
+    shot(&w, QStringLiteral("param-check-sample-dark"));
+    w.setAppearance(ThemeMode::Light, UiDensity::Standard);
+
+    paramRevertBtn->click();
+    QVERIFY(!paramRevertBtn->isEnabled());
 }
 
 QTEST_MAIN(UiTests)

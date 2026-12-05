@@ -384,6 +384,13 @@ void HighCheckPage::buildUi()
     m_save = new QPushButton(QStringLiteral("保存"));
     m_save->setProperty("role", QStringLiteral("primary"));
     m_saveAs = new QPushButton(QStringLiteral("另存为"));
+    m_sample = new QPushButton(QStringLiteral("示例"));
+    m_sample->setObjectName(QStringLiteral("paramCheck.sample"));
+    m_sample->setToolTip(QStringLiteral("加载一份多级 JSON 服务配置示例并自动展开结构树"));
+    m_revertSample = new QPushButton(QStringLiteral("示例回退"));
+    m_revertSample->setObjectName(QStringLiteral("paramCheck.revertSample"));
+    m_revertSample->setToolTip(QStringLiteral("恢复加载示例前的原始文本与文件状态"));
+    m_revertSample->setEnabled(false);
     m_open->setAccessibleName(QStringLiteral("打开"));
     m_save->setAccessibleName(QStringLiteral("保存"));
     m_saveAs->setAccessibleName(QStringLiteral("另存为"));
@@ -395,6 +402,8 @@ void HighCheckPage::buildUi()
     toolbar->addWidget(m_open);
     toolbar->addWidget(m_save);
     toolbar->addWidget(m_saveAs);
+    toolbar->addWidget(m_sample);
+    toolbar->addWidget(m_revertSample);
     toolbar->addWidget(roleLabel(QStringLiteral("格式"), "fieldLabel"));
     m_format = new QComboBox;
     m_format->setAccessibleName(QStringLiteral("格式"));
@@ -616,6 +625,8 @@ void HighCheckPage::buildUi()
     connect(m_open, &QPushButton::clicked, this, [this] { onOpen(); });
     connect(m_save, &QPushButton::clicked, this, [this] { onSave(); });
     connect(m_saveAs, &QPushButton::clicked, this, [this] { onSaveAs(); });
+    connect(m_sample, &QPushButton::clicked, this, [this] { loadSample(); });
+    connect(m_revertSample, &QPushButton::clicked, this, [this] { revertSample(); });
     connect(m_add, &QPushButton::clicked, this, [this] { onAdd(); });
     connect(m_addAttribute, &QPushButton::clicked, this, [this] { onAddAttribute(); });
     connect(m_remove, &QPushButton::clicked, this, [this] { onRemove(); });
@@ -1352,6 +1363,71 @@ int HighCheckPage::countNodes(const Node *node)
     for (int i = 0; i < node->childCount(); ++i)
         count += countNodes(node->children[static_cast<size_t>(i)].get());
     return count;
+}
+
+void HighCheckPage::loadSample()
+{
+    if (!m_sampleActive) {
+        m_sampleSavedSource = sourceText();
+        m_sampleSavedPath = m_path;
+        m_sampleSavedSuffix = m_suffix;
+        m_sampleSavedDirty = m_dirty;
+    }
+    m_sampleActive = true;
+    m_path.clear();
+    m_suffix = QStringLiteral("json");
+    m_format->setCurrentIndex(0);
+
+    const QString sampleJson = QStringLiteral(
+        "{\n"
+        "  \"service\": {\n"
+        "    \"name\": \"nusp-scada-gateway\",\n"
+        "    \"host\": \"192.168.10.21\",\n"
+        "    \"port\": 15000,\n"
+        "    \"tlsEnabled\": true\n"
+        "  },\n"
+        "  \"database\": {\n"
+        "    \"type\": \"DM8\",\n"
+        "    \"dsn\": \"192.168.10.30:5236\",\n"
+        "    \"poolSize\": 16,\n"
+        "    \"timeoutMs\": 3000\n"
+        "  },\n"
+        "  \"alarm\": {\n"
+        "    \"cpuThreshold\": 85,\n"
+        "    \"memThreshold\": 90,\n"
+        "    \"notifyChannels\": [\"syslog\", \"web-console\"]\n"
+        "  }\n"
+        "}\n");
+    editSourceText(sampleJson);
+    onExpandAll();
+    if (m_revertSample)
+        m_revertSample->setEnabled(true);
+    updatePathLabel();
+    m_services.showStatus(StatusState::Success,
+                          QStringLiteral("已加载参数检查示例（点击「示例回退」可恢复原状）"));
+}
+
+void HighCheckPage::revertSample()
+{
+    if (!m_sampleActive)
+        return;
+    m_sampleActive = false;
+    m_path = m_sampleSavedPath;
+    m_suffix = m_sampleSavedSuffix;
+    if (m_sampleSavedSource.isEmpty()) {
+        m_quiet = true;
+        m_source->clear();
+        m_quiet = false;
+        applyIdle();
+    } else {
+        editSourceText(m_sampleSavedSource);
+    }
+    m_dirty = m_sampleSavedDirty;
+    if (m_revertSample)
+        m_revertSample->setEnabled(false);
+    updatePathLabel();
+    refreshChrome();
+    m_services.showStatus(StatusState::Info, QStringLiteral("已回退参数检查示例"));
 }
 
 } // namespace tw
