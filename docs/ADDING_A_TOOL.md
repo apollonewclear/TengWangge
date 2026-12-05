@@ -114,13 +114,16 @@ add_subdirectory(notes)
 #include "tools/notes/notes_tool.h"
 // ...
     return registry.add(std::make_unique<WelcomeTool>(), error)
+        && registry.add(std::make_unique<ShowcaseTool>(), error)
+        && registry.add(std::make_unique<CompareTool>(), error)
+        && registry.add(std::make_unique<DeployTool>(), error)
         && registry.add(std::make_unique<TaskDemoTool>(), error)
         && registry.add(std::make_unique<SysInfoTool>(), error)
         && registry.add(std::make_unique<NotesTool>(), error);
 ```
 
 重新运行 `cmake -S . -B build && cmake --build build`，启动后工具栏就会多出“便签”，快捷键
-`Ctrl+4` 自动可用。`registry.add` 会拒绝空标题、非法或重复的 id，并通过 `error` 说明原因。
+`Ctrl+7` 自动可用。`registry.add` 会拒绝空标题、非法或重复的 id，并通过 `error` 说明原因。
 
 ## 3. 生命周期要点
 
@@ -189,7 +192,7 @@ QPushButton *refreshBtn = ui::makeActionButton(QStringLiteral("刷新"), QString
 
 ## 6. 图标
 
-`iconKey` 取自 `IconFactory::knownKeys()`：`overview task status scan info environment log lock refresh add update delete help exit export`。
+`iconKey` 取自 `IconFactory::knownKeys()`：`overview task status scan info environment log lock refresh add update delete help exit export compare folder merge save swap copy_right copy_left hub search deploy play`。
 未知的 key 显示通用双色方块图标。新增图标：在 `src/shell/icon_factory.cpp` 的 `drawGlyph()`
 里加一个分支（`32×32` 归一化坐标系的精细双色/多色矢量图形），并把 key 加进 `knownKeys()`；
 `theme_iconsRenderForAllKnownKeys` 会校验每个 key 都画出了像素。

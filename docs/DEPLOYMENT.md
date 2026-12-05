@@ -12,9 +12,9 @@
 
 | 架构 | 产物文件名 | 体积参考 | 适用场景 |
 | --- | --- | --- | --- |
-| **x86_64 便携全量版** | `TengWangge-<ver>-kylin-x86_64.tar.gz` | ~23 MB | 任意同架构 Linux / 麒麟 x86_64（优先用系统 Qt5，缺失时自动回退包内 Qt5 运行库） |
-| **x86_64 轻量版** | `TengWangge-<ver>-kylin-x86_64-lite.tar.gz` | ~312 KB | 已预装同版本系统 Qt5（`libQt5*KS.so.5`）的 KylinSec 3.5 x86_64 桌面机 |
-| **ARM64 便携全量版** | `TengWangge-<ver>-kylin-aarch64.tar.gz` | ~27 MB | 麒麟 ARM64（`ky3_5.aarch64` / `openEuler 22.03` 及 `glibc >= 2.34` 的 ARM64 桌面机，内置 Qt 5.15 运行库与 `xcb` 插件） |
+| **x86_64 便携全量版** | `TengWangge-<ver>-kylin-x86_64.tar.gz` | ~31 MB | 任意同架构 Linux / 麒麟 x86_64（优先用系统 Qt5，缺失时自动回退包内 Qt5；内置 `fcitx-qt5` 中文输入法插件与 `share/showcase` 语音导览页） |
+| **x86_64 轻量版** | `TengWangge-<ver>-kylin-x86_64-lite.tar.gz` | ~738 KB | 已预装同版本系统 Qt5（`libQt5*KS.so.5`）的 KylinSec 3.5 x86_64 桌面机 |
+| **ARM64 便携全量版** | `TengWangge-<ver>-kylin-aarch64.tar.gz` | ~38 MB | 麒麟 ARM64（`ky3_5.aarch64` / `openEuler 22.03` 及 `glibc >= 2.34` 的 ARM64 桌面机，内置 Qt 5.15、`xcb`、`fcitx-qt5` 插件与 `share/showcase` 语音导览页） |
 
 每个 `.tar.gz` 均附带同名 `.sha256` 校验文件，供现场传输后核验完整性。
 
@@ -28,12 +28,14 @@ TengWangge-<ver>-kylin-<arch>/
 ├── install_desktop.sh             # 用户级桌面与应用菜单快捷方式安装器（无需 root）
 ├── DEPLOY.md                      # 现场快速部署说明
 ├── bin/
-│   └── TengWangge                 # strip 后的 Release 可执行程序
+│   ├── TengWangge                 # strip 后的 Release 可执行程序
+│   └── qt.conf                    # 锁定包内 lib 与 plugins 路径，彻底隔离宿主机 Qt 插件（全量版）
 ├── lib/                           # Qt 5.15 核心运行库与非系统辅助库（轻量版不含）
-├── plugins/                       # platforms(libqxcb/libqoffscreen)、imageformats 等插件（轻量版不含）
+├── plugins/                       # platforms(libqxcb/libqoffscreen)、platforminputcontexts(fcitx)、imageformats 等（轻量版不含）
 └── share/
     ├── applications/TengWangge.desktop
-    └── icons/hicolor/scalable/apps/tengwangge.svg
+    ├── icons/hicolor/scalable/apps/tengwangge.svg
+    └── showcase/                  # 独立离线 HTML5 交互语音演示页 + 7 章中文配音 (.wav) + 实机截图（全量版）
 ```
 
 ---
@@ -84,7 +86,7 @@ cd TengWangge-0.1.0-kylin-<arch>
 
 ---
 
-## 5. 发布规范与当前发布记录（v0.1.0，含多层级 XML 配置文件解析、路径条件定位与属性修改）
+## 5. 发布规范与当前发布记录（v0.1.0，含全功能语音导览、Beyond Compare 1:1 对齐对比、配置总表与批量模板生成）
 
 > **强制发布规范**：每次代码改动完成后，必须同步刷新并校验 **`x86_64`（全量 + 轻量）与 `ARM64`（全量）双架构免源码部署包**，同步更新本表 SHA-256 与 [docs/CHANGELOG.md](CHANGELOG.md)。
 

@@ -2,11 +2,21 @@
 
 面向麒麟桌面的可扩展工具箱平台：一个“外壳 + 多个工具模块”的 Qt 桌面程序。外壳采用高密度浅色工业工程软件工作台布局——**顶部 68px 大图标横向模块栏（图标上、文字下）+ 单页自动隐藏的紧凑二层页签条 + 全宽左树右表工作区 + 常驻极简消息日志框 + 实时有效时长状态栏**，并提供长任务期间的引用计数导航锁；工具以编译期接入的静态库形式挂在外壳上。
 
-当前已内置四个模块：**概览（`welcome`）**、**文件对比（`compare`，参考 Beyond Compare，提供本地文件夹对比、文本并排编辑对比、INI 配置按节键核对与三方合并）**、**任务演示（`task-demo`）** 与 **本机信息（`sysinfo`）**。
+当前已内置 **6 个核心模块**：
+1. **概览（`welcome`）**：平台配置总览、模块快速跳转与键盘操作规范；
+2. **功能导览（`showcase`）**：7 大章节预生成中文语音解说 + 麒麟实机截图导览 + 一键直达对应工具，同时提供独立离线 HTML5 交互语音演示页（`resources/showcase/index.html`）；
+3. **文件对比（`compare`）**：参考 Beyond Compare，提供**文本并排对比（虚拟占位行 1:1 严格对齐滚动、中央缩略条视口滑块、当前行同步高亮、底部双行字符级细节对比栏、单块复制与多编码自动识别）**、**三方合并与冲突裁决**、**INI 配置按节/键语义对比（保留注释）** 及 **目录递归与 MD5 核验**；
+4. **平台部署（`deploy`）**：面向国产麒麟现场的可配置化部署工作台，包含：
+   - **多级树形流程编排**：大流程 / 嵌套子组 / 子步骤（解压压缩包、拷贝目录、拷贝文件、原子迁移目录、新建目录、配置文件修改、数据库脚本执行），支持压缩包免解压树形浏览、`${EXTRACT_DIR}` 与方案级 `${VAR}` 共享环境变量；
+   - **全格式配置文件修改**：支持 INI/CONF（紧密 `key=value`）、Key=Value、`/etc/hosts`（`IP<TAB>主机名`）、任意深层多层级 XML（路径条件 `[id="x"]` / 下标 `[2]` / `@属性` / 注释）、**批量模板生成（A 列清单 + 自增序号展开、已有序号清空/顺延、`[{ITEM}]` 置顶或 `[anchor]` 前清空旧配置插入，锚点节名支持 `${VAR}`）**、特权用户（`root` / `dmdba`）原位覆写保属主权限、多编码自动保编码读写、并排 Diff 预览，以及 **全方案「配置总表」与总 CSV 一键导入/导出/模板**；
+   - **数据库脚本批量执行**：深度适配达梦 DM8（`disql`）、人大金仓（`ksql`）、Shell+`disql` 包装脚本与 SQLite3，支持自然版本号排序、高危 SQL 风险扫描、执行后 SQL 断言校验与配对回退脚本；
+   - **执行监控、精准回退与全量校验**：执行前静态预检、可视化流程图进度与日志流、覆盖前自动无损备份、按步/全量事务级回退（含特权文件原位恢复），以及全量 MD5、配置落盘值与跨文件共享变量一致性校验；
+5. **任务演示（`task-demo`）**：异步任务调度、进度回传、取消与引用计数导航锁示例；
+6. **本机信息（`sysinfo`）**：操作系统、内核架构、CPU/内存、磁盘与网络环境巡检。
 
 - 仅桌面端；Qt 5.15、C++17、CMake；不使用 Qt 6 专有 API
 - 核心库（`src/core`）只依赖 Qt Core，与 Widgets 外壳分离
-- 界面为简体中文；不含密钥、凭据，不改系统目录
+- 界面为简体中文；内建 `fcitx-qt5` 中文输入法支持；密码仅存内存会话态，绝不落盘写入配置或日志
 - 数据目录是产品自己的隔离路径，不依赖本机上任何其他产品的路径
 
 文档：[架构说明](docs/ARCHITECTURE.md) · [如何新增一个工具](docs/ADDING_A_TOOL.md) · [双架构部署规范（x86_64 + ARM64）](docs/DEPLOYMENT.md) · [变更记录](docs/CHANGELOG.md)
@@ -16,13 +26,15 @@
 ```
 CMakeLists.txt
 cmake/                      ctest 用的分层检查脚本
-packaging/TengWangge.desktop
-src/core/                   平台语义（Qt Core）：日志、状态、导航锁、数据目录、服务句柄
-src/shell/                  Widgets 外壳：ITool、注册表、ToolHost、主窗口、主题 + QSS
-src/tools/                  内置工具，每个工具一个静态库；builtin_tools.cpp 是注册清单
+packaging/                  TengWangge.desktop 与 RPM 构建脚本
+resources/showcase/         7 大章节中文语音配音（.wav）、实机截图与独立离线 HTML5 演示页
+scripts/                    启动脚本 TengWangge.sh、qt.conf 与 ARM64 一键打包脚本 build_arm64_bundle.sh
+src/core/                   平台语义（Qt Core）：日志、状态、导航锁、数据目录、任务调度、服务句柄
+src/shell/                  Widgets 外壳：ITool、注册表、ToolHost、MainWindow、ToolRail、FrozenViews、Theme + QSS
+src/tools/                  内置工具（welcome / showcase / compare / deploy / task_demo / sysinfo）+ builtin_tools.cpp
 src/app/                    可执行文件 TengWangge
 tests/                      core_tests、core_layering、ui_tests（offscreen）
-docs/
+docs/                       架构、扩展指南、双架构部署规范与全量变更记录
 ```
 
 ## 环境要求
@@ -110,6 +122,8 @@ TENGWANGGE_DATA_DIR=/tmp/tengwangge-data ./build/src/app/TengWangge
 
 | 键 | 作用 |
 | --- | --- |
+| `Ctrl+0` | 打开「工具中心」分类卡片网格页 |
+| `Ctrl+K` | 打开全局速搜命令面板，按名称/关键字直达任意工具 |
 | `Ctrl+1 … Ctrl+9` | 切换到第 N 个工具 |
 | `Alt+↑ / Alt+↓` | 上一个 / 下一个工具 |
 | `Ctrl+PageUp / PageDown` | 当前工具的上一页 / 下一页 |

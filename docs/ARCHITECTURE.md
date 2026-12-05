@@ -10,7 +10,8 @@
 │ src/app            可执行文件 TengWangge：命令行、组装、启动      │
 ├────────────────────────────────────────────────────────────────┤
 │ src/tools          内置工具（每个工具一个静态库 tw_tool_<名字>） │
-│   welcome  compare  task_demo  sysinfo + builtin_tools.cpp      │
+│   welcome  showcase  compare  deploy  task_demo  sysinfo        │
+│   + builtin_tools.cpp                                           │
 ├────────────────────────────────────────────────────────────────┤
 │ src/shell          Qt Widgets 外壳（静态库 tengwangge_shell）    │
 │   ITool  ToolRegistry  ToolHost  MainWindow  ToolRail  ToolView │
@@ -44,6 +45,7 @@ public:
     virtual bool initialize(const ToolContext&, QString *err) = 0;
     virtual QVector<ToolPage> createPages() = 0;
     virtual void activated() {}
+    virtual void pageActivated(const QString &pageId) { (void)pageId; }
     virtual void deactivated() {}
     virtual void shutdown() {}
 };
@@ -75,6 +77,7 @@ public:
 | 日志 | `logInfo/Success/Warning/Error(msg)` | 写入同一个 `LogBuffer` 环形缓冲，每条带来源工具 id；日志面板默认只显示当前工具 + 平台条目 |
 | 状态栏 | `showStatus(state, text, timeoutMs)` / `clearStatus()` | 每个工具各一条；状态是显式枚举（`Idle/Info/Busy/Success/Error`），不靠文字猜；信息/成功默认 6 秒后回到“就绪”，进行中/错误保持到被替换或清除 |
 | 导航锁 | `lockNavigation(reason)` → `NavigationLock` | 长任务期间持有；ref-counted，多把锁可并存，全部释放才解锁；RAII，析构即释放 |
+| 跨工具跳转 | `requestNavigation(toolId, pageId)` | 由外壳检查导航锁后统一切换至目标工具及指定子页面 |
 | 数据目录 | `dataDir(&err)` | `<根>/tools/<工具id>/`，每个工具只拿到自己的目录 |
 
 **为什么导航锁不是 `setNavigationEnabled(bool)`：** 两个任务互相覆盖、或某个任务忘了恢复，
@@ -125,6 +128,8 @@ public:
 
 | 键 | 作用 |
 | --- | --- |
+| `Ctrl+0` | 打开「工具中心」分类卡片网格页 |
+| `Ctrl+K` | 打开全局速搜命令面板，快速检索并跳转工具 |
 | `Ctrl+1 … Ctrl+9` | 切换到第 N 个工具（悬停提示显示快捷键） |
 | `Alt+↑ / Alt+↓`（及模块栏内 `←/→/↑/↓`） | 上一个 / 下一个工具，到头不循环 |
 | `Ctrl+PageUp / PageDown` | 当前工具的上一页 / 下一页 |
