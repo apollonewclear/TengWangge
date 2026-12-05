@@ -4,6 +4,22 @@
 
 ---
 
+## 2026-12-05 · 分支收敛与功能合入（引入 3 个 `high` 版新工具 + 清理全部历史分支）
+
+**主题**：从远程 `origin/cursor/*` 分支精选合入 3 个互补的 `high` 版专业工具（跳过与内置目录对比重复的 MD5 分支与旧 README），全量 6 项 CTest 通过后统一清理本地 23 个 `backup/*` 分支与远程 9 个 `cursor/*` 分支
+
+### 合入的 3 个新模块
+1. **`core_analyze_high`（文件分析high）**：来自 `origin/cursor/core-analyze-high-bd9c`，四窗格可拖拽 Linux `core` 崩溃转储文件分析工具（自带 981 行单元测试 `core_analyze_high_tests`）；
+2. **`filter_unique_high`（筛选去重high）**：来自 `origin/cursor/filter-unique-high-46cc`，多窗格关键字文件过滤与去重工具（适配顶部全宽主窗口布局，自带 891 行单元测试 `filter_unique_high_tests`）；
+3. **`param_check_high`（参数检查high）**：来自 `origin/cursor/param-check-high-8346`，四窗格 JSON / XML / INI 可视化树形检查与安全编辑器（自带 645 行单元测试 `param_check_high_tests`，同步将 `libQt5Concurrent` 纳入全量免源码包）。
+
+### 双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-1.0.0-kylin-x86_64.tar.gz`（SHA-256: `c71b7343d5c17dc336dbea0596e40ea104559884b55cabe745ada5ad672d61e2`）
+- `TengWangge-1.0.0-kylin-x86_64-lite.tar.gz`（SHA-256: `a74fd0f689bdf8cc85c574366ef3c754042f0724c27194018d39aabb9215b1b6`）
+- `TengWangge-1.0.0-kylin-aarch64.tar.gz`（SHA-256: `34ced49dadf1f84a474caae746f594406231a9e6d57ed6543a2a210ed85a56b7`）
+
+---
+
 ## 2026-12-05 · 里程碑版本发布：`tengwangge_v1.0`（`v1.0.0` 正式基线版）
 
 **主题**：以当前全量功能与 100% 通过的自动化测试为基准，正式升级版本号至 `1.0.0` 并打 Git 发行标签 **`tengwangge_v1.0`**
