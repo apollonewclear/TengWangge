@@ -82,6 +82,7 @@ private:
     void start();
     void cancel();
     void exportReport();
+    void sendToCompare();
     void onNote(const QString &text);
     void onFinished();
     void showOutcome(const TriageOutcome &outcome);
@@ -119,6 +120,7 @@ private:
     QPushButton *m_run = nullptr;
     QPushButton *m_stop = nullptr;
     QPushButton *m_save = nullptr;
+    QPushButton *m_compareBtn = nullptr;
     QPushButton *m_sample = nullptr;
     QPushButton *m_revertSample = nullptr;
     QPushButton *m_copy = nullptr;

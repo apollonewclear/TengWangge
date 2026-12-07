@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include <vector>
@@ -33,6 +34,9 @@ public:
     void releaseAllFor(const QString &ownerToolId); // 工具卸载或失败时兜底
 
     bool isLocked() const { return !m_holds.empty(); }
+    bool isToolBusy(const QString &ownerToolId) const;
+    QString toolBusyReason(const QString &ownerToolId) const;
+    QStringList busyToolIds() const;
     int holdCount() const { return static_cast<int>(m_holds.size()); }
     QString reason() const;                    // 最近一把仍持有的锁的原因
     QString ownerToolId() const;

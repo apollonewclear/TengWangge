@@ -219,6 +219,12 @@ HighAnalyzePage::HighAnalyzePage(const ToolServices &services, QWidget *dialogPa
     m_save->setObjectName(QStringLiteral("saveButton"));
     m_save->setAccessibleName(QStringLiteral("导出分析说明"));
 
+    m_compareBtn = new QPushButton(QStringLiteral("分屏对比"));
+    plainButton(m_compareBtn);
+    m_compareBtn->setObjectName(QStringLiteral("compareSplitButton"));
+    m_compareBtn->setToolTip(QStringLiteral("将当前分析报告发送到右侧「文件对比」分屏进行对照"));
+    m_compareBtn->setEnabled(false);
+
     m_sample = new QPushButton(QStringLiteral("示例"));
     plainButton(m_sample);
     m_sample->setObjectName(QStringLiteral("sampleButton"));
@@ -256,6 +262,7 @@ HighAnalyzePage::HighAnalyzePage(const ToolServices &services, QWidget *dialogPa
     toolbar->addWidget(m_run);
     toolbar->addWidget(m_stop);
     toolbar->addWidget(m_save);
+    toolbar->addWidget(m_compareBtn);
     toolbar->addWidget(m_sample);
     toolbar->addWidget(m_revertSample);
     toolbar->addWidget(m_bar);
@@ -489,6 +496,7 @@ HighAnalyzePage::HighAnalyzePage(const ToolServices &services, QWidget *dialogPa
     connect(m_coreEdit, &QLineEdit::returnPressed, this, &HighAnalyzePage::start);
     connect(m_stop, &QPushButton::clicked, this, &HighAnalyzePage::cancel);
     connect(m_save, &QPushButton::clicked, this, &HighAnalyzePage::exportReport);
+    connect(m_compareBtn, &QPushButton::clicked, this, &HighAnalyzePage::sendToCompare);
     connect(m_sample, &QPushButton::clicked, this, &HighAnalyzePage::loadSample);
     connect(m_revertSample, &QPushButton::clicked, this, &HighAnalyzePage::revertSample);
     connect(m_copy, &QPushButton::clicked, this, &HighAnalyzePage::copyCurrentCommand);
@@ -1043,6 +1051,24 @@ void HighAnalyzePage::showOutcome(const TriageOutcome &outcome)
     m_services.logError(outcome.fault);
 }
 
+void HighAnalyzePage::sendToCompare()
+{
+    if (!m_command || m_command->toPlainText().isEmpty())
+        return;
+    QVariantMap payload;
+    payload.insert(QStringLiteral("leftText"), m_command->toPlainText());
+    payload.insert(QStringLiteral("rightText"),
+                   QStringLiteral("【崩溃结论摘要】\n故障：%1\n位置：%2\n可能原因：%3\n建议：%4\n")
+                       .arg(m_fault ? m_fault->text() : QString(),
+                            m_place ? m_place->text() : QString(),
+                            m_likely ? m_likely->text() : QString(),
+                            m_advice ? m_advice->text() : QString()));
+    payload.insert(QStringLiteral("leftLabel"), QStringLiteral("崩溃分析完整报告"));
+    payload.insert(QStringLiteral("rightLabel"), QStringLiteral("崩溃结论摘要 / 待对照基线"));
+    m_services.dispatchIntent(QStringLiteral("compare"), QStringLiteral("compare.texts"),
+                              payload, true);
+}
+
 void HighAnalyzePage::refreshControls()
 {
     const auto buttons = findChildren<QPushButton *>();
@@ -1052,7 +1078,7 @@ void HighAnalyzePage::refreshControls()
             button->setEnabled(true);
         else if (button == m_stop)
             button->setEnabled(m_running);
-        else if (button == m_save)
+        else if (button == m_save || button == m_compareBtn)
             button->setEnabled(!m_running && m_command && !m_command->toPlainText().isEmpty());
         else if (button == m_revertSample)
             button->setEnabled(!m_running && m_sampleActive);

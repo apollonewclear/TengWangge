@@ -9,10 +9,23 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QVariantMap>
 
 namespace tw {
 
 class ToolServices;
+
+// 跨工具结构化协作意图（Intent Bus）：
+// 允许任意工具在不直接依赖目标工具头文件的前提下，向目标工具发送文本、路径或结构化数据，
+// 并可选在右侧分屏中直接打开目标工具进行对照处理。
+struct ToolIntent
+{
+    QString fromToolId;
+    QString targetToolId;
+    QString action;
+    QVariantMap payload;
+    bool openInSplit = false;
+};
 
 // 平台级共享状态：日志、各工具状态、导航锁、数据目录。
 // 不依赖任何 Widgets，可以在没有图形环境的测试里直接构造。
@@ -36,9 +49,13 @@ public:
     void requestNavigation(const QString &fromToolId, const QString &targetToolId,
                            const QString &targetPageId = QString());
 
+    // 派发跨工具协作意图（可切换主视图或在右侧分屏打开目标工具并投递数据）。
+    void dispatchIntent(const ToolIntent &intent);
+
 signals:
     void navigationRequested(const QString &fromToolId, const QString &targetToolId,
                              const QString &targetPageId);
+    void intentDispatched(const tw::ToolIntent &intent);
 
 private:
     DataPaths m_paths;
@@ -76,9 +93,14 @@ public:
     QString dataDir(QString *error = nullptr) const;
     QString settingsFile(QString *error = nullptr) const;
 
-    // 受控跳转请求：不直接依赖 MainWindow 或目标工具，导航锁持有期间自动拒绝。
+    // 受控跳转请求：不直接依赖 MainWindow 或目标工具。
     void requestNavigation(const QString &targetToolId,
                            const QString &targetPageId = QString()) const;
+
+    // 跨工具协作意图：向目标工具发送结构化数据（例如发送到“文件对比”并排对比）。
+    void dispatchIntent(const QString &targetToolId, const QString &action,
+                        const QVariantMap &payload = QVariantMap(),
+                        bool openInSplit = false) const;
 
 private:
     QPointer<PlatformServices> m_platform;

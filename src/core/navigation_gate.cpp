@@ -55,6 +55,35 @@ QString NavigationGate::ownerToolId() const
     return m_holds.empty() ? QString() : m_holds.back().owner;
 }
 
+bool NavigationGate::isToolBusy(const QString &ownerToolId) const
+{
+    if (ownerToolId.isEmpty())
+        return false;
+    return std::any_of(m_holds.begin(), m_holds.end(),
+                       [&](const Hold &hold) { return hold.owner == ownerToolId; });
+}
+
+QString NavigationGate::toolBusyReason(const QString &ownerToolId) const
+{
+    if (ownerToolId.isEmpty())
+        return {};
+    for (auto it = m_holds.rbegin(); it != m_holds.rend(); ++it) {
+        if (it->owner == ownerToolId)
+            return it->reason;
+    }
+    return {};
+}
+
+QStringList NavigationGate::busyToolIds() const
+{
+    QStringList ids;
+    for (const Hold &hold : m_holds) {
+        if (!hold.owner.isEmpty() && !ids.contains(hold.owner))
+            ids.append(hold.owner);
+    }
+    return ids;
+}
+
 QVector<NavigationGate::HoldInfo> NavigationGate::activeHolds() const
 {
     QVector<HoldInfo> list;

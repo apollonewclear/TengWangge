@@ -1,5 +1,6 @@
 #include "tools/compare/compare_tool.h"
 
+#include "shell/tool_view.h"
 #include "tools/compare/folder_compare_page.h"
 #include "tools/compare/ini_compare_page.h"
 #include "tools/compare/text_compare_page.h"
@@ -90,6 +91,55 @@ void CompareTool::shutdown()
 {
     if (m_folderPage)
         m_folderPage->abort();
+}
+
+bool CompareTool::handleIntent(const ToolIntent &intent)
+{
+    auto selectOwnPage = [](QWidget *pageWidget, const QString &pageId) {
+        if (!pageWidget)
+            return;
+        for (QWidget *p = pageWidget->parentWidget(); p; p = p->parentWidget()) {
+            if (auto *tv = qobject_cast<ToolView *>(p)) {
+                const int idx = tv->indexOfPage(pageId);
+                if (idx >= 0)
+                    tv->setCurrentPage(idx);
+                break;
+            }
+        }
+    };
+
+    if (intent.action == QLatin1String("compare.texts") && m_textPage) {
+        const QString leftText = intent.payload.value(QStringLiteral("leftText")).toString();
+        const QString rightText = intent.payload.value(QStringLiteral("rightText")).toString();
+        const QString leftLabel = intent.payload.value(QStringLiteral("leftLabel")).toString();
+        const QString rightLabel = intent.payload.value(QStringLiteral("rightLabel")).toString();
+        m_textPage->setTexts(leftText, rightText, leftLabel, rightLabel);
+        selectOwnPage(m_textPage.data(), QStringLiteral("text"));
+        return true;
+    }
+    if (intent.action == QLatin1String("compare.files")) {
+        const QString leftPath = intent.payload.value(QStringLiteral("leftPath")).toString();
+        const QString rightPath = intent.payload.value(QStringLiteral("rightPath")).toString();
+        const bool isIni = intent.payload.value(QStringLiteral("isIni")).toBool();
+        if (isIni && m_iniPage) {
+            m_iniPage->openFiles(leftPath, rightPath);
+            selectOwnPage(m_iniPage.data(), QStringLiteral("ini"));
+            return true;
+        }
+        if (m_textPage) {
+            m_textPage->openFiles(leftPath, rightPath);
+            selectOwnPage(m_textPage.data(), QStringLiteral("text"));
+            return true;
+        }
+    }
+    if (intent.action == QLatin1String("compare.ini") && m_iniPage) {
+        const QString leftPath = intent.payload.value(QStringLiteral("leftPath")).toString();
+        const QString rightPath = intent.payload.value(QStringLiteral("rightPath")).toString();
+        m_iniPage->openFiles(leftPath, rightPath);
+        selectOwnPage(m_iniPage.data(), QStringLiteral("ini"));
+        return true;
+    }
+    return false;
 }
 
 FolderComparePage *CompareTool::folderPage() const { return m_folderPage; }

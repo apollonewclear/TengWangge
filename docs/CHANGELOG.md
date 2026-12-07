@@ -4,6 +4,30 @@
 
 ---
 
+## 2026-12-07 · 多任务与架构松绑（Wave 2：左右双栏分屏工作区 + 单工具运行态徽章 + 跨工具 Intent 总线）
+
+**主题**：解除全局导航锁定限制，支持任意双工具并排分屏对照与跨模块结构化数据一键投递
+
+### 主要改动
+1. **左右双栏分屏工作区**（`src/shell/main_window.{h,cpp}`、`src/shell/tool_host.{h,cpp}`、`src/shell/resources/theme.qss`）
+   - 新增可拖拽水平双栏工作区，支持顶部「分屏」按钮、`Ctrl+\`、`Ctrl+K` 命令面板及左侧栏/标签右键「◫ 在右侧分屏打开」；
+   - 右侧分屏顶栏内置工具下拉切换、一键左右互换（`⇄`）与关闭按钮（`×`），浅色/深色主题全适配。
+2. **解除全局导航锁 → 单工具异步运行态徽章**（`src/core/navigation_gate.{h,cpp}`、`src/shell/tool_rail.{h,cpp}`、`src/shell/main_window.cpp`）
+   - `NavigationGate` 新增 `isToolBusy()`、`toolBusyReason()`、`busyToolIds()`；
+   - 后台任务执行期间不再冻结侧边栏、多标签条、`Ctrl+K` 与其他空闲工具，仅保护运行中工具自身的页内切换并禁止关闭其标签，同时在左侧栏与顶部标签渲染琥珀色运行中徽章（`●`）。
+3. **跨工具 Intent 总线（`PlatformServices::dispatchIntent`）**（`src/core/platform_services.{h,cpp}`、`src/shell/i_tool.h`、`src/tools/compare/compare_tool.{h,cpp}`、`src/tools/core_analyze_high/high_tool.{h,cpp}`）
+   - 新增结构化 `ToolIntent` 总线与 `ITool::handleIntent()`，支持指定 `openInSplit = true` 直接在右侧分屏打开目标工具并载入数据；
+   - **文件对比**已接入 `compare.texts` / `compare.files` / `compare.ini` 意图处理；**崩溃分析**工具栏新增「分屏对比」按钮，一键将崩溃分析报告投递至右侧分屏对比。
+4. **单元测试**（`tests/core_tests.cpp`、`tests/ui_tests.cpp`）
+   - 新增 `navigationGatePerToolBusyAndIntentBus` 与 `wave2_splitViewAndIntentBus`，同步更新单工具非阻塞锁测试，6/6 CTest 全部通过。
+
+### 双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-1.1.1-kylin-x86_64.tar.gz`（SHA-256: `90be2e0040cb4d1c59864780c64ebda47cfd70e52b8c9c3df3aeaae35abe60da`）
+- `TengWangge-1.1.1-kylin-x86_64-lite.tar.gz`（SHA-256: `eb561d2452738fa89b19ba6c48f29a3d2a6eadcb74bd93ddc50239ef85383b47`）
+- `TengWangge-1.1.1-kylin-aarch64.tar.gz`（SHA-256: `062532c16f6659a09315ab0440b34776dc5ec945fff2b98fb4a2ba90183dcfa8`）
+
+---
+
 ## 2026-12-07 · 旗舰级 UI 突破（Wave 1：Raycast 悬浮命令面板 + 语义状态胶囊 + 侧栏微动效 + 实时硬件环形仪表盘）
 
 **主题**：打破传统静态表单观感，在纯 Qt 5.15 零外部依赖前提下引入自定义富样式绘制、微动效与实时可视化仪表盘

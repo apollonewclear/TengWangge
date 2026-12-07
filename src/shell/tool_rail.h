@@ -26,6 +26,8 @@ public:
         ToolIdRole,
         CategoryRole,
         PinnedRole,
+        BusyRole,
+        BusyReasonRole,
     };
 
     enum class FilterMode {
@@ -42,6 +44,8 @@ public:
     void setTools(const QVector<ToolInfo> &tools);
     void setAvailable(int index, bool available, const QString &reason = QString());
     bool isAvailable(int index) const;
+    void setToolBusy(int index, bool busy, const QString &reason = QString());
+    bool isToolBusy(int index) const;
 
     void setCollapsed(bool collapsed);
     bool isCollapsed() const { return m_collapsed; }
@@ -61,6 +65,7 @@ public:
 
 signals:
     void pinToggled(const QString &toolId, bool pinned);
+    void openInSplitRequested(int index);
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;

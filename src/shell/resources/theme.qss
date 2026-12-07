@@ -581,3 +581,43 @@ QScrollBar::handle:horizontal:hover { background: @disabledText@; }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
 
 QDialog, QMessageBox { background: @surface@; }
+
+/* ---- Wave 2: 左右双栏分屏工作区 ---- */
+#splitPane {
+    background: @surface@;
+    border-left: 1px solid @border@;
+}
+#splitPaneHeader {
+    background: @chrome@;
+    border-bottom: 1px solid @chromeBorder@;
+}
+#splitPaneTag {
+    background: @selectionSoft@;
+    color: @primary@;
+    border: 1px solid @chromeSelectedBorder@;
+    border-radius: 4px;
+    padding: 1px 7px;
+    font-size: 11px;
+    font-weight: 600;
+}
+#splitToolCombo {
+    background: @panel@;
+    border: 1px solid @border@;
+    border-radius: 4px;
+    padding: 2px 8px;
+    min-height: 22px;
+    font-size: 12px;
+    color: @text@;
+}
+#splitPaneBtn {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: @chromeText@;
+    font-size: 14px;
+    font-weight: 600;
+}
+#splitPaneBtn:hover {
+    background: @chromeHover@;
+    border-color: @chromeBorder@;
+}

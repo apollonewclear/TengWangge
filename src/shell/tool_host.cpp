@@ -277,6 +277,85 @@ bool ToolHost::activate(int index)
     return true;
 }
 
+QWidget *ToolHost::ensureWidget(int index)
+{
+    if (m_shutDown || index < 0 || index >= m_slots.size())
+        return nullptr;
+    Slot &slot = m_slots[index];
+    if (slot.state == State::Ready && !slot.view && !slot.pagesAttempted)
+        createView(index);
+    if (slot.state == State::Ready && slot.view)
+        return slot.view.data();
+    return ensureUnavailableView(index);
+}
+
+void ToolHost::activateSecondary(int index)
+{
+    if (m_shutDown || index < 0 || index >= m_slots.size())
+        return;
+    Slot &slot = m_slots[index];
+    if (slot.state != State::Ready || !slot.view || slot.active)
+        return;
+    slot.active = true;
+    const ToolInfo curInfo = m_registry->infoAt(index);
+    try {
+        m_registry->at(index)->activated();
+    } catch (const std::exception &e) {
+        m_platform->servicesFor(QString()).logError(
+            QStringLiteral("工具“%1”分屏激活回调异常：%2")
+                .arg(curInfo.title, describeException(e)));
+    } catch (...) {
+        m_platform->servicesFor(QString()).logError(
+            QStringLiteral("工具“%1”分屏激活回调发生未知异常").arg(curInfo.title));
+    }
+    notifyPageActivated(index);
+}
+
+void ToolHost::deactivateSecondary(int index)
+{
+    if (m_shutDown || index < 0 || index >= m_slots.size() || index == m_current)
+        return;
+    Slot &slot = m_slots[index];
+    if (!slot.active)
+        return;
+    slot.active = false;
+    const ToolInfo prevInfo = m_registry->infoAt(index);
+    try {
+        m_registry->at(index)->deactivated();
+    } catch (const std::exception &e) {
+        m_platform->servicesFor(QString()).logError(
+            QStringLiteral("工具“%1”分屏停用回调异常：%2")
+                .arg(prevInfo.title, describeException(e)));
+    } catch (...) {
+        m_platform->servicesFor(QString()).logError(
+            QStringLiteral("工具“%1”分屏停用回调发生未知异常").arg(prevInfo.title));
+    }
+}
+
+bool ToolHost::dispatchIntent(int index, const ToolIntent &intent)
+{
+    if (m_shutDown || index < 0 || index >= m_slots.size())
+        return false;
+    if (!ensureWidget(index))
+        return false;
+    Slot &slot = m_slots[index];
+    if (slot.state != State::Ready || !slot.view)
+        return false;
+    const ToolInfo curInfo = m_registry->infoAt(index);
+    try {
+        return m_registry->at(index)->handleIntent(intent);
+    } catch (const std::exception &e) {
+        m_platform->servicesFor(QString()).logError(
+            QStringLiteral("工具“%1”处理跨工具意图(%2)异常：%3")
+                .arg(curInfo.title, intent.action, describeException(e)));
+    } catch (...) {
+        m_platform->servicesFor(QString()).logError(
+            QStringLiteral("工具“%1”处理跨工具意图(%2)发生未知异常")
+                .arg(curInfo.title, intent.action));
+    }
+    return false;
+}
+
 void ToolHost::shutdown()
 {
     if (m_shutDown)

@@ -21,6 +21,7 @@ public:
     QVector<ToolPage> createPages() override;
     void activated() override;
     void pageActivated(const QString &pageId) override;
+    bool handleIntent(const ToolIntent &intent) override;
     void shutdown() override;
 
     FolderComparePage *folderPage() const;

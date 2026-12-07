@@ -46,6 +46,7 @@ public:
         const bool selected = option.state & QStyle::State_Selected;
         const bool available = index.data(ToolRail::AvailableRole).toBool();
         const bool pinned = index.data(ToolRail::PinnedRole).toBool();
+        const bool busy = index.data(ToolRail::BusyRole).toBool();
         const bool hovered = (option.state & QStyle::State_MouseOver) && enabled && available;
         const bool focused = (option.state & QStyle::State_HasFocus) && enabled;
         const QRect rect = option.rect;
@@ -91,6 +92,14 @@ public:
                 painter->setPen(Qt::NoPen);
                 painter->setBrush(theme.danger);
                 painter->drawEllipse(QPointF(rect.right() - 10, rect.top() + 10), 3.0, 3.0);
+            } else if (busy) {
+                QColor halo = theme.logWarning;
+                halo.setAlpha(70);
+                painter->setPen(Qt::NoPen);
+                painter->setBrush(halo);
+                painter->drawEllipse(QPointF(rect.right() - 10, rect.top() + 10), 5.5, 5.5);
+                painter->setBrush(theme.logWarning);
+                painter->drawEllipse(QPointF(rect.right() - 10, rect.top() + 10), 3.0, 3.0);
             }
             painter->restore();
             return;
@@ -120,7 +129,7 @@ public:
             textColor = theme.disabledText;
         painter->setPen(textColor);
 
-        const int rightReserve = pinned ? 22 : 10;
+        const int rightReserve = (pinned || busy) ? 24 : 10;
         const QFontMetrics metrics(font);
         const QRect textRect(iconX + iconSize + 9, rect.top(),
                              box.right() - (iconX + iconSize + 9) - rightReserve, rect.height());
@@ -128,7 +137,16 @@ public:
                           metrics.elidedText(index.data(Qt::DisplayRole).toString(),
                                              Qt::ElideRight, textRect.width()));
 
-        if (pinned && available) {
+        if (busy && available) {
+            const QPointF dotCenter(box.right() - 12, rect.center().y());
+            QColor halo = theme.logWarning;
+            halo.setAlpha(68);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(halo);
+            painter->drawEllipse(dotCenter, 6.0, 6.0);
+            painter->setBrush(theme.logWarning);
+            painter->drawEllipse(dotCenter, 3.2, 3.2);
+        } else if (pinned && available) {
             QFont starFont = font;
             starFont.setPixelSize(11);
             starFont.setBold(false);
@@ -218,6 +236,31 @@ bool ToolRail::isAvailable(int index) const
 {
     const QListWidgetItem *entry = item(index);
     return entry && entry->data(AvailableRole).toBool();
+}
+
+void ToolRail::setToolBusy(int index, bool busy, const QString &reason)
+{
+    QListWidgetItem *entry = item(index);
+    if (!entry)
+        return;
+    entry->setData(BusyRole, busy);
+    entry->setData(BusyReasonRole, busy ? reason : QString());
+    if (entry->data(AvailableRole).toBool()) {
+        const QString baseTip = entry->data(SummaryRole).toString();
+        if (busy) {
+            entry->setToolTip(QStringLiteral("%1\n● 运行中：%2")
+                                  .arg(baseTip, reason.isEmpty() ? QStringLiteral("后台任务执行中") : reason));
+        } else {
+            entry->setToolTip(baseTip);
+        }
+    }
+    viewport()->update();
+}
+
+bool ToolRail::isToolBusy(int index) const
+{
+    const QListWidgetItem *entry = item(index);
+    return entry && entry->data(BusyRole).toBool();
 }
 
 void ToolRail::setCollapsed(bool collapsed)
@@ -357,14 +400,19 @@ void ToolRail::contextMenuEvent(QContextMenuEvent *event)
     QListWidgetItem *it = itemAt(event->pos());
     if (!it)
         return;
+    const int rowIdx = row(it);
     const QString toolId = it->data(ToolIdRole).toString();
     const bool pinned = m_pinnedIds.contains(toolId);
 
     QMenu menu(this);
+    QAction *splitAct = menu.addAction(QStringLiteral("◫ 在右侧分屏打开"));
+    menu.addSeparator();
     QAction *pinAct = menu.addAction(pinned ? QStringLiteral("取消置顶（移出常用）")
                                             : QStringLiteral("★ 置顶到常用"));
     QAction *chosen = menu.exec(event->globalPos());
-    if (chosen == pinAct)
+    if (chosen == splitAct)
+        emit openInSplitRequested(rowIdx);
+    else if (chosen == pinAct)
         togglePin(toolId);
 }
 

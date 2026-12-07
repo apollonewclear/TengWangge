@@ -256,6 +256,7 @@ private slots:
     void phase3_darkThemeDensityAndCommandPalette();
     void threeMergedTools_sampleAndRevertAlignment();
     void deploy_batchTemplateReplaceSameKeysInPlace();
+    void wave2_splitViewAndIntentBus();
 
     // ---- 导航锁 ----
     void lock_blocksToolAndPageNavigation();
@@ -553,11 +554,13 @@ void UiTests::window_requestNavigationHonoursGate()
     QCOMPARE(f.window->currentToolId(), QStringLiteral("beta"));
     QCOMPARE(f.window->currentView()->currentPage(), 1);
 
-    // 导航锁持有期间拒绝跳转请求并写警告日志
+    // Wave 2：单工具运行态锁不阻断跨工具切换，但拒绝忙工具自身页内切换
     f.tools[1]->lock = f.tools[1]->services.lockNavigation(QStringLiteral("正在计算"));
-    f.tools[1]->services.requestNavigation(QStringLiteral("alpha"), QStringLiteral("p0"));
+    f.tools[1]->services.requestNavigation(QStringLiteral("beta"), QStringLiteral("p0"));
     QCOMPARE(f.window->currentToolId(), QStringLiteral("beta"));
     QCOMPARE(f.window->currentView()->currentPage(), 1);
+    f.tools[1]->services.requestNavigation(QStringLiteral("alpha"), QStringLiteral("p0"));
+    QCOMPARE(f.window->currentToolId(), QStringLiteral("alpha"));
     f.tools[1]->lock.release();
 }
 
@@ -737,9 +740,14 @@ void UiTests::lock_blocksToolAndPageNavigation()
     QVERIFY(f.window->toolRail()->isEnabled());
     QVERIFY(f.window->currentView()->tabBar()->isEnabled());
 
+    // Wave 2：单工具锁仅禁用忙工具自身的页面条并显示运行态徽章，允许自由切换到其他工具
     f.tools[0]->lock = f.tools[0]->services.lockNavigation(QStringLiteral("正在部署"));
     QVERIFY(f.window->navigationLocked());
-    QVERIFY(!f.window->toolRail()->isEnabled());
+    QVERIFY(f.window->isToolBusy(QStringLiteral("alpha")));
+    QVERIFY(!f.window->isToolBusy(QStringLiteral("beta")));
+    QVERIFY(f.window->toolRail()->isEnabled());
+    QVERIFY(f.window->toolRail()->isToolBusy(0));
+    QVERIFY(!f.window->toolRail()->isToolBusy(1));
     QVERIFY(!f.window->currentView()->tabBar()->isEnabled());
     QVERIFY(f.window->statusStrip()->isLockShown());
     QVERIFY(f.window->statusStrip()->lockText().contains(QStringLiteral("正在部署")));
@@ -749,21 +757,28 @@ void UiTests::lock_blocksToolAndPageNavigation()
     QVERIFY(chip->isVisible());
     QVERIFY(chip->width() > 40);
 
-    QVERIFY(!f.window->selectTool(1));
-    QVERIFY(!f.window->stepTool(1));
+    // 忙工具内部页面条不可切换，但可以自由切换到其他空闲工具
     QVERIFY(!f.window->selectPage(1));
     QVERIFY(!f.window->stepPage(1));
-    QCOMPARE(f.window->currentToolIndex(), 0);
-    QCOMPARE(f.window->toolRail()->currentRow(), 0); // 选中位置仍然可辨认
     shot(f.window.get(), QStringLiteral("ui-locked"));
+    QVERIFY(f.window->selectTool(1));
+    QCOMPARE(f.window->currentToolIndex(), 1);
+    QVERIFY(f.window->currentView()->tabBar()->isEnabled());
+    QVERIFY(f.window->selectPage(1));
+
+    // 切回忙工具后其页面条仍处于禁用保护态，且忙标签不可关闭
+    QVERIFY(f.window->selectTool(0));
+    QVERIFY(!f.window->currentView()->tabBar()->isEnabled());
+    const int tabCountBefore = f.window->openToolTabCount();
+    f.window->closeToolTab(0);
+    QCOMPARE(f.window->openToolTabCount(), tabCountBefore);
 
     f.tools[0]->lock.release();
     QVERIFY(!f.window->navigationLocked());
-    QVERIFY(f.window->toolRail()->isEnabled());
+    QVERIFY(!f.window->toolRail()->isToolBusy(0));
     QVERIFY(f.window->currentView()->tabBar()->isEnabled());
     QVERIFY(!f.window->statusStrip()->isLockShown());
-    QVERIFY(f.window->selectTool(1));
-    QVERIFY(f.window->currentView()->tabBar()->isEnabled()); // 新视图同样恢复
+    QVERIFY(f.window->selectPage(1));
 }
 
 void UiTests::lock_isRefCountedAcrossTools()
@@ -772,11 +787,15 @@ void UiTests::lock_isRefCountedAcrossTools()
     f.tools[0]->lock = f.tools[0]->services.lockNavigation(QStringLiteral("任务一"));
     f.tools[1]->lock = f.tools[1]->services.lockNavigation(QStringLiteral("任务二"));
     QCOMPARE(f.platform->gate()->holdCount(), 2);
+    QVERIFY(f.window->toolRail()->isToolBusy(0));
+    QVERIFY(f.window->toolRail()->isToolBusy(1));
     f.tools[1]->lock.release();
     QVERIFY(f.window->navigationLocked());
-    QVERIFY(!f.window->selectTool(2));
+    QVERIFY(f.window->toolRail()->isToolBusy(0));
+    QVERIFY(!f.window->toolRail()->isToolBusy(1));
     QVERIFY(f.window->statusStrip()->lockText().contains(QStringLiteral("任务一")));
     f.tools[0]->lock.release();
+    QVERIFY(!f.window->navigationLocked());
     QVERIFY(f.window->selectTool(2));
 }
 
@@ -787,18 +806,15 @@ void UiTests::lock_blocksShortcutsAndRestoresFocus()
     f.window->toolRail()->setFocus();
     QTRY_VERIFY(f.window->toolRail()->hasFocus());
 
+    // 忙工具内部页切换快捷键受保护，但跨工具切换快捷键保持畅通
     f.tools[0]->lock = f.tools[0]->services.lockNavigation(QStringLiteral("忙"));
-    QTest::keyClick(f.window.get(), Qt::Key_2, Qt::ControlModifier);
-    QTest::keyClick(f.window.get(), Qt::Key_Down, Qt::AltModifier);
     QTest::keyClick(f.window.get(), Qt::Key_PageDown, Qt::ControlModifier);
-    QCOMPARE(f.window->currentToolIndex(), 0);
     QCOMPARE(f.window->currentView()->currentPage(), 0);
-
-    f.tools[0]->lock.release();
-    QVERIFY(f.window->toolRail()->isEnabled());
-    QVERIFY(f.window->toolRail()->hasFocus()); // 焦点回到锁定前的位置
     QTest::keyClick(f.window.get(), Qt::Key_2, Qt::ControlModifier);
     QCOMPARE(f.window->currentToolIndex(), 1);
+
+    f.tools[0]->lock.release();
+    QVERIFY(!f.window->navigationLocked());
 }
 
 void UiTests::lock_closeGuardIsConsulted()
@@ -1151,10 +1167,13 @@ void UiTests::builtin_taskDemoLocksAndReportsStatus()
     page->startButton()->click();
     QVERIFY(page->isRunning());
     QVERIFY(window.navigationLocked());
-    QVERIFY(!window.selectToolById(QStringLiteral("other")));
+    QVERIFY(window.isToolBusy(QStringLiteral("task-demo")));
     QVERIFY(!page->startButton()->isEnabled());
     QCOMPARE(window.statusStrip()->status().state, StatusState::Busy);
     QVERIFY(window.statusStrip()->lockText().contains(QStringLiteral("演示任务")));
+    // Wave 2：任务运行期间依然可以自由切去其他工具，后台任务照常推进完成
+    QVERIFY(window.selectToolById(QStringLiteral("other")));
+    QVERIFY(window.selectToolById(QStringLiteral("task-demo")));
 
     QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 3000);
     QVERIFY(finished.first().first().toBool());
@@ -3163,6 +3182,47 @@ void UiTests::deploy_batchTemplateReplaceSameKeysInPlace()
     const dep::ConfigPreviewResult prev2 = dep::previewConfigModification(cfgPath, {rule}, {}, {});
     QVERIFY2(prev2.ok, qPrintable(prev2.error));
     QCOMPARE(prev2.afterText, QStringLiteral("id\t111\nname\tneo\nname\ttrinity\nport\t8080\n"));
+}
+
+void UiTests::wave2_splitViewAndIntentBus()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    auto platform = std::make_unique<PlatformServices>(DataPaths(dir.filePath(QStringLiteral("d"))));
+    ToolRegistry registry;
+    registerBuiltinTools(registry);
+    MainWindow w(std::move(platform), std::move(registry), nullptr, QStringLiteral("core-analyze-high"));
+    w.resize(1360, 820);
+    w.show();
+
+    // 1. 加载崩溃分析示例并点击“分屏对比” → 通过 Intent 总线在右侧分屏打开“文件对比”并载入报告
+    QWidget *corePage = w.currentView()->pageWidget(0);
+    auto *sampleBtn = corePage->findChild<QPushButton *>(QStringLiteral("sampleButton"));
+    auto *compareSplitBtn = corePage->findChild<QPushButton *>(QStringLiteral("compareSplitButton"));
+    QVERIFY(sampleBtn && compareSplitBtn);
+    sampleBtn->click();
+    QVERIFY(compareSplitBtn->isEnabled());
+    compareSplitBtn->click();
+
+    QVERIFY(w.isSplitViewActive());
+    QCOMPARE(w.currentToolId(), QStringLiteral("core-analyze-high"));
+    QCOMPARE(w.splitToolId(), QStringLiteral("compare"));
+    shot(&w, QStringLiteral("wave2-split-light"));
+
+    w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
+    shot(&w, QStringLiteral("wave2-split-dark"));
+
+    // 2. 交换左右分屏工具
+    w.swapSplitPanes();
+    QVERIFY(w.isSplitViewActive());
+    QCOMPARE(w.currentToolId(), QStringLiteral("compare"));
+    QCOMPARE(w.splitToolId(), QStringLiteral("core-analyze-high"));
+
+    // 3. 通过全局命令关闭分屏
+    QVERIFY(w.executeGlobalCommand(QStringLiteral("toggle-split")));
+    QVERIFY(!w.isSplitViewActive());
+    QCOMPARE(w.currentToolId(), QStringLiteral("compare"));
+    w.setAppearance(ThemeMode::Light, UiDensity::Standard);
 }
 
 QTEST_MAIN(UiTests)

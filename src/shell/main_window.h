@@ -13,6 +13,7 @@
 #include <memory>
 
 class QButtonGroup;
+class QComboBox;
 class QFrame;
 class QLabel;
 class QPushButton;
@@ -20,6 +21,7 @@ class QSplitter;
 class QStackedWidget;
 class QTabBar;
 class QToolButton;
+class QVBoxLayout;
 
 namespace tw {
 
@@ -77,6 +79,16 @@ public:
     void closeToolTab(int tabIndex);
     QStringList recentToolIds() const { return m_recentToolIds; }
 
+    // 左右双栏分屏工作区（任意两个工具并排对照）
+    bool isSplitViewActive() const;
+    int splitToolIndex() const { return m_splitToolIndex; }
+    QString splitToolId() const;
+    bool openSplitTool(int index);
+    bool openSplitToolById(const QString &toolId);
+    void closeSplitView();
+    void swapSplitPanes();
+    bool isToolBusy(const QString &toolId) const;
+
     void setAppearance(ThemeMode mode, UiDensity density);
     ThemeMode themeMode() const { return m_themeMode; }
     UiDensity uiDensity() const { return m_uiDensity; }
@@ -120,6 +132,9 @@ private:
     void recordRecentTool(const QString &toolId);
     void showShortcutHelp();
     void showMoreToolsMenu();
+    void syncSplitCombo();
+    void handleToolIntent(const ToolIntent &intent);
+    int pickDefaultSplitToolIndex() const;
 
     // 声明顺序即销毁顺序的反序：平台最后销毁。
     std::unique_ptr<PlatformServices> m_platform;
@@ -133,8 +148,18 @@ private:
     ToolRail *m_rail = nullptr;
     QTabBar *m_openTabs = nullptr;
     QStackedWidget *m_bodyStack = nullptr;
+    QSplitter *m_workSplitter = nullptr;
     ToolHubView *m_hubView = nullptr;
     QStackedWidget *m_stack = nullptr;
+    QFrame *m_splitPane = nullptr;
+    QComboBox *m_splitToolCombo = nullptr;
+    QToolButton *m_splitSwapBtn = nullptr;
+    QToolButton *m_splitCloseBtn = nullptr;
+    QWidget *m_splitContentHost = nullptr;
+    QVBoxLayout *m_splitContentLayout = nullptr;
+    QPointer<QWidget> m_splitWidget;
+    int m_splitToolIndex = -1;
+    bool m_syncingSplitCombo = false;
     QSplitter *m_splitter = nullptr;
     LogPanel *m_log = nullptr;
     StatusStrip *m_status = nullptr;
@@ -144,6 +169,7 @@ private:
     QToolButton *m_hubBtn = nullptr;
     QToolButton *m_moreToolsBtn = nullptr;
     QPushButton *m_quickSearchBtn = nullptr;
+    QToolButton *m_topSplitBtn = nullptr;
     QToolButton *m_topThemeBtn = nullptr;
     QToolButton *m_topLogBtn = nullptr;
     QToolButton *m_topHelpBtn = nullptr;

@@ -24,6 +24,11 @@ void PlatformServices::requestNavigation(const QString &fromToolId, const QStrin
     emit navigationRequested(fromToolId, targetToolId, targetPageId);
 }
 
+void PlatformServices::dispatchIntent(const ToolIntent &intent)
+{
+    emit intentDispatched(intent);
+}
+
 ToolServices::ToolServices(PlatformServices *platform, const QString &toolId)
     : m_platform(platform)
     , m_toolId(toolId)
@@ -128,6 +133,30 @@ void ToolServices::requestNavigation(const QString &targetToolId, const QString 
         platform,
         [platform, fromToolId, targetToolId, targetPageId]() {
             platform->requestNavigation(fromToolId, targetToolId, targetPageId);
+        },
+        Qt::QueuedConnection);
+}
+
+void ToolServices::dispatchIntent(const QString &targetToolId, const QString &action,
+                                  const QVariantMap &payload, bool openInSplit) const
+{
+    PlatformServices *platform = m_platform.data();
+    if (!platform)
+        return;
+    ToolIntent intent;
+    intent.fromToolId = m_toolId;
+    intent.targetToolId = targetToolId;
+    intent.action = action;
+    intent.payload = payload;
+    intent.openInSplit = openInSplit;
+    if (QThread::currentThread() == platform->thread()) {
+        platform->dispatchIntent(intent);
+        return;
+    }
+    QMetaObject::invokeMethod(
+        platform,
+        [platform, intent]() {
+            platform->dispatchIntent(intent);
         },
         Qt::QueuedConnection);
 }

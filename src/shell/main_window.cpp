@@ -15,6 +15,7 @@
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -88,6 +89,7 @@ MainWindow::MainWindow(std::unique_ptr<PlatformServices> platform, ToolRegistry 
         infos.append(m_host->info(i));
     m_rail->setTools(infos);
     m_hubView->setTools(infos);
+    syncSplitCombo();
     m_moreToolsBtn->setVisible(infos.size() > 6);
     for (int i = 0; i < m_host->count(); ++i) {
         if (m_host->state(i) == ToolHost::State::Failed) {
@@ -139,6 +141,7 @@ MainWindow::~MainWindow()
     m_platform->status()->disconnect(this);
     m_platform->gate()->disconnect(this);
 
+    closeSplitView();
     if (m_host)
         m_host->shutdown();
     delete takeCentralWidget();
@@ -198,6 +201,7 @@ void MainWindow::buildUi()
     m_openTabs->setDrawBase(false);
     m_openTabs->setIconSize(QSize(15, 15));
     m_openTabs->setFocusPolicy(Qt::NoFocus);
+    m_openTabs->setContextMenuPolicy(Qt::CustomContextMenu);
 
     m_moreToolsBtn = new QToolButton;
     m_moreToolsBtn->setObjectName(QStringLiteral("moreToolsBtn"));
@@ -227,6 +231,8 @@ void MainWindow::buildUi()
     m_quickSearchBtn->setFocusPolicy(Qt::NoFocus);
     m_quickSearchBtn->setToolTip(QStringLiteral("快速搜索并切换任意工具模块（支持拼音首字母）(Ctrl+K)"));
 
+    m_topSplitBtn = makeCompactAction(QStringLiteral("分屏"), QStringLiteral("compare"),
+                                      QStringLiteral("开启 / 关闭左右双栏分屏对照工作区 (Ctrl+\\)"), true);
     m_topThemeBtn = makeCompactAction(QStringLiteral("深色"), QStringLiteral("overview"),
                                       QStringLiteral("切换浅色工业风 / 深色护眼主题 (Ctrl+Shift+T)"), true);
     m_topThemeBtn->setChecked(Theme::activeMode() == ThemeMode::Dark);
@@ -243,6 +249,7 @@ void MainWindow::buildUi()
     topLayout->addWidget(m_moreToolsBtn, 0, Qt::AlignVCenter);
     topLayout->addSpacing(4);
     topLayout->addWidget(m_quickSearchBtn, 0, Qt::AlignVCenter);
+    topLayout->addWidget(m_topSplitBtn, 0, Qt::AlignVCenter);
     topLayout->addWidget(m_topThemeBtn, 0, Qt::AlignVCenter);
     topLayout->addWidget(m_topLogBtn, 0, Qt::AlignVCenter);
     topLayout->addWidget(m_topHelpBtn, 0, Qt::AlignVCenter);
@@ -314,10 +321,70 @@ void MainWindow::buildUi()
     m_bodyStack->setObjectName(QStringLiteral("bodyStack"));
     m_stack = new QStackedWidget;
     m_stack->setObjectName(QStringLiteral("toolStack"));
+
+    // 右侧分屏工作区（默认隐藏，可随时通过 Ctrl+\、顶部“分屏”按钮、右键菜单或跨工具 Intent 打开）
+    m_splitPane = new QFrame;
+    m_splitPane->setObjectName(QStringLiteral("splitPane"));
+    m_splitPane->setAttribute(Qt::WA_StyledBackground, true);
+    auto *splitRoot = new QVBoxLayout(m_splitPane);
+    splitRoot->setContentsMargins(0, 0, 0, 0);
+    splitRoot->setSpacing(0);
+
+    auto *splitHeader = new QFrame(m_splitPane);
+    splitHeader->setObjectName(QStringLiteral("splitPaneHeader"));
+    splitHeader->setFixedHeight(34);
+    auto *splitHeadLay = new QHBoxLayout(splitHeader);
+    splitHeadLay->setContentsMargins(10, 3, 8, 3);
+    splitHeadLay->setSpacing(6);
+
+    auto *splitTag = new QLabel(QStringLiteral("分屏对照"), splitHeader);
+    splitTag->setObjectName(QStringLiteral("splitPaneTag"));
+
+    m_splitToolCombo = new QComboBox(splitHeader);
+    m_splitToolCombo->setObjectName(QStringLiteral("splitToolCombo"));
+    m_splitToolCombo->setMinimumWidth(140);
+    m_splitToolCombo->setFocusPolicy(Qt::NoFocus);
+
+    m_splitSwapBtn = new QToolButton(splitHeader);
+    m_splitSwapBtn->setObjectName(QStringLiteral("splitPaneBtn"));
+    m_splitSwapBtn->setText(QStringLiteral("⇄"));
+    m_splitSwapBtn->setToolTip(QStringLiteral("交换左右分屏工具"));
+    m_splitSwapBtn->setFixedSize(26, 24);
+    m_splitSwapBtn->setFocusPolicy(Qt::NoFocus);
+
+    m_splitCloseBtn = new QToolButton(splitHeader);
+    m_splitCloseBtn->setObjectName(QStringLiteral("splitPaneBtn"));
+    m_splitCloseBtn->setText(QStringLiteral("×"));
+    m_splitCloseBtn->setToolTip(QStringLiteral("关闭分屏 (Ctrl+\\)"));
+    m_splitCloseBtn->setFixedSize(26, 24);
+    m_splitCloseBtn->setFocusPolicy(Qt::NoFocus);
+
+    splitHeadLay->addWidget(splitTag);
+    splitHeadLay->addWidget(m_splitToolCombo);
+    splitHeadLay->addStretch(1);
+    splitHeadLay->addWidget(m_splitSwapBtn);
+    splitHeadLay->addWidget(m_splitCloseBtn);
+    splitRoot->addWidget(splitHeader);
+
+    m_splitContentHost = new QWidget(m_splitPane);
+    m_splitContentHost->setObjectName(QStringLiteral("splitContentHost"));
+    m_splitContentLayout = new QVBoxLayout(m_splitContentHost);
+    m_splitContentLayout->setContentsMargins(0, 0, 0, 0);
+    m_splitContentLayout->setSpacing(0);
+    splitRoot->addWidget(m_splitContentHost, 1);
+    m_splitPane->hide();
+
+    m_workSplitter = ui::makeSplitter(Qt::Horizontal);
+    m_workSplitter->setObjectName(QStringLiteral("workSplitter"));
+    m_workSplitter->addWidget(m_stack);
+    m_workSplitter->addWidget(m_splitPane);
+    m_workSplitter->setStretchFactor(0, 1);
+    m_workSplitter->setStretchFactor(1, 1);
+
     m_hubView = new ToolHubView;
-    m_bodyStack->addWidget(m_stack);
+    m_bodyStack->addWidget(m_workSplitter);
     m_bodyStack->addWidget(m_hubView);
-    m_bodyStack->setCurrentWidget(m_stack);
+    m_bodyStack->setCurrentWidget(m_workSplitter);
 
     m_log = new LogPanel(m_platform->log());
     m_log->hide();
@@ -352,6 +419,9 @@ void MainWindow::connectServices()
                              : QStringLiteral("已将「%1」移出常用栏").arg(title),
                       2000);
     });
+    connect(m_rail, &ToolRail::openInSplitRequested, this, [this](int index) {
+        openSplitTool(index);
+    });
     connect(m_sidebarToggleBtn, &QToolButton::clicked, this, [this]() {
         setSidebarCollapsed(!isSidebarCollapsed());
     });
@@ -371,6 +441,34 @@ void MainWindow::connectServices()
             return;
         m_openToolIndices.move(from, to);
     });
+    connect(m_openTabs, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        const int tabIdx = m_openTabs->tabAt(pos);
+        if (tabIdx < 0 || tabIdx >= m_openToolIndices.size())
+            return;
+        const int toolIdx = m_openToolIndices.at(tabIdx);
+        QMenu menu(this);
+        QAction *splitAct = menu.addAction(QStringLiteral("◫ 在右侧分屏打开"));
+        splitAct->setEnabled(toolIdx != currentToolIndex());
+        QAction *closeAct = menu.addAction(QStringLiteral("关闭标签"));
+        QAction *chosen = menu.exec(m_openTabs->mapToGlobal(pos));
+        if (chosen == splitAct)
+            openSplitTool(toolIdx);
+        else if (chosen == closeAct)
+            closeToolTab(tabIdx);
+    });
+    connect(m_splitToolCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int comboIdx) {
+        if (m_syncingSplitCombo || comboIdx < 0)
+            return;
+        const int targetIdx = m_splitToolCombo->itemData(comboIdx).toInt();
+        if (targetIdx >= 0 && targetIdx != m_splitToolIndex) {
+            if (targetIdx == currentToolIndex())
+                swapSplitPanes();
+            else
+                openSplitTool(targetIdx);
+        }
+    });
+    connect(m_splitSwapBtn, &QToolButton::clicked, this, &MainWindow::swapSplitPanes);
+    connect(m_splitCloseBtn, &QToolButton::clicked, this, &MainWindow::closeSplitView);
     connect(m_host, &ToolHost::viewCreated, this, &MainWindow::onViewCreated);
     connect(m_host, &ToolHost::toolFailed, this, [this](int index, const QString &error) {
         m_rail->setAvailable(index, false, error);
@@ -391,12 +489,6 @@ void MainWindow::connectServices()
     connect(m_platform->gate(), &NavigationGate::changed, this, &MainWindow::refreshNavigationLock);
     connect(m_platform.get(), &PlatformServices::navigationRequested, this,
             [this](const QString &fromToolId, const QString &targetToolId, const QString &targetPageId) {
-                if (navigationLocked()) {
-                    m_platform->servicesFor(fromToolId).logWarning(
-                        QStringLiteral("导航已锁定，已忽略跳转请求：%1")
-                            .arg(targetToolId.isEmpty() ? targetPageId : targetToolId));
-                    return;
-                }
                 if (!targetToolId.isEmpty() && !selectToolById(targetToolId)) {
                     m_platform->servicesFor(fromToolId).logWarning(
                         QStringLiteral("请求跳转的目标工具不存在：%1").arg(targetToolId));
@@ -404,11 +496,15 @@ void MainWindow::connectServices()
                 }
                 if (!targetPageId.isEmpty() && !selectPageById(targetPageId)) {
                     m_platform->servicesFor(fromToolId).logWarning(
-                        QStringLiteral("请求跳转的目标页面不存在：%1").arg(targetPageId));
+                        QStringLiteral("请求跳转的目标页面不可达或当前工具正忙：%1").arg(targetPageId));
                 }
             });
+    connect(m_platform.get(), &PlatformServices::intentDispatched, this, &MainWindow::handleToolIntent);
     connect(m_status->logToggle(), &QPushButton::toggled, this,
             [this](bool on) { setLogPanelVisible(on); });
+    connect(m_topSplitBtn, &QToolButton::clicked, this, [this]() {
+        executeGlobalCommand(QStringLiteral("toggle-split"));
+    });
     connect(m_topThemeBtn, &QToolButton::clicked, this, [this]() {
         executeGlobalCommand(QStringLiteral("toggle-theme"));
     });
@@ -447,6 +543,9 @@ void MainWindow::installShortcuts()
         add(QKeySequence(Qt::CTRL + Qt::Key_1 + i), [this, i] { selectTool(i); });
     add(QKeySequence(Qt::CTRL + Qt::Key_0), [this] { showToolHub(!isToolHubVisible()); });
     add(QKeySequence(Qt::CTRL + Qt::Key_B), [this] { setSidebarCollapsed(!isSidebarCollapsed()); });
+    add(QKeySequence(Qt::CTRL + Qt::Key_Backslash), [this] {
+        executeGlobalCommand(QStringLiteral("toggle-split"));
+    });
     add(QKeySequence(Qt::CTRL + Qt::SHIFT + Qt::Key_T), [this] {
         executeGlobalCommand(QStringLiteral("toggle-theme"));
     });
@@ -466,18 +565,19 @@ QString MainWindow::shortcutHelpText()
         "<table cellspacing='6' cellpadding='2'>"
         "<tr><td><b>Ctrl+0</b></td><td>打开 / 返回工具中心（按分类浏览全部模块）</td></tr>"
         "<tr><td><b>Ctrl+B</b></td><td>展开 / 折叠左侧工具导航栏</td></tr>"
+        "<tr><td><b>Ctrl+\\</b></td><td>开启 / 关闭左右双栏分屏对照</td></tr>"
         "<tr><td><b>Ctrl+Shift+T</b></td><td>切换浅色工业风 / 深色护眼主题</td></tr>"
-        "<tr><td><b>Ctrl+K</b></td><td>全局命令面板（搜工具/拼音首字母/切换主题与密度）</td></tr>"
+        "<tr><td><b>Ctrl+K</b></td><td>全局命令面板（搜工具/拼音首字母/分屏/主题与密度）</td></tr>"
         "<tr><td><b>Ctrl+1 … Ctrl+9</b></td><td>切换到第 N 个工具模块</td></tr>"
         "<tr><td><b>Alt+↑ / Alt+↓</b></td><td>上一个 / 下一个工具模块</td></tr>"
         "<tr><td><b>Ctrl+PageUp / PageDown</b></td><td>当前工具的上一页 / 下一页</td></tr>"
         "<tr><td><b>F6</b></td><td>在顶部工具带、页面条、工作区、日志框之间移动焦点</td></tr>"
         "<tr><td><b>Ctrl+L</b></td><td>显示 / 隐藏底部消息日志</td></tr>"
         "<tr><td><b>← → / ↑ ↓</b></td><td>工具带或页面条内逐项移动</td></tr>"
-        "<tr><td><b>右键消息日志框</b></td><td>打开日志筛选栏、导出或清空日志</td></tr>"
+        "<tr><td><b>右键工具/标签</b></td><td>在右侧分屏打开、置顶到常用或关闭标签</td></tr>"
         "<tr><td><b>F1</b></td><td>显示本帮助</td></tr>"
         "</table>"
-        "<p style='margin-top:8px;color:#596370;'>长时间任务进行期间导航被锁定，切换类快捷键暂时无效。</p>");
+        "<p style='margin-top:8px;color:#596370;'>单个工具后台执行任务时，左侧栏与标签会显示运行中徽章，您仍可自由切换到其他工具继续工作。</p>");
 }
 
 void MainWindow::showShortcutHelp()
@@ -514,11 +614,20 @@ bool MainWindow::navigationLocked() const
     return m_platform->gate()->isLocked();
 }
 
+bool MainWindow::isToolBusy(const QString &toolId) const
+{
+    return m_platform && m_platform->gate()->isToolBusy(toolId);
+}
+
 bool MainWindow::selectTool(int index)
 {
-    if (!m_host || index < 0 || index >= m_host->count() || navigationLocked())
+    if (!m_host || index < 0 || index >= m_host->count())
         return false;
     showToolHub(false);
+    if (index == m_splitToolIndex) {
+        swapSplitPanes();
+        return true;
+    }
     if (index != m_host->currentIndex())
         m_host->activate(index);
     if (!m_openToolIndices.contains(index))
@@ -547,7 +656,7 @@ bool MainWindow::stepTool(int delta)
 bool MainWindow::selectPage(int index)
 {
     ToolView *view = currentView();
-    if (!view || navigationLocked())
+    if (!view || isToolBusy(currentToolId()))
         return false;
     return view->setCurrentPage(index);
 }
@@ -563,7 +672,7 @@ bool MainWindow::selectPageById(const QString &pageId)
 bool MainWindow::stepPage(int delta)
 {
     ToolView *view = currentView();
-    if (!view || navigationLocked())
+    if (!view || isToolBusy(currentToolId()))
         return false;
     return view->stepPage(delta);
 }
@@ -633,14 +742,26 @@ int MainWindow::openToolTabCount() const
 
 void MainWindow::closeToolTab(int tabIndex)
 {
-    if (navigationLocked() || tabIndex < 0 || tabIndex >= m_openToolIndices.size())
+    if (tabIndex < 0 || tabIndex >= m_openToolIndices.size())
         return;
+    const int targetTool = m_openToolIndices.at(tabIndex);
+    if (targetTool >= 0 && targetTool < m_host->count()) {
+        const ToolInfo info = m_host->info(targetTool);
+        if (isToolBusy(info.id)) {
+            ui::showToast(this, ui::ToastTone::Warning,
+                          QStringLiteral("“%1”正在执行后台任务，暂时无法关闭标签").arg(info.title),
+                          2200);
+            return;
+        }
+    }
     // 至少保留 1 个打开的标签；若仅剩 1 个则切换到工具中心
     if (m_openToolIndices.size() <= 1) {
         showToolHub(true);
         return;
     }
     const int removedTool = m_openToolIndices.takeAt(tabIndex);
+    if (removedTool == m_splitToolIndex)
+        closeSplitView();
     if (removedTool == currentToolIndex()) {
         const int nextTab = qBound(0, tabIndex - 1, m_openToolIndices.size() - 1);
         selectTool(m_openToolIndices.at(nextTab));
@@ -654,6 +775,7 @@ void MainWindow::syncOpenToolTabs()
     if (!m_openTabs || !m_host)
         return;
     const Theme &theme = Theme::workbench();
+    NavigationGate *gate = m_platform->gate();
     m_syncingTabs = true;
     while (m_openTabs->count() > 0)
         m_openTabs->removeTab(0);
@@ -666,17 +788,213 @@ void MainWindow::syncOpenToolTabs()
             continue;
         const ToolInfo info = m_host->info(toolIdx);
         const bool avail = m_host->state(toolIdx) != ToolHost::State::Failed;
+        const bool busy = gate->isToolBusy(info.id);
+        const QString title = busy ? QStringLiteral("● %1").arg(info.title) : info.title;
         const int t = m_openTabs->addTab(
-            avail ? IconFactory::icon(info.iconKey, theme.primary, theme.primary, theme.disabledText, theme.accent)
-                  : IconFactory::icon(info.iconKey, theme.disabledText, theme.disabledText, theme.disabledText, theme.disabledText),
-            info.title);
-        m_openTabs->setTabToolTip(t, QStringLiteral("[%1] %2").arg(info.effectiveCategory(), info.summary));
+            avail ? IconFactory::icon(info.iconKey, busy ? theme.logWarning : theme.primary,
+                                      busy ? theme.logWarning : theme.primary,
+                                      theme.disabledText, theme.accent)
+                  : IconFactory::icon(info.iconKey, theme.disabledText, theme.disabledText,
+                                      theme.disabledText, theme.disabledText),
+            title);
+        QString tip = QStringLiteral("[%1] %2").arg(info.effectiveCategory(), info.summary);
+        if (busy) {
+            const QString r = gate->toolBusyReason(info.id);
+            tip += QStringLiteral("\n● 运行中：%1").arg(r.isEmpty() ? QStringLiteral("后台任务执行中") : r);
+        }
+        m_openTabs->setTabToolTip(t, tip);
         if (toolIdx == cur)
             activeTab = t;
     }
     if (activeTab >= 0)
         m_openTabs->setCurrentIndex(activeTab);
     m_syncingTabs = false;
+}
+
+bool MainWindow::isSplitViewActive() const
+{
+    return m_splitToolIndex >= 0 && m_splitPane && !m_splitPane->isHidden();
+}
+
+QString MainWindow::splitToolId() const
+{
+    if (m_splitToolIndex < 0 || !m_host || m_splitToolIndex >= m_host->count())
+        return {};
+    return m_host->info(m_splitToolIndex).id;
+}
+
+int MainWindow::pickDefaultSplitToolIndex() const
+{
+    if (!m_host || m_host->count() < 2)
+        return -1;
+    const int cur = currentToolIndex();
+    const int compareIdx = m_registry.indexOf(QStringLiteral("compare"));
+    if (compareIdx >= 0 && compareIdx != cur && m_host->state(compareIdx) == ToolHost::State::Ready)
+        return compareIdx;
+    for (int i = 0; i < m_host->count(); ++i) {
+        if (i != cur && m_host->state(i) == ToolHost::State::Ready)
+            return i;
+    }
+    for (int i = 0; i < m_host->count(); ++i) {
+        if (i != cur)
+            return i;
+    }
+    return -1;
+}
+
+void MainWindow::syncSplitCombo()
+{
+    if (!m_splitToolCombo || !m_host)
+        return;
+    m_syncingSplitCombo = true;
+    m_splitToolCombo->clear();
+    int matchIdx = -1;
+    for (int i = 0; i < m_host->count(); ++i) {
+        const ToolInfo info = m_host->info(i);
+        m_splitToolCombo->addItem(info.title, i);
+        if (i == m_splitToolIndex)
+            matchIdx = i;
+    }
+    if (matchIdx >= 0)
+        m_splitToolCombo->setCurrentIndex(matchIdx);
+    m_syncingSplitCombo = false;
+}
+
+bool MainWindow::openSplitTool(int index)
+{
+    if (!m_host || !m_splitPane || !m_splitContentLayout || index < 0 || index >= m_host->count())
+        return false;
+    if (index == currentToolIndex()) {
+        ui::showToast(this, ui::ToastTone::Info, QStringLiteral("该工具已在左侧主视图打开，请选择其他工具分屏对照"), 2000);
+        return false;
+    }
+
+    showToolHub(false);
+
+    if (m_splitToolIndex == index && isSplitViewActive())
+        return true;
+
+    // 归还原右侧分屏工具回 m_stack
+    if (m_splitWidget) {
+        m_splitContentLayout->removeWidget(m_splitWidget);
+        m_stack->addWidget(m_splitWidget);
+        m_splitWidget.clear();
+    }
+    if (m_splitToolIndex >= 0 && m_splitToolIndex != currentToolIndex())
+        m_host->deactivateSecondary(m_splitToolIndex);
+
+    QWidget *w = m_host->ensureWidget(index);
+    if (!w) {
+        m_splitToolIndex = -1;
+        m_splitPane->hide();
+        return false;
+    }
+
+    m_stack->removeWidget(w);
+    m_splitContentLayout->addWidget(w);
+    w->show();
+    m_splitWidget = w;
+    m_splitToolIndex = index;
+    m_host->activateSecondary(index);
+
+    const bool wasHidden = m_splitPane->isHidden();
+    m_splitPane->show();
+    if (wasHidden && m_workSplitter) {
+        const int totalW = qMax(width() - (m_sidebar ? m_sidebar->width() : 0), 800);
+        m_workSplitter->setSizes({totalW / 2, totalW / 2});
+    }
+    if (m_topSplitBtn) {
+        const QSignalBlocker blocker(m_topSplitBtn);
+        m_topSplitBtn->setChecked(true);
+    }
+    if (!m_openToolIndices.contains(index))
+        m_openToolIndices.append(index);
+    syncOpenToolTabs();
+    syncSplitCombo();
+    return true;
+}
+
+bool MainWindow::openSplitToolById(const QString &toolId)
+{
+    const int idx = m_registry.indexOf(toolId);
+    return idx >= 0 && openSplitTool(idx);
+}
+
+void MainWindow::closeSplitView()
+{
+    if (m_splitWidget) {
+        if (m_splitContentLayout)
+            m_splitContentLayout->removeWidget(m_splitWidget);
+        if (m_stack)
+            m_stack->addWidget(m_splitWidget);
+        m_splitWidget.clear();
+    }
+    if (m_splitToolIndex >= 0 && m_host && m_splitToolIndex != currentToolIndex())
+        m_host->deactivateSecondary(m_splitToolIndex);
+    m_splitToolIndex = -1;
+    if (m_splitPane)
+        m_splitPane->hide();
+    if (m_topSplitBtn) {
+        const QSignalBlocker blocker(m_topSplitBtn);
+        m_topSplitBtn->setChecked(false);
+    }
+}
+
+void MainWindow::swapSplitPanes()
+{
+    if (!isSplitViewActive() || !m_host)
+        return;
+    const int oldLeft = currentToolIndex();
+    const int oldRight = m_splitToolIndex;
+    if (oldLeft < 0 || oldRight < 0 || oldLeft == oldRight)
+        return;
+
+    // 先将右侧工具放回 m_stack，切换左侧为 oldRight，再将 oldLeft 放到右侧
+    if (m_splitWidget) {
+        m_splitContentLayout->removeWidget(m_splitWidget);
+        m_stack->addWidget(m_splitWidget);
+        m_splitWidget.clear();
+    }
+    m_splitToolIndex = -1;
+
+    m_host->activate(oldRight);
+    if (!m_openToolIndices.contains(oldRight))
+        m_openToolIndices.append(oldRight);
+    recordRecentTool(m_host->info(oldRight).id);
+    syncRailSelection();
+    syncOpenToolTabs();
+    refreshChrome();
+
+    openSplitTool(oldLeft);
+}
+
+void MainWindow::handleToolIntent(const ToolIntent &intent)
+{
+    if (m_tornDown || !m_host || intent.targetToolId.isEmpty())
+        return;
+    const int targetIdx = m_registry.indexOf(intent.targetToolId);
+    if (targetIdx < 0) {
+        m_platform->servicesFor(intent.fromToolId).logWarning(
+            QStringLiteral("跨工具意图目标不存在：%1 (%2)").arg(intent.targetToolId, intent.action));
+        return;
+    }
+
+    if (intent.openInSplit && targetIdx != currentToolIndex()) {
+        if (!openSplitTool(targetIdx))
+            selectTool(targetIdx);
+    } else {
+        selectTool(targetIdx);
+    }
+
+    const bool handled = m_host->dispatchIntent(targetIdx, intent);
+    if (handled) {
+        const QString title = m_host->info(targetIdx).title;
+        ui::showToast(this, ui::ToastTone::Success,
+                      intent.openInSplit
+                          ? QStringLiteral("已在右侧分屏打开「%1」并载入数据").arg(title)
+                          : QStringLiteral("已将数据发送至「%1」").arg(title),
+                      2400);
+    }
 }
 
 void MainWindow::recordRecentTool(const QString &toolId)
@@ -710,7 +1028,7 @@ void MainWindow::onViewCreated(int index)
         if (view == currentView())
             refreshChrome();
     });
-    view->setNavigationEnabled(!navigationLocked());
+    view->setNavigationEnabled(!isToolBusy(toolId));
 }
 
 void MainWindow::refreshChrome()
@@ -762,35 +1080,20 @@ void MainWindow::refreshNavigationLock()
     if (m_tornDown)
         return;
     NavigationGate *gate = m_platform->gate();
-    const bool locked = gate->isLocked();
 
-    if (locked && m_rail->isEnabled()) {
-        QWidget *focused = QApplication::focusWidget();
-        const bool inNavigation = focused
-            && (focused == m_rail
-                || (currentView() && focused == currentView()->tabBar()));
-        m_focusBeforeLock = inNavigation ? focused : nullptr;
-    }
-
-    m_rail->setEnabled(!locked);
-    if (m_openTabs)
-        m_openTabs->setEnabled(!locked);
-    if (m_hubBtn)
-        m_hubBtn->setEnabled(!locked);
-    if (m_moreToolsBtn)
-        m_moreToolsBtn->setEnabled(!locked);
-    if (m_quickSearchBtn)
-        m_quickSearchBtn->setEnabled(!locked);
+    // Wave 2：解除全局导航冻结，升级为“单工具运行态徽章”：
+    // 单个工具后台执行期间，侧边栏、多标签条、工具中心与 Ctrl+K 均保持自由可用，
+    // 仅锁定正在执行任务的工具自身页面条，并在侧栏/标签/状态栏显示运行中徽章。
     for (int i = 0; i < toolCount(); ++i) {
+        const QString toolId = m_host->info(i).id;
+        const bool toolBusy = gate->isToolBusy(toolId);
+        if (m_rail)
+            m_rail->setToolBusy(i, toolBusy, gate->toolBusyReason(toolId));
         if (ToolView *view = m_host->view(i))
-            view->setNavigationEnabled(!locked);
+            view->setNavigationEnabled(!toolBusy);
     }
+    syncOpenToolTabs();
     m_status->setLocks(gate->activeHolds());
-
-    if (!locked && m_focusBeforeLock) {
-        m_focusBeforeLock->setFocus(Qt::OtherFocusReason);
-        m_focusBeforeLock.clear();
-    }
 }
 
 void MainWindow::cycleFocus()
@@ -873,15 +1176,10 @@ bool MainWindow::isLogPanelVisible() const
 
 void MainWindow::showToolHub(bool visible)
 {
-    if (visible && navigationLocked()) {
-        if (m_hubBtn)
-            m_hubBtn->setChecked(false);
-        return;
-    }
     if (!m_bodyStack || !m_hubView)
         return;
     m_bodyStack->setCurrentWidget(visible ? static_cast<QWidget *>(m_hubView)
-                                          : static_cast<QWidget *>(m_stack));
+                                          : static_cast<QWidget *>(m_workSplitter));
     if (m_hubBtn) {
         const QSignalBlocker blocker(m_hubBtn);
         m_hubBtn->setChecked(visible);
@@ -938,6 +1236,22 @@ bool MainWindow::executeGlobalCommand(const QString &commandId)
                       2000);
         return true;
     }
+    if (commandId == QLatin1String("toggle-split")) {
+        if (isSplitViewActive()) {
+            closeSplitView();
+        } else {
+            const int target = pickDefaultSplitToolIndex();
+            if (target >= 0)
+                openSplitTool(target);
+            else
+                ui::showToast(this, ui::ToastTone::Info, QStringLiteral("当前仅有一个工具模块，无法开启分屏"), 2000);
+        }
+        return true;
+    }
+    if (commandId == QLatin1String("swap-split")) {
+        swapSplitPanes();
+        return true;
+    }
     if (commandId == QLatin1String("toggle-sidebar")) {
         setSidebarCollapsed(!isSidebarCollapsed());
         return true;
@@ -960,7 +1274,7 @@ bool MainWindow::executeGlobalCommand(const QString &commandId)
 
 void MainWindow::openQuickLauncher()
 {
-    if (navigationLocked() || !m_host || m_host->count() == 0)
+    if (!m_host || m_host->count() == 0)
         return;
     QVector<ToolInfo> infos;
     QVector<bool> avail;
@@ -990,6 +1304,22 @@ void MainWindow::openQuickLauncher()
                                  QStringLiteral("紧凑"), QStringLiteral("标准"), QStringLiteral("密度"),
                                  QStringLiteral("jc"), QStringLiteral("md")},
                      QString()});
+    commands.append({QStringLiteral("toggle-split"),
+                     isSplitViewActive() ? QStringLiteral("关闭左右分屏对照")
+                                         : QStringLiteral("开启左右双栏分屏对照"),
+                     QStringLiteral("并排同时操作两个工具模块（例如部署/筛选 + 文件对比）"),
+                     QStringLiteral("compare"),
+                     QStringList{QStringLiteral("split"), QStringLiteral("分屏"), QStringLiteral("双栏"),
+                                 QStringLiteral("fp"), QStringLiteral("sl")},
+                     QStringLiteral("Ctrl+\\")});
+    if (isSplitViewActive()) {
+        commands.append({QStringLiteral("swap-split"),
+                         QStringLiteral("交换左右分屏工具"),
+                         QStringLiteral("将当前左侧主工具与右侧分屏工具互换位置"),
+                         QStringLiteral("compare"),
+                         QStringList{QStringLiteral("swap"), QStringLiteral("交换"), QStringLiteral("jh")},
+                         QString()});
+    }
     commands.append({QStringLiteral("toggle-sidebar"),
                      isSidebarCollapsed() ? QStringLiteral("展开左侧导航栏")
                                           : QStringLiteral("折叠左侧导航栏"),
@@ -1031,7 +1361,7 @@ void MainWindow::openQuickLauncher()
 
 void MainWindow::showMoreToolsMenu()
 {
-    if (navigationLocked() || !m_host || m_host->count() == 0)
+    if (!m_host || m_host->count() == 0)
         return;
     const Theme &theme = Theme::workbench();
     QMenu menu(this);

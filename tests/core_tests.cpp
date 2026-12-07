@@ -66,6 +66,7 @@ private slots:
     void logFileSinkWritesAndRotatesPrivately();
     void shellConfigRoundTripsAndValidates();
     void taskRunnerExecutesCancelsAndCatchesExceptions();
+    void navigationGatePerToolBusyAndIntentBus();
 };
 
 void CoreTests::identifiersAcceptOnlyStableNames_data()
@@ -656,6 +657,41 @@ void CoreTests::taskRunnerExecutesCancelsAndCatchesExceptions()
     QVERIFY(!runner.isRunning());
     QCOMPARE(finishedSpy.count(), 1);
     QCOMPARE(finishedSpy.last().at(1).toBool(), true);
+}
+
+void CoreTests::navigationGatePerToolBusyAndIntentBus()
+{
+    QTemporaryDir temp;
+    PlatformServices platform((DataPaths(temp.path())));
+    const ToolServices a = platform.servicesFor(QStringLiteral("alpha"));
+
+    {
+        NavigationLock lockA = a.lockNavigation(QStringLiteral("扫描中"));
+        QVERIFY(platform.gate()->isToolBusy(QStringLiteral("alpha")));
+        QVERIFY(!platform.gate()->isToolBusy(QStringLiteral("beta")));
+        QCOMPARE(platform.gate()->toolBusyReason(QStringLiteral("alpha")), QStringLiteral("扫描中"));
+        QCOMPARE(platform.gate()->busyToolIds(), QStringList{QStringLiteral("alpha")});
+    }
+    QVERIFY(!platform.gate()->isToolBusy(QStringLiteral("alpha")));
+    QVERIFY(platform.gate()->busyToolIds().isEmpty());
+
+    ToolIntent received;
+    int count = 0;
+    QObject::connect(&platform, &PlatformServices::intentDispatched, &platform,
+                     [&](const ToolIntent &intent) {
+                         received = intent;
+                         ++count;
+                     });
+    QVariantMap payload;
+    payload.insert(QStringLiteral("leftText"), QStringLiteral("hello"));
+    payload.insert(QStringLiteral("rightText"), QStringLiteral("world"));
+    a.dispatchIntent(QStringLiteral("compare"), QStringLiteral("compare.texts"), payload, true);
+    QCOMPARE(count, 1);
+    QCOMPARE(received.fromToolId, QStringLiteral("alpha"));
+    QCOMPARE(received.targetToolId, QStringLiteral("compare"));
+    QCOMPARE(received.action, QStringLiteral("compare.texts"));
+    QVERIFY(received.openInSplit);
+    QCOMPARE(received.payload.value(QStringLiteral("leftText")).toString(), QStringLiteral("hello"));
 }
 
 QTEST_MAIN(CoreTests)

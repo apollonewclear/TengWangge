@@ -46,6 +46,12 @@ public:
     // 切换到第 index 个工具；第一次切换时创建它的页面。
     bool activate(int index);
 
+    // 供右侧分屏与 Intent 总线使用：确保工具视图已创建并返回对应 QWidget。
+    QWidget *ensureWidget(int index);
+    void activateSecondary(int index);
+    void deactivateSecondary(int index);
+    bool dispatchIntent(int index, const ToolIntent &intent);
+
     void shutdown();
 
 signals:
