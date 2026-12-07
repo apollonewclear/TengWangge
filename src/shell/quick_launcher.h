@@ -6,12 +6,15 @@
 #include <QStringList>
 #include <QVector>
 
+class QLabel;
 class QLineEdit;
 class QListWidget;
 
 namespace tw {
 
-// Ctrl+K 全局命令面板：同时检索全部工具模块（支持拼音首字母）与全局工作台动作（切换深色主题、紧凑密度、折叠侧栏等）。
+// Ctrl+K Raycast 风格悬浮命令面板：
+// 无边框圆角悬浮窗 + 40px 大搜索框 + 双行富样式卡片 Delegate（图标徽章 + 分类胶囊 + 右侧快捷键帽），
+// 同时支持拼音首字母检索全部工具模块与一键执行全局工作台动作。
 class QuickLauncherDialog : public QDialog
 {
     Q_OBJECT
@@ -24,6 +27,7 @@ public:
         QString summary;
         QString iconKey;
         QStringList keywords;
+        QString shortcutHint;
     };
 
     explicit QuickLauncherDialog(QWidget *parent = nullptr);
@@ -38,6 +42,7 @@ public:
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 
 private:
     void rebuildList();
@@ -51,6 +56,7 @@ private:
 
     QLineEdit *m_query = nullptr;
     QListWidget *m_list = nullptr;
+    QLabel *m_countLbl = nullptr;
 };
 
 } // namespace tw

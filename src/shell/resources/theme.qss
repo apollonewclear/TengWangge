@@ -230,25 +230,49 @@ QLabel#hubCardTagErr {
 QLabel#hubCardSummary { color: @textMuted@; font-size: 12px; }
 QLabel#hubCardId { color: @disabledText@; font-family: @monoFamily@; font-size: 11px; }
 
-/* ---------- Ctrl+K quick launcher ---------- */
-QDialog#quickLauncher { background: @surface@; }
-QLineEdit#quickLauncherInput {
+/* ---------- Ctrl+K Raycast-style floating command palette ---------- */
+QDialog#quickLauncher { background: transparent; }
+QFrame#quickLauncherFrame {
     background: @panel@;
     border: 1px solid @primary@;
+    border-radius: 10px;
+}
+QFrame#quickLauncherHeader {
+    background: @panel@;
+    border: none;
+    border-bottom: 1px solid @borderSoft@;
+    border-top-left-radius: 9px;
+    border-top-right-radius: 9px;
+}
+QLineEdit#quickLauncherInput {
+    background: transparent;
+    border: none;
+    padding: 4px 2px;
+    font-size: 14px;
+    color: @text@;
+}
+QLineEdit#quickLauncherInput:focus { border: none; }
+QLabel#quickLauncherKeycap {
+    background: @chromeRaised@;
+    color: @textMuted@;
+    border: 1px solid @border@;
     border-radius: 4px;
-    padding: 6px 10px;
-    font-size: 13px;
+    padding: 2px 6px;
+    font-family: @monoFamily@;
+    font-size: 10px;
 }
 QListWidget#quickLauncherList {
     background: @panel@;
-    border: 1px solid @border@;
-    border-radius: 4px;
+    border: none;
     outline: none;
+    padding: 4px 0;
 }
-QListWidget#quickLauncherList::item { padding: 4px 8px; }
-QListWidget#quickLauncherList::item:selected {
-    background: @primary@;
-    color: @panel@;
+QFrame#quickLauncherFooter {
+    background: @chrome@;
+    border: none;
+    border-top: 1px solid @borderSoft@;
+    border-bottom-left-radius: 9px;
+    border-bottom-right-radius: 9px;
 }
 
 /* ---------- compact sub-page tab strip (auto-hidden for 1-page tools) ---------- */

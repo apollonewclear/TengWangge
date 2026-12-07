@@ -30,6 +30,7 @@
 #include <QSysInfo>
 #include <QTabBar>
 #include <QToolButton>
+#include <QVariantAnimation>
 #include <QVBoxLayout>
 
 namespace tw {
@@ -593,13 +594,30 @@ void MainWindow::setSidebarCollapsed(bool collapsed)
 {
     if (!m_sidebar || !m_rail)
         return;
+    const int targetWidth = collapsed ? ToolRail::kCollapsedWidth : ToolRail::kExpandedWidth;
+    const int startWidth = m_sidebar->width();
     m_rail->setCollapsed(collapsed);
-    m_sidebar->setFixedWidth(collapsed ? ToolRail::kCollapsedWidth : ToolRail::kExpandedWidth);
     if (m_sidebarFilterBar)
         m_sidebarFilterBar->setVisible(!collapsed);
     if (m_hubBtn) {
         m_hubBtn->setToolButtonStyle(collapsed ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon);
         m_hubBtn->setText(collapsed ? QString() : QStringLiteral(" 工具中心 (Ctrl+0)"));
+    }
+
+    if (isVisible() && startWidth > 0 && startWidth != targetWidth) {
+        auto *anim = new QVariantAnimation(m_sidebar);
+        anim->setDuration(150);
+        anim->setStartValue(startWidth);
+        anim->setEndValue(targetWidth);
+        anim->setEasingCurve(QEasingCurve::OutCubic);
+        QPointer<QFrame> guard(m_sidebar);
+        connect(anim, &QVariantAnimation::valueChanged, m_sidebar, [guard](const QVariant &v) {
+            if (guard)
+                guard->setFixedWidth(v.toInt());
+        });
+        anim->start(QAbstractAnimation::DeleteWhenStopped);
+    } else {
+        m_sidebar->setFixedWidth(targetWidth);
     }
 }
 
@@ -957,11 +975,12 @@ void MainWindow::openQuickLauncher()
     commands.append({QStringLiteral("toggle-theme"),
                      m_themeMode == ThemeMode::Dark ? QStringLiteral("切换至经典浅色主题")
                                                     : QStringLiteral("切换至深色护眼主题"),
-                     QStringLiteral("Ctrl+Shift+T · 实时切换浅色工业风与深色护眼模式"),
+                     QStringLiteral("实时切换浅色工业风与深色护眼模式"),
                      QStringLiteral("overview"),
                      QStringList{QStringLiteral("dark"), QStringLiteral("light"), QStringLiteral("theme"),
                                  QStringLiteral("深色"), QStringLiteral("浅色"), QStringLiteral("主题"),
-                                 QStringLiteral("ss"), QStringLiteral("zt")}});
+                                 QStringLiteral("ss"), QStringLiteral("zt")},
+                     QStringLiteral("Ctrl+Shift+T")});
     commands.append({QStringLiteral("toggle-density"),
                      m_uiDensity == UiDensity::Compact ? QStringLiteral("切换至标准界面密度")
                                                        : QStringLiteral("切换至紧凑界面密度"),
@@ -969,30 +988,35 @@ void MainWindow::openQuickLauncher()
                      QStringLiteral("environment"),
                      QStringList{QStringLiteral("compact"), QStringLiteral("standard"), QStringLiteral("density"),
                                  QStringLiteral("紧凑"), QStringLiteral("标准"), QStringLiteral("密度"),
-                                 QStringLiteral("jc"), QStringLiteral("md")}});
+                                 QStringLiteral("jc"), QStringLiteral("md")},
+                     QString()});
     commands.append({QStringLiteral("toggle-sidebar"),
                      isSidebarCollapsed() ? QStringLiteral("展开左侧导航栏")
                                           : QStringLiteral("折叠左侧导航栏"),
-                     QStringLiteral("Ctrl+B · 切换 188px 展开态与 52px 极窄图标栏"),
+                     QStringLiteral("切换 188px 展开态与 52px 极窄图标栏"),
                      QStringLiteral("hub"),
                      QStringList{QStringLiteral("sidebar"), QStringLiteral("collapse"),
-                                 QStringLiteral("侧栏"), QStringLiteral("折叠"), QStringLiteral("cl")}});
+                                 QStringLiteral("侧栏"), QStringLiteral("折叠"), QStringLiteral("cl")},
+                     QStringLiteral("Ctrl+B")});
     commands.append({QStringLiteral("toggle-log"),
                      isLogPanelVisible() ? QStringLiteral("隐藏底部消息日志")
                                          : QStringLiteral("显示底部消息日志"),
-                     QStringLiteral("Ctrl+L · 展开或收起底部消息日志框"),
+                     QStringLiteral("展开或收起底部消息日志框"),
                      QStringLiteral("log"),
-                     QStringList{QStringLiteral("log"), QStringLiteral("日志"), QStringLiteral("rz")}});
+                     QStringList{QStringLiteral("log"), QStringLiteral("日志"), QStringLiteral("rz")},
+                     QStringLiteral("Ctrl+L")});
     commands.append({QStringLiteral("open-hub"),
                      QStringLiteral("打开工具中心"),
-                     QStringLiteral("Ctrl+0 · 按分类卡片浏览全部工具模块"),
+                     QStringLiteral("按分类卡片浏览全部工具模块"),
                      QStringLiteral("hub"),
-                     QStringList{QStringLiteral("hub"), QStringLiteral("中心"), QStringLiteral("gjzx")}});
+                     QStringList{QStringLiteral("hub"), QStringLiteral("中心"), QStringLiteral("gjzx")},
+                     QStringLiteral("Ctrl+0")});
     commands.append({QStringLiteral("clear-log"),
                      QStringLiteral("清空消息日志"),
                      QStringLiteral("清除当前内存中的消息日志记录"),
                      QStringLiteral("log"),
-                     QStringList{QStringLiteral("clear"), QStringLiteral("清空"), QStringLiteral("qkrz")}});
+                     QStringList{QStringLiteral("clear"), QStringLiteral("清空"), QStringLiteral("qkrz")},
+                     QString()});
 
     QuickLauncherDialog dlg(this);
     dlg.setTools(infos, avail);

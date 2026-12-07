@@ -1,6 +1,9 @@
 #include "tools/core_analyze_high/high_tool.h"
 
+#include "shell/page_chrome.h"
+
 #include <QAbstractItemView>
+#include <QStyledItemDelegate>
 #include <QClipboard>
 #include <QDialog>
 #include <QDir>
@@ -331,6 +334,7 @@ HighAnalyzePage::HighAnalyzePage(const ToolServices &services, QWidget *dialogPa
     m_steps->setObjectName(QStringLiteral("stepTable"));
     m_steps->setAccessibleName(QStringLiteral("分析步骤"));
     m_steps->setHorizontalHeaderLabels({QStringLiteral("步骤"), QStringLiteral("本次情况")});
+    m_steps->setItemDelegateForColumn(1, ui::makeStatusPillDelegate(m_steps));
     m_steps->verticalHeader()->setVisible(false);
     m_steps->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_steps->setSelectionMode(QAbstractItemView::SingleSelection);

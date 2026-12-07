@@ -4,6 +4,28 @@
 
 ---
 
+## 2026-12-07 · 旗舰级 UI 突破（Wave 1：Raycast 悬浮命令面板 + 语义状态胶囊 + 侧栏微动效 + 实时硬件环形仪表盘）
+
+**主题**：打破传统静态表单观感，在纯 Qt 5.15 零外部依赖前提下引入自定义富样式绘制、微动效与实时可视化仪表盘
+
+### 主要改动
+1. **Raycast 级无边框悬浮命令面板（`Ctrl+K`）**（`src/shell/quick_launcher.{h,cpp}`、`src/shell/resources/theme.qss`）
+   - 无边框圆角悬浮窗居中弹出，内置 48px 大搜索头、`ESC` 键帽与底部实时计数；
+   - 自定义双行富样式 `CommandPaletteDelegate`：左侧 32×32 图标卡片、粗体标题 + 分类胶囊徽章、副标题简介与右侧快捷键帽（`Ctrl+1..9`、`Ctrl+Shift+T`、`Ctrl+B` 等）。
+2. **Linear / GitHub 风格「语义状态胶囊 Delegate」**（`src/shell/page_chrome.{h,cpp}`）
+   - 新增 `ui::makeStatusPillDelegate()`，自动将表格中「匹配 / 不匹配 / 成功 / 失败 / SIGSEGV / 符号匹配完整」等状态渲染为带圆点的圆角语义胶囊，已接入 **筛选去重** 与 **崩溃分析** 结果表，自动适配深浅主题。
+3. **侧栏丝滑过渡动画**（`src/shell/main_window.cpp`）
+   - 左侧导航栏展开/折叠切换改为 `150ms OutCubic` 平滑 `QVariantAnimation`。
+4. **本机信息实时硬件环形仪表盘**（`src/tools/sysinfo/sysinfo_tool.cpp`）
+   - 纯 `QPainter` 实现 270° 抗锯齿圆弧仪表盘（CPU 负载 / 物理内存 / 根分区磁盘），每 2 秒实时采样 `/proc/stat`、`/proc/meminfo` 与 `QStorageInfo`，零外部依赖，麒麟实机浅色/深色截屏核验通过。
+
+### 双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-1.1.1-kylin-x86_64.tar.gz`（SHA-256: `a6760158d30a134cde7d17efb00dfaf004d52fb0b96f0fb439b6520191eaec38`）
+- `TengWangge-1.1.1-kylin-x86_64-lite.tar.gz`（SHA-256: `131547a0e3ef1c5a7ec430b915538b96223274630642848072b21f6998bf19f2`）
+- `TengWangge-1.1.1-kylin-aarch64.tar.gz`（SHA-256: `7c819935fdcbec0499fae45809e507c7fecab4045e369f53e52db715890a1347`）
+
+---
+
 ## 2026-12-05 · 批量模板新增「原位替换已有同名键行（空白/TAB/等号）」写入模式
 
 **主题**：支持 1 条规则直接原位整组替换配置文件中的多行同名键（如 `name\ttom` / `name\tjam` / `name\ttim`），无需手写正则，保留前后其他配置行位置不变

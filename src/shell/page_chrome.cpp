@@ -14,6 +14,7 @@
 #include <QSplitter>
 #include <QSplitterHandle>
 #include <QStyle>
+#include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QTimer>
 #include <QToolButton>
@@ -318,6 +319,116 @@ QFrame *makeEmptyState(const QString &iconKey, const QString &title, const QStri
         lay->addWidget(btn, 0, Qt::AlignHCenter);
     }
     return card;
+}
+
+namespace {
+
+class StatusPillDelegate final : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override
+    {
+        const QString text = index.data(Qt::DisplayRole).toString().trimmed();
+        if (text.isEmpty()) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+
+        const Theme &theme = Theme::workbench();
+        const bool selected = option.state & QStyle::State_Selected;
+
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+
+        // 先绘制行底色/选中态背景
+        if (selected) {
+            painter->fillRect(option.rect, theme.primary);
+        } else if (option.state & QStyle::State_MouseOver) {
+            painter->fillRect(option.rect, theme.chromeHover);
+        } else {
+            const QVariant bg = index.data(Qt::BackgroundRole);
+            if (bg.canConvert<QBrush>() && bg.value<QBrush>().style() != Qt::NoBrush)
+                painter->fillRect(option.rect, bg.value<QBrush>());
+        }
+
+        // 根据语义关键词匹配胶囊色系
+        QColor bgColor = theme.chromeRaised;
+        QColor borderColor = theme.border;
+        QColor dotColor = theme.textMuted;
+        QColor textColor = theme.textMuted;
+
+        auto hasAny = [&text](const std::initializer_list<const char *> &words) {
+            for (const char *w : words) {
+                if (text.contains(QString::fromUtf8(w), Qt::CaseInsensitive))
+                    return true;
+            }
+            return false;
+        };
+
+        if (hasAny({"失败", "报错", "错误", "差异", "异常", "SIGSEGV", "SIGABRT", "SIGBUS", "不匹配"})) {
+            bgColor = theme.dangerSoft;
+            borderColor = theme.dangerBorder;
+            dotColor = theme.danger;
+            textColor = theme.danger;
+        } else if (hasAny({"成功", "一致", "已确认", "完整", "已定位", "通过", "匹配"})) {
+            bgColor = theme.successSoft;
+            borderColor = theme.successBorder;
+            dotColor = theme.emerald;
+            textColor = theme.statusSuccess;
+        } else if (hasAny({"警告", "跳过", "回退", "进行中", "取消", "覆盖"})) {
+            bgColor = theme.lockBg;
+            borderColor = theme.lockBorder;
+            dotColor = theme.accent;
+            textColor = theme.lockText;
+        }
+
+        if (selected) {
+            bgColor = QColor(255, 255, 255, 42);
+            borderColor = QColor(255, 255, 255, 110);
+            dotColor = theme.onPrimary;
+            textColor = theme.onPrimary;
+        }
+
+        QFont font = option.font;
+        font.setPixelSize(11);
+        font.setBold(true);
+        const QFontMetrics fm(font);
+
+        const int maxPillW = qMax(36, option.rect.width() - 10);
+        const int innerPad = 18; // 左圆点 + 左右留白
+        const QString shown = fm.elidedText(text, Qt::ElideRight, qMax(18, maxPillW - innerPad));
+        const int pillW = qMin(maxPillW, fm.horizontalAdvance(shown) + innerPad + 6);
+        const int pillH = qMin(20, option.rect.height() - 4);
+        const int pillX = option.rect.left() + 6;
+        const int pillY = option.rect.top() + (option.rect.height() - pillH) / 2;
+        const QRectF pillRect(pillX, pillY, pillW, pillH);
+
+        painter->setPen(QPen(borderColor, 1));
+        painter->setBrush(bgColor);
+        painter->drawRoundedRect(pillRect, pillH / 2.0, pillH / 2.0);
+
+        // 左侧 5px 状态圆点
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(dotColor);
+        painter->drawEllipse(QPointF(pillRect.left() + 8.5, pillRect.center().y()), 2.8, 2.8);
+
+        painter->setFont(font);
+        painter->setPen(textColor);
+        const QRectF textRect(pillRect.left() + 15, pillRect.top(), pillRect.width() - 20, pillRect.height());
+        painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, shown);
+
+        painter->restore();
+    }
+};
+
+} // namespace
+
+QStyledItemDelegate *makeStatusPillDelegate(QObject *parent)
+{
+    return new StatusPillDelegate(parent);
 }
 
 } // namespace ui

@@ -94,6 +94,6 @@ cd TengWangge-1.1.1-kylin-<arch>
 
 | 产物 | 架构 | SHA-256 | 验证状态 |
 | --- | --- | --- | --- |
-| `TengWangge-1.1.1-kylin-x86_64.tar.gz` | x86_64（全量，31 MB） | `7490a3182f9a8a045357e503b5129525759b2d5f2cda60b3e6cf5c116c838480` | KylinSec 3.5 双模式 + 批量模板同名键原位整组替换 + 6/6 CTest 通过 |
-| `TengWangge-1.1.1-kylin-x86_64-lite.tar.gz` | x86_64（轻量，1.0 MB） | `4f11a4b6e485ba8a802b88e70054362de22dc0ff47d25864bced7a1d9be122eb` | KylinSec 3.5 系统 Qt5 实测通过 |
-| `TengWangge-1.1.1-kylin-aarch64.tar.gz` | ARM64（全量，38 MB） | `129b8f91474a1a2d8d38f395c57675a740bbc688d1e40386c55f7bd47b5d9130` | openEuler 22.03 ARM64 + `fcitx-qt5` + `share/showcase` + 6/6 CTest + 0 missing libs 通过 |
+| `TengWangge-1.1.1-kylin-x86_64.tar.gz` | x86_64（全量，31 MB） | `a6760158d30a134cde7d17efb00dfaf004d52fb0b96f0fb439b6520191eaec38` | KylinSec 3.5 双模式 + Raycast 悬浮面板/语义胶囊/侧栏动画/实时环形仪表盘 + 6/6 CTest 通过 |
+| `TengWangge-1.1.1-kylin-x86_64-lite.tar.gz` | x86_64（轻量，1.0 MB） | `131547a0e3ef1c5a7ec430b915538b96223274630642848072b21f6998bf19f2` | KylinSec 3.5 系统 Qt5 实测通过 |
+| `TengWangge-1.1.1-kylin-aarch64.tar.gz` | ARM64（全量，38 MB） | `7c819935fdcbec0499fae45809e507c7fecab4045e369f53e52db715890a1347` | openEuler 22.03 ARM64 + `fcitx-qt5` + `share/showcase` + 6/6 CTest + 0 missing libs 通过 |

@@ -9,8 +9,10 @@
 
 class QFrame;
 class QLabel;
+class QObject;
 class QPushButton;
 class QSplitter;
+class QStyledItemDelegate;
 class QTableWidget;
 class QWidget;
 
@@ -48,6 +50,10 @@ QFrame *makeEmptyState(const QString &iconKey, const QString &title, const QStri
                        const QString &actionText = QString(),
                        std::function<void()> onAction = {},
                        QWidget *parent = nullptr);
+
+// Linear / GitHub 风格表格「语义状态胶囊」Delegate：
+// 自动将“成功/匹配/失败/差异/跳过/尚未执行”等状态文字绘制为圆角语义胶囊（带状态圆点，自动适配深浅主题）。
+QStyledItemDelegate *makeStatusPillDelegate(QObject *parent = nullptr);
 
 } // namespace ui
 } // namespace tw

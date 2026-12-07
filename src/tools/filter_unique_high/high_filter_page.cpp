@@ -1,10 +1,12 @@
 #include "tools/filter_unique_high/high_filter_page.h"
 
 #include "shell/elided_label.h"
+#include "shell/page_chrome.h"
 #include "tools/filter_unique_high/bounded_tree.h"
 #include "tools/filter_unique_high/term_list.h"
 
 #include <QAbstractItemView>
+#include <QStyledItemDelegate>
 #include <QAbstractTableModel>
 #include <QSortFilterProxyModel>
 #include <QComboBox>
@@ -572,6 +574,7 @@ void HighFilterPage::buildUi()
     m_results = new QTableView;
     m_results->setObjectName(QStringLiteral("highFilter.results"));
     m_results->setModel(m_proxy);
+    m_results->setItemDelegateForColumn(1, ui::makeStatusPillDelegate(m_results));
     m_results->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_results->setSelectionMode(QAbstractItemView::SingleSelection);
     m_results->setEditTriggers(QAbstractItemView::NoEditTriggers);

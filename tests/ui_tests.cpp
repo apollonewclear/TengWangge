@@ -3024,7 +3024,8 @@ void UiTests::phase3_darkThemeDensityAndCommandPalette()
     QVector<QuickLauncherDialog::CommandItem> cmds;
     cmds.append({QStringLiteral("toggle-theme"), QStringLiteral("切换至深色护眼主题"),
                  QStringLiteral("切换主题"), QStringLiteral("overview"),
-                 QStringList{QStringLiteral("dark"), QStringLiteral("深色")}});
+                 QStringList{QStringLiteral("dark"), QStringLiteral("深色")},
+                 QStringLiteral("Ctrl+Shift+T")});
     dlg.setTools({}, {});
     dlg.setCommands(cmds);
     dlg.setQuery(QStringLiteral("dark"));
@@ -3122,8 +3123,14 @@ void UiTests::threeMergedTools_sampleAndRevertAlignment()
 
     w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
     shot(&w, QStringLiteral("param-check-sample-dark"));
-    w.setAppearance(ThemeMode::Light, UiDensity::Standard);
 
+    // 4. 本机信息实时硬件环形仪表盘（深色 + 浅色）
+    QVERIFY(w.selectToolById(QStringLiteral("sysinfo")));
+    shot(&w, QStringLiteral("sysinfo-gauges-dark"));
+    w.setAppearance(ThemeMode::Light, UiDensity::Standard);
+    shot(&w, QStringLiteral("sysinfo-gauges-light"));
+
+    QVERIFY(w.selectToolById(QStringLiteral("param-check-high")));
     paramRevertBtn->click();
     QVERIFY(!paramRevertBtn->isEnabled());
 }
