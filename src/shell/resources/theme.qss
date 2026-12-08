@@ -514,6 +514,7 @@ QPushButton[role="primary"] {
     background: @primary@; color: @onPrimary@; border-color: @primary@; font-weight: 600;
 }
 QPushButton[role="primary"]:hover { background: @primaryHover@; border-color: @primaryHover@; }
+QPushButton[role="primary"]:focus { border: 2px solid @text@; }
 QPushButton[role="primary"]:disabled {
     background: @panelAlt@; color: @disabledText@; border-color: @borderSoft@; font-weight: 400;
 }
@@ -522,6 +523,7 @@ QPushButton[role="teal"] {
 }
 QPushButton[role="danger"] { color: @text@; border-color: @border@; background: @panel@; }
 QPushButton[role="danger"]:hover { background: @dangerSoft@; border-color: @danger@; color: @danger@; }
+QPushButton[role="danger"]:focus { border: 2px solid @danger@; }
 
 QFrame[role="toast"] {
     background: @panel@;

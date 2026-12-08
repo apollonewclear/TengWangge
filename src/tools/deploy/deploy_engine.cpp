@@ -309,29 +309,77 @@ bool runSuViaPty(const QString &user, const QString &password, const QString &sh
 }
 #endif
 
+QString redactSecret(QString text, const QString &secret)
+{
+    if (!secret.isEmpty() && text.contains(secret))
+        text.replace(secret, QStringLiteral("***"));
+    return text;
+}
+
+bool isSafeShellIdentifier(const QString &name)
+{
+    if (name.isEmpty())
+        return false;
+    const QChar c0 = name.at(0);
+    if (!c0.isLetter() && c0 != QLatin1Char('_'))
+        return false;
+    for (int i = 1; i < name.size(); ++i) {
+        const QChar ch = name.at(i);
+        if (!ch.isLetterOrNumber() && ch != QLatin1Char('_'))
+            return false;
+    }
+    return true;
+}
+
 // 以指定系统用户执行 shell 命令：优先通过 POSIX PTY 调用 su（支持 root 密码且不依赖 sudoers），
-// 若 su 认证失败则自动回退尝试 sudo -S -u <user>（支持当前用户的 sudo 密码）。
+// 仅当 su 认证失败（命令尚未启动）时才自动回退尝试 sudo -S -u <user>；
+// 若 su 已认证并执行了命令但命令本身退出码非 0，则直接返回失败，绝不二次执行。
 bool runShellAsUser(const QString &user, const QString &password, const QString &shellCmd,
                     const std::function<bool()> &isCanceled,
                     QByteArray *stdOut, QByteArray *stdErr,
                     bool *wasCanceled, QString *error)
 {
 #ifdef Q_OS_UNIX
+    static const QByteArray kAuthSentinel = QByteArrayLiteral("__TW_SU_AUTH_OK_9F3A__");
+    const QString wrappedCmd = QStringLiteral("printf '%1\\n'; %2")
+                                   .arg(QString::fromLatin1(kAuthSentinel), shellCmd);
     QByteArray suOut;
     int suCode = 0;
     QString suErr;
-    if (runSuViaPty(user, password, shellCmd, isCanceled, &suOut, wasCanceled, &suCode, &suErr)) {
+    const bool suOk = runSuViaPty(user, password, wrappedCmd, isCanceled, &suOut, wasCanceled, &suCode, &suErr);
+
+    const int sentinelPos = suOut.indexOf(kAuthSentinel);
+    const bool suAuthenticated = (sentinelPos >= 0);
+    QByteArray cleanSuOut = suOut;
+    if (suAuthenticated) {
+        int after = sentinelPos + kAuthSentinel.size();
+        while (after < cleanSuOut.size() && (cleanSuOut.at(after) == '\r' || cleanSuOut.at(after) == '\n'))
+            ++after;
+        cleanSuOut = cleanSuOut.mid(after);
+    }
+
+    if (suOk) {
         if (stdOut)
-            *stdOut = suOut;
+            *stdOut = cleanSuOut;
         return true;
     }
-    if (wasCanceled && *wasCanceled) {
-        if (error)
-            *error = suErr;
+    if ((wasCanceled && *wasCanceled) || suAuthenticated) {
+        if (stdOut && suAuthenticated)
+            *stdOut = cleanSuOut;
+        if (error) {
+            QString msg = QString::fromLocal8Bit(cleanSuOut).trimmed();
+            msg = redactSecret(msg, password);
+            *error = suAuthenticated
+                ? QStringLiteral("以用户 %1 执行失败（退出码 %2）%3")
+                      .arg(user)
+                      .arg(suCode)
+                      .arg(msg.isEmpty() ? QString() : QStringLiteral("：%1").arg(msg))
+                : redactSecret(suErr, password);
+        }
         return false;
     }
 
-    // 若 su 认证失败，回退尝试 sudo -S -k -p "" -u <user>
+    // 仅当 su 认证本身未通过（命令未启动）时，回退尝试 sudo -S -k -p "" -u <user>
     QProcess proc;
     proc.start(QStringLiteral("sudo"),
                {QStringLiteral("-S"), QStringLiteral("-k"), QStringLiteral("-p"), QString(),
@@ -339,7 +387,7 @@ bool runShellAsUser(const QString &user, const QString &password, const QString 
                 QStringLiteral("sh"), QStringLiteral("-c"), shellCmd});
     if (!proc.waitForStarted(5000)) {
         if (error)
-            *error = suErr;
+            *error = redactSecret(suErr, password);
         return false;
     }
     const QByteArray pwdLine = password.toLocal8Bit() + "\n";
@@ -383,8 +431,9 @@ bool runShellAsUser(const QString &user, const QString &password, const QString 
         return true;
 
     if (error) {
-        const QString sudoMsg = QString::fromLocal8Bit(errBuf).trimmed();
-        *error = suErr + (sudoMsg.isEmpty() ? QString() : QStringLiteral(" | sudo回退失败：%1").arg(sudoMsg));
+        const QString sudoMsg = redactSecret(QString::fromLocal8Bit(errBuf).trimmed(), password);
+        *error = redactSecret(suErr, password)
+                 + (sudoMsg.isEmpty() ? QString() : QStringLiteral(" | sudo回退失败：%1").arg(sudoMsg));
     }
     return false;
 #else
@@ -1459,8 +1508,9 @@ bool executeSingleDbScript(const DbConnectionProfile &profile,
                                  .arg(shellQuote(env.value(QStringLiteral("DM_HOME"))),
                                       shellQuote(QDir(env.value(QStringLiteral("DM_HOME"))).filePath(QStringLiteral("bin"))));
             for (const PlanVariable &pv : planVars) {
-                if (!pv.key.trimmed().isEmpty())
-                    envPrefix += QStringLiteral("export %1=%2; ").arg(pv.key.trimmed(), shellQuote(pv.value));
+                const QString k = pv.key.trimmed();
+                if (isSafeShellIdentifier(k))
+                    envPrefix += QStringLiteral("export %1=%2; ").arg(k, shellQuote(pv.value));
             }
             const QString cmd = QStringLiteral("%1bash %2 %3").arg(envPrefix, shellQuote(scriptPath), expandedArgs);
             QByteArray so, se;
@@ -3801,6 +3851,46 @@ bool listArchiveEntries(const QString &archivePath, QStringList *entries, QStrin
         }
         out.append(QDir::cleanPath(line));
     }
+    // 对 tar 包额外检测符号链接逃逸（Symlink Zip-Slip）：允许包内合法相对软链（如 lib.so -> lib.so.1），
+    // 拦截指向绝对路径或通过 ../ 逃出解压根目录的恶意软链。
+    if (!isZipArchive(archivePath)) {
+        QByteArray tvOut, tvErr;
+        bool tvCanceled = false;
+        if (runProcessWithCancel(QStringLiteral("tar"), {QStringLiteral("-tvf"), archivePath},
+                                 isCanceled, &tvOut, &tvErr, &tvCanceled, nullptr)) {
+            const QStringList tvLines = QString::fromLocal8Bit(tvOut).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            for (const QString &tvLine : tvLines) {
+                if (!tvLine.startsWith(QLatin1Char('l')))
+                    continue;
+                const int arrow = tvLine.indexOf(QStringLiteral(" -> "));
+                if (arrow < 0)
+                    continue;
+                const QString target = tvLine.mid(arrow + 4).trimmed();
+                const QString leftPart = tvLine.left(arrow).trimmed();
+                const int lastSp = leftPart.lastIndexOf(QLatin1Char(' '));
+                QString linkPath = lastSp >= 0 ? leftPart.mid(lastSp + 1) : leftPart;
+                while (linkPath.startsWith(QStringLiteral("./")))
+                    linkPath.remove(0, 2);
+                if (target.startsWith(QLatin1Char('/')) || target.startsWith(QLatin1Char('\\'))) {
+                    if (error)
+                        *error = QStringLiteral("压缩包存在指向绝对路径的不安全符号链接：%1 -> %2").arg(linkPath, target);
+                    return false;
+                }
+                const QString parentDir = QFileInfo(linkPath).path();
+                const QString combined = (parentDir.isEmpty() || parentDir == QLatin1String("."))
+                                             ? target
+                                             : (parentDir + QLatin1Char('/') + target);
+                const QString cleaned = QDir::cleanPath(combined);
+                if (cleaned == QLatin1String("..") || cleaned.startsWith(QStringLiteral("../"))
+                    || cleaned.startsWith(QLatin1Char('/'))) {
+                    if (error)
+                        *error = QStringLiteral("压缩包存在越界符号链接（路径逃逸拦截）：%1 -> %2").arg(linkPath, target);
+                    return false;
+                }
+            }
+        }
+    }
+
     std::sort(out.begin(), out.end());
     out.removeDuplicates();
     if (entries)

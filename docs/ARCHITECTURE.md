@@ -48,6 +48,7 @@ public:
     virtual void activated() {}
     virtual void pageActivated(const QString &pageId) { (void)pageId; }
     virtual void deactivated() {}
+    virtual bool handleIntent(const ToolIntent &intent) { (void)intent; return false; }
     virtual void shutdown() {}
 };
 ```
@@ -77,8 +78,9 @@ public:
 | --- | --- | --- |
 | 日志 | `logInfo/Success/Warning/Error(msg)` | 写入同一个 `LogBuffer` 环形缓冲，每条带来源工具 id；日志面板默认只显示当前工具 + 平台条目 |
 | 状态栏 | `showStatus(state, text, timeoutMs)` / `clearStatus()` | 每个工具各一条；状态是显式枚举（`Idle/Info/Busy/Success/Error`），不靠文字猜；信息/成功默认 6 秒后回到“就绪”，进行中/错误保持到被替换或清除 |
-| 导航锁 | `lockNavigation(reason)` → `NavigationLock` | 长任务期间持有；ref-counted，多把锁可并存，全部释放才解锁；RAII，析构即释放 |
-| 跨工具跳转 | `requestNavigation(toolId, pageId)` | 由外壳检查导航锁后统一切换至目标工具及指定子页面 |
+| 运行态锁 | `lockNavigation(reason)` → `NavigationLock` | 长任务期间持有；ref-counted，多把锁可并存；按工具维度生效（仅保护运行中工具自身页内切换与关闭标签，并在左侧栏/标签显示琥珀色运行态徽章，不冻结其他空闲工具）；窗口退出时触发确认保护 |
+| 跨工具跳转 | `requestNavigation(toolId, pageId)` | 由外壳统一切换至目标工具及指定子页面 |
+| 跨工具 Intent 总线 | `dispatchIntent(targetToolId, action, payload, openInSplit)` | 在不引入工具间头文件耦合的前提下投递结构化数据，支持一键在右侧分屏打开目标工具并载入内容 |
 | 数据目录 | `dataDir(&err)` | `<根>/tools/<工具id>/`，每个工具只拿到自己的目录 |
 
 **为什么导航锁不是 `setNavigationEnabled(bool)`：** 两个任务互相覆盖、或某个任务忘了恢复，
@@ -108,7 +110,7 @@ public:
 - **第一层：左侧可折叠垂直导航栏（`ToolRail`）+ 顶部 `44px` 多标签工作区栏（`openToolTabs`）+ `Ctrl+K` 全局命令面板**。展开态（`188px`）支持「全部 / 常用 / 最近」三态筛选、完整中文名展示与右键置顶，折叠态（`52px`，`Ctrl+B`）切换为极窄图标栏；顶部多标签支持同时打开多个工具一键秒切；`Ctrl+K` 支持拼音首字母检索工具与执行全局动作（切换深色主题、紧凑密度、折叠侧栏等）。
 - **第二层：`ToolView`。** 页面条（`QTabBar`）+ 该工具的页面栈。单页面工具（如“本机信息”）自动隐藏页面条，避免顶栏叠床架屋；多页面工具保留各自独立的当前页记忆。
 - **`ToolHost`** 管生命周期和视图创建，不认识 `MainWindow`，可以单独用假工具测试。
-- **`MainWindow`** 把 `ToolHost`、导航锁、状态板、日志缓冲粘在一起：切换工具时刷新窗口标题（`滕王阁@<主机名> — <工具> · <页面>`）、多标签条、最近使用列表、日志过滤与状态栏；导航锁变化时把导航栏、多标签条和所有页面条置灰并在状态栏显示原因。
+- **`MainWindow`** 把 `ToolHost`、运行态锁、状态板、日志缓冲与左右双栏分屏工作区（`Ctrl+\`）粘在一起：切换工具时刷新窗口标题（`滕王阁@<主机名> — <工具> · <页面>`）、多标签条、最近使用列表、日志过滤与状态栏；某个工具持有运行态锁时，仅禁用该工具自身页面条并禁止关闭其标签，同时在左侧栏与顶部标签渲染琥珀色运行中徽章（`●`）并在状态栏提示原因，用户仍可自由切换至其他空闲工具或开启分屏对照。
 
 ### 销毁顺序
 
@@ -134,7 +136,10 @@ public:
 | 键 | 作用 |
 | --- | --- |
 | `Ctrl+0` | 打开「工具中心」分类卡片网格页 |
-| `Ctrl+K` | 打开全局速搜命令面板，快速检索并跳转工具 |
+| `Ctrl+B` | 展开 / 折叠左侧工具导航栏（`188px ↔ 52px` 平滑动画） |
+| `Ctrl+\` | 开启 / 关闭左右双栏分屏对照工作区 |
+| `Ctrl+Shift+T` | 切换浅色工业风 / 深色护眼主题 |
+| `Ctrl+K` | 打开 Raycast 风格悬浮命令面板，快速检索并跳转工具或执行全局命令 |
 | `Ctrl+1 … Ctrl+9` | 切换到第 N 个工具（悬停提示显示快捷键） |
 | `Alt+↑ / Alt+↓`（及模块栏内 `←/→/↑/↓`） | 上一个 / 下一个工具，到头不循环 |
 | `Ctrl+PageUp / PageDown` | 当前工具的上一页 / 下一页 |
@@ -146,7 +151,7 @@ public:
 
 - 当前工具：顶部模块栏浅冰蓝圆角底框 + 细蓝边 + 加粗深色标题；焦点在模块栏时叠加虚线焦点框；不可用工具置灰并右上角标“不可用”，不伪装成激活态。
 - 当前页面：紧凑二层页签条白底上浮 + 钢蓝色顶边与粗体文字；页面条获得焦点时底边呈暖橙色高亮。
-- 锁定时：整个导航变灰，但当前工具/页面的位置仍然可辨认。
+- 后台任务运行中：对应工具的左侧栏项与顶部标签显示琥珀色运行态徽章（`●`）且其自身页面条置灰保护，其他工具与分屏工作区保持完全可用。
 
 这些全部由外壳实现，工具加得再多也不需要每个工具重复处理。
 

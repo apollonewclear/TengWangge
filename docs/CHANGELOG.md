@@ -4,6 +4,31 @@
 
 ---
 
+## 2026-12-08 · 安全加固与缺陷修复（提权防二次执行 + 软链逃逸拦截 + 步骤详情刷新 + 文档对齐）
+
+**主题**：针对第三方代码审计逐条核查源码，落地高危与高价值修复，剔除过度限制
+
+### 主要改动
+1. **彻底消除 `su` 失败后误回退 `sudo` 二次执行的高危缺陷**（`src/tools/deploy/deploy_engine.cpp`）
+   - 在 `runShellAsUser()` 中向 `su` 命令前置不可伪造的认证哨兵（`__TW_SU_AUTH_OK_9F3A__`）；
+   - 只要输出中出现哨兵即确认 `su` 已通过认证并启动命令，即使命令本身返回非 0 退出码也**绝不再回退 `sudo` 二次执行** `mv`/`rm`/SQL；同时对报错回显中的密码字段做脱敏替换（`***`）。
+2. **提权环境变量名白名单与 `tar` 符号链接逃逸拦截**（`src/tools/deploy/deploy_engine.cpp`）
+   - 新增 `isSafeShellIdentifier()` 校验，仅允许合法 Shell 变量名（`^[A-Za-z_][A-Za-z0-9_]*$`）拼入 `export`；
+   - `listArchiveEntries()` 对 `.tar` 包增加 `tar -tvf` 符号链接目标校验：放行包内合法相对软链（如 `liba.so -> liba.so.1`），拦截指向绝对路径或通过 `../` 逃逸解压根目录的恶意软链。
+3. **崩溃分析步骤详情首行刷新与主/危险按钮高对比度焦点环**（`src/tools/core_analyze_high/high_tool.cpp`、`src/shell/resources/theme.qss`）
+   - `HighAnalyzePage::showSteps()` 在 `setCurrentCell(0, 0)` 后显式调用 `focusStep(0)`，修复原本已在第 0 行时详情框停留在「尚未执行」的缺陷；
+   - 为 `QPushButton[role="primary"]:focus` 与 `QPushButton[role="danger"]:focus` 增加 `2px` 高对比度焦点边框。
+4. **文档同步与回归测试**（`docs/ARCHITECTURE.md`、`tests/ui_tests.cpp`）
+   - 同步更新 `docs/ARCHITECTURE.md` 中的 Wave 2 单工具运行态徽章、左右分屏与 Intent 总线说明；
+   - 新增 `deploy_tarSymlinkEscapeRejectedAndRelativeAllowed` 与步骤详情非「尚未执行」回归断言，6/6 CTest 全部通过。
+
+### 双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-1.1.1-kylin-x86_64.tar.gz`（SHA-256: `89b320a863357d158cd82cb055e10d8c93063df9baaf89fb759e9983c6d2a8b8`）
+- `TengWangge-1.1.1-kylin-x86_64-lite.tar.gz`（SHA-256: `6fa4052bc1dbaa21c22da28622f1417f24a058bbfdae6cc828484234ebc480aa`）
+- `TengWangge-1.1.1-kylin-aarch64.tar.gz`（SHA-256: `0ec4c240c5434c689609d2e29e8da208eed3a67f002d467af84a1a2083c0ee90`）
+
+---
+
 ## 2026-12-07 · 多任务与架构松绑（Wave 2：左右双栏分屏工作区 + 单工具运行态徽章 + 跨工具 Intent 总线）
 
 **主题**：解除全局导航锁定限制，支持任意双工具并排分屏对照与跨模块结构化数据一键投递

@@ -701,10 +701,12 @@ void HighAnalyzePage::showSteps(const QVector<TriageStep> &steps, const QStringL
         m_steps->setItem(i, 1, state);
     }
     m_steps->blockSignals(false);
-    if (m_steps->rowCount() > 0)
+    if (m_steps->rowCount() > 0) {
         m_steps->setCurrentCell(0, 0);
-    else
+        focusStep(0);
+    } else {
         focusStep(-1);
+    }
 }
 
 void HighAnalyzePage::fillPreviewSteps()

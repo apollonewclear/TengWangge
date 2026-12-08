@@ -257,6 +257,7 @@ private slots:
     void threeMergedTools_sampleAndRevertAlignment();
     void deploy_batchTemplateReplaceSameKeysInPlace();
     void wave2_splitViewAndIntentBus();
+    void deploy_tarSymlinkEscapeRejectedAndRelativeAllowed();
 
     // ---- 导航锁 ----
     void lock_blocksToolAndPageNavigation();
@@ -3207,6 +3208,10 @@ void UiTests::wave2_splitViewAndIntentBus()
     QVERIFY(w.isSplitViewActive());
     QCOMPARE(w.currentToolId(), QStringLiteral("core-analyze-high"));
     QCOMPARE(w.splitToolId(), QStringLiteral("compare"));
+    // 回归校验：加载崩溃分析示例后，步骤详情框必须立刻刷新，不能停留在“尚未执行”
+    auto *stepDetail = corePage->findChild<QPlainTextEdit *>(QStringLiteral("stepDetailView"));
+    QVERIFY(stepDetail);
+    QVERIFY(!stepDetail->toPlainText().contains(QStringLiteral("尚未执行")));
     shot(&w, QStringLiteral("wave2-split-light"));
 
     w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
@@ -3223,6 +3228,42 @@ void UiTests::wave2_splitViewAndIntentBus()
     QVERIFY(!w.isSplitViewActive());
     QCOMPARE(w.currentToolId(), QStringLiteral("compare"));
     w.setAppearance(ThemeMode::Light, UiDensity::Standard);
+}
+
+void UiTests::deploy_tarSymlinkEscapeRejectedAndRelativeAllowed()
+{
+#ifdef Q_OS_UNIX
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+
+    // 1. 合法包内相对符号链接（如动态库 liba.so -> liba.so.1）应放行
+    const QString okDir = dir.filePath(QStringLiteral("ok_pkg"));
+    QVERIFY(QDir().mkpath(okDir + QStringLiteral("/lib")));
+    {
+        QFile f(okDir + QStringLiteral("/lib/liba.so.1"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("elf");
+    }
+    QVERIFY(QFile::link(QStringLiteral("liba.so.1"), okDir + QStringLiteral("/lib/liba.so")));
+    const QString okTar = dir.filePath(QStringLiteral("ok.tar"));
+    QCOMPARE(QProcess::execute(QStringLiteral("tar"), {QStringLiteral("-cf"), okTar, QStringLiteral("-C"), okDir, QStringLiteral(".")}), 0);
+
+    QStringList okEntries;
+    QString err;
+    QVERIFY2(dep::listArchiveEntries(okTar, &okEntries, &err), qPrintable(err));
+
+    // 2. 逃逸包外的恶意符号链接（../../etc/passwd）必须拦截
+    const QString badDir = dir.filePath(QStringLiteral("bad_pkg"));
+    QVERIFY(QDir().mkpath(badDir));
+    QVERIFY(QFile::link(QStringLiteral("../../etc/passwd"), badDir + QStringLiteral("/escape_link")));
+    const QString badTar = dir.filePath(QStringLiteral("bad.tar"));
+    QCOMPARE(QProcess::execute(QStringLiteral("tar"), {QStringLiteral("-cf"), badTar, QStringLiteral("-C"), badDir, QStringLiteral(".")}), 0);
+
+    QStringList badEntries;
+    err.clear();
+    QVERIFY(!dep::listArchiveEntries(badTar, &badEntries, &err));
+    QVERIFY(err.contains(QStringLiteral("符号链接")));
+#endif
 }
 
 QTEST_MAIN(UiTests)
