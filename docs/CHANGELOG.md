@@ -4,6 +4,21 @@
 
 ---
 
+## 2026-12-09 · 正式发布稳定版 `tengwangge_v1.1.2`（`v1.1.2` 全文档同步与版本冻结）
+
+**主题**：将包含 Wave 1 & Wave 2 视觉/架构突破、安全加固与「自定义脚本」扩展模块的稳定基线正式定版为 `v1.1.2`（Git Tag `tengwangge_v1.1.2`），并同步更新全套 5 份项目文档
+
+### 主要改动
+1. **版本号统一升级至 `1.1.2`**：同步更新 `CMakeLists.txt`、`scripts/build_arm64_bundle.sh`、`packaging/tengwangge.spec`、`packaging/build_rpm.sh`；
+2. **全量文档对齐 `v1.1.2`**：同步更新 `README.md`、`docs/ARCHITECTURE.md`、`docs/ADDING_A_TOOL.md`、`docs/DEPLOYMENT.md`、`docs/CHANGELOG.md`（覆盖 10 大内置模块、Raycast 悬浮命令面板、语义状态胶囊、270° 环形硬件仪表盘、左右双栏分屏、单工具运行态徽章、跨工具 Intent 总线与提权/软链安全加固）。
+
+### `v1.1.2` 正式版双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-1.1.2-kylin-x86_64.tar.gz`（SHA-256: `78ef61f50bf545a6b02868f22e3edd7a73bdec61d711ae788918cc6bf0e45c8c`）
+- `TengWangge-1.1.2-kylin-x86_64-lite.tar.gz`（SHA-256: `d9cef31934f35d4a70101e14fde46f3fcf0704378273deace9522ee561f01b90`）
+- `TengWangge-1.1.2-kylin-aarch64.tar.gz`（SHA-256: `b62f4bb3f39957d5928e288f7c2d86af72dca40413622893c468499d9b5f61fc`）
+
+---
+
 ## 2026-12-09 · 新增「自定义脚本」扩展功能工具（手动新增脚本功能 + 异步实时执行过程与结果返回）
 
 **主题**：支持用户无需重新编译即可在界面中手动新增、管理、保存与执行任意 Shell / Python 自定义脚本功能，实时流式查看执行过程与最终结果

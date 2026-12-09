@@ -1,5 +1,5 @@
 Name:           tengwangge
-Version:        1.1.1
+Version:        1.1.2
 Release:        1%{?dist}
 Summary:        滕王阁（TengWangge）可扩展桌面工具箱平台
 

@@ -10,9 +10,9 @@
 │ src/app            可执行文件 TengWangge：命令行、组装、启动      │
 ├────────────────────────────────────────────────────────────────┤
 │ src/tools          内置工具（每个工具一个静态库 tw_tool_<名字>） │
-│   welcome  showcase  compare  deploy  core_analyze_high         │
-│   filter_unique_high  param_check_high  task_demo  sysinfo      │
-│   + builtin_tools.cpp                                           │
+│   welcome  showcase  compare  deploy  custom_scripts            │
+│   core_analyze_high  filter_unique_high  param_check_high       │
+│   task_demo  sysinfo  + builtin_tools.cpp                       │
 ├────────────────────────────────────────────────────────────────┤
 │ src/shell          Qt Widgets 外壳（静态库 tengwangge_shell）    │
 │   ITool  ToolRegistry  ToolHost  MainWindow  ToolRail  ToolView │

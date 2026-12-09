@@ -117,6 +117,7 @@ add_subdirectory(notes)
         && registry.add(std::make_unique<ShowcaseTool>(), error)
         && registry.add(std::make_unique<CompareTool>(), error)
         && registry.add(std::make_unique<DeployTool>(), error)
+        && registry.add(std::make_unique<CustomScriptsTool>(), error)
         && registry.add(std::make_unique<HighAnalyzeTool>(), error)
         && registry.add(std::make_unique<HighFilterTool>(), error)
         && registry.add(std::make_unique<ParamCheckHighTool>(), error)
@@ -149,10 +150,16 @@ services.showStatus(StatusState::Busy, QStringLiteral("处理中 30%"));   // �
 services.showStatus(StatusState::Success, QStringLiteral("已完成"));     // 成功/信息：约 6 秒后回到“就绪”
 services.showStatus(StatusState::Error, QStringLiteral("失败：…"));      // 错误：保持到被替换或清除
 
-// 长任务：持有锁期间不能切换工具或页面。锁对象析构即释放，也可以手动 release()。
+// 长任务：按工具维度锁定本工具自身页面条并点亮运行态徽章，不冻结其他空闲工具；析构即释放。
 NavigationLock lock = services.lockNavigation(QStringLiteral("正在导出"));
 // ... 任务结束后
 lock.release();
+
+// 跨工具协作意图（Intent Bus）：向目标工具投递结构化数据，可选在右侧分屏直接打开对照
+QVariantMap payload;
+payload.insert(QStringLiteral("leftText"), oldText);
+payload.insert(QStringLiteral("rightText"), newText);
+services.dispatchIntent(QStringLiteral("compare"), QStringLiteral("compare.texts"), payload, true);
 
 QString error;
 const QString dir = services.dataDir(&error);   // <数据根>/tools/<工具id>/，已创建
@@ -174,6 +181,8 @@ const QString dir = services.dataDir(&error);   // <数据根>/tools/<工具id>/
 - `ui::makeSplitter(Qt::Horizontal)`：带纵向五圆点（`⋮`）抓手的左右分割器
 - `ui::makeActionButton(text, iconKey)`：白底圆角边框 + `16×16` 彩色小图标的操作按钮（如 `refresh`、`add`、`update`、`delete`）
 - `ui::configureDataTable(table, headers)`：统一配置斑马纹、浅灰网格线、整行钢蓝色选中高亮与表头样式的 `QTableWidget`
+- `ui::makeStatusPillDelegate(parent)`：Linear / GitHub 风格语义状态胶囊委托，自动将表格状态列渲染为圆角语义色点胶囊
+- `ui::showToast(window, tone, text)` / `ui::makeInfoBar(...)` / `ui::makeEmptyState(...)`：非模态气泡提示、内嵌信息条与统一空状态卡片
 
 给控件设置 `role` 属性即可套用主题：
 
@@ -194,7 +203,7 @@ QPushButton *refreshBtn = ui::makeActionButton(QStringLiteral("刷新"), QString
 
 ## 6. 图标
 
-`iconKey` 取自 `IconFactory::knownKeys()`：`overview task status scan info environment log lock refresh add update delete help exit export compare folder merge save swap copy_right copy_left hub search deploy play`。
+`iconKey` 取自 `IconFactory::knownKeys()`：`overview task status scan info environment log lock refresh add update delete help exit export compare folder merge save swap copy_right copy_left hub search deploy script play`。
 未知的 key 显示通用双色方块图标。新增图标：在 `src/shell/icon_factory.cpp` 的 `drawGlyph()`
 里加一个分支（`32×32` 归一化坐标系的精细双色/多色矢量图形），并把 key 加进 `knownKeys()`；
 `theme_iconsRenderForAllKnownKeys` 会校验每个 key 都画出了像素。
