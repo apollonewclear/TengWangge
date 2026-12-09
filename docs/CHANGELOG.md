@@ -4,6 +4,33 @@
 
 ---
 
+## 2026-12-09 · 分支 `feat/ai-nextgen-ui`（`v2.0.0` AI 次世代科技感 UI + 外部开源生态融合）
+
+**主题**：在独立分支 `feat/ai-nextgen-ui` 上解除传统纯内部依赖束缚，融合三大 MIT 开源引擎与官方 `Qt5::Network` / `Qt5::Svg` 模块，打造面向 AI 时代的深空极光态势中枢与双引擎智能运维副驾
+
+### 主要改动
+1. **引入三大外部开源组件（`third_party/`，MIT 协议）与 `Qt5::Network` / `Qt5::Svg`**
+   - **`MD4C`**（`third_party/md4c`）：CommonMark + GFM 高速 C99 Markdown 解析器，驱动 AI 副驾结构化表格、代码块与引用块渲染；
+   - **`QSourceHighliter`**（`third_party/qsourcehighliter`）：零正则多语言高速语法高亮引擎，新增 `AiCyberDark` / `AiDaylight` 双套 AI 霓虹配色并接入「自定义脚本」代码编辑器（自动按 Bash / Python3 切换语法高亮）；
+   - **`QtWaitingSpinner`**（`third_party/qtwaitingspinner`）：平滑旋转矢量微加载器，驱动 AI 推理状态动效。
+2. **次世代深空极光 / 极昼科技双主题与发光导航外壳**（`src/shell/theme.cpp`、`src/shell/resources/theme.qss`、`src/shell/tool_rail.cpp`）
+   - 默认启用 **Obsidian Aurora AI（深空黑曜石 `#0b0f19` + 霓虹天青 `#38bdf8` + 极光紫 `#a855f7`）**，一键切换 **Frosted Daylight AI（极昼冷白科技风）**；
+   - 窗口顶边新增 `2px` 极光渐变能量灯带，主按钮与进度条升级为蓝-靛-紫三色线性渐变，左侧栏选中项升级为水平渐变光晕胶囊 + 左侧发光霓虹指示条。
+3. **AI 智能运维态势中枢首页（Bento Mission Control）**（`src/tools/welcome/welcome_tool.cpp`）
+   - 顶部 **`AuroraHeroBanner`**：自定义 `QPainter` 渲染点阵科技网格与动态双正弦极光能量波，内嵌自然语言 AI 指令输入栏与 4 枚快捷意图胶囊；
+   - 中部三联 **`SparklineBentoCard`**：实时采样 CPU / 物理内存 / 根分区并绘制 36 点平滑发光面积波形图与呼吸端点；
+   - 底部 3×3 **`BentoModuleCard`** 发光玻璃模块矩阵，单击直达任意模块。
+4. **双引擎 AI 智能运维副驾侧边栏（`Ctrl+J` / 顶栏 `✦ AI 副驾`）**（`src/shell/ai_copilot_panel.{h,cpp}`）
+   - **内置离线麒麟专家引擎**（内网零配置即用，结合本机实时指标与平台日志流式生成排障表格与可执行 Bash/Python 脚本）+ **在线 OpenAI 兼容流式引擎**（支持接入本地 Ollama / DeepSeek / Qwen SSE 流式接口，网络不可达时自动无感回退离线专家引擎）；
+   - **跨工具闭环联动**：AI 生成脚本后支持 **「⚡ 一键写入自定义脚本」**（通过 Intent 总线直接创建脚本并开启 `QSourceHighliter` 语法高亮）及 **「◫ 分屏对比」**。
+
+### `v2.0.0`（`feat/ai-nextgen-ui`）双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-2.0.0-kylin-x86_64.tar.gz`（SHA-256: `7df5ba519dfcdede1922cb8a35b5ed20ef2319be9131c3c0f4e6754db56bd3c4`）
+- `TengWangge-2.0.0-kylin-x86_64-lite.tar.gz`（SHA-256: `52b0f517aafdb5992ad47b7f557a609382759d819aa80b5a701a8a35f444f6ac`）
+- `TengWangge-2.0.0-kylin-aarch64.tar.gz`（SHA-256: `7e71f1b0466a3f0b1660503403f8f33e636a70e753c16e299fc7763ed20a44e8`）
+
+---
+
 ## 2026-12-09 · 正式发布稳定版 `tengwangge_v1.1.2`（`v1.1.2` 全文档同步与版本冻结）
 
 **主题**：将包含 Wave 1 & Wave 2 视觉/架构突破、安全加固与「自定义脚本」扩展模块的稳定基线正式定版为 `v1.1.2`（Git Tag `tengwangge_v1.1.2`），并同步更新全套 5 份项目文档

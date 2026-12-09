@@ -25,6 +25,7 @@ class QVBoxLayout;
 
 namespace tw {
 
+class AiCopilotPanel;
 class LogPanel;
 class StatusStrip;
 class ToolHost;
@@ -88,6 +89,11 @@ public:
     void closeSplitView();
     void swapSplitPanes();
     bool isToolBusy(const QString &toolId) const;
+
+    // AI 智能运维副驾侧边栏 (Ctrl+J)
+    void setAiCopilotVisible(bool visible);
+    bool isAiCopilotVisible() const;
+    AiCopilotPanel *aiCopilotPanel() const { return m_aiCopilot; }
 
     void setAppearance(ThemeMode mode, UiDensity density);
     ThemeMode themeMode() const { return m_themeMode; }
@@ -169,18 +175,20 @@ private:
     QToolButton *m_hubBtn = nullptr;
     QToolButton *m_moreToolsBtn = nullptr;
     QPushButton *m_quickSearchBtn = nullptr;
+    QToolButton *m_topAiBtn = nullptr;
     QToolButton *m_topSplitBtn = nullptr;
     QToolButton *m_topThemeBtn = nullptr;
     QToolButton *m_topLogBtn = nullptr;
     QToolButton *m_topHelpBtn = nullptr;
     QToolButton *m_topExitBtn = nullptr;
+    AiCopilotPanel *m_aiCopilot = nullptr;
 
     QPointer<QWidget> m_focusBeforeLock;
     std::function<bool(const QString &)> m_closeGuard;
     QHash<QString, QString> m_savedToolPages;
     QVector<int> m_openToolIndices;
     QStringList m_recentToolIds;
-    ThemeMode m_themeMode = ThemeMode::Light;
+    ThemeMode m_themeMode = ThemeMode::Dark;
     UiDensity m_uiDensity = UiDensity::Standard;
     int m_preferredLogHeight = 0;
     bool m_hasPinnedOverride = false;

@@ -34,6 +34,11 @@ QToolTip {
 }
 
 /* ---------- 44px sleek workspace top bar + open tool tabs ---------- */
+QFrame#auroraTopStrip {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 @primary@, stop:0.5 #6366F1, stop:1 @accent@);
+    border: none;
+}
+
 QFrame#topBar {
     background: @chrome@;
     border: none;
@@ -511,9 +516,16 @@ QPushButton:checked {
 QPushButton:focus { border: 1px solid @primary@; }
 QPushButton:disabled { color: @disabledText@; background: @panelAlt@; border-color: @borderSoft@; }
 QPushButton[role="primary"] {
-    background: @primary@; color: @onPrimary@; border-color: @primary@; font-weight: 600;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0284C7, stop:0.5 #4F46E5, stop:1 #7C3AED);
+    color: @onPrimary@;
+    border: 1px solid @primary@;
+    border-radius: 5px;
+    font-weight: 600;
 }
-QPushButton[role="primary"]:hover { background: @primaryHover@; border-color: @primaryHover@; }
+QPushButton[role="primary"]:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0EA5E9, stop:0.5 #6366F1, stop:1 #9333EA);
+    border-color: @primaryHover@;
+}
 QPushButton[role="primary"]:focus { border: 2px solid @text@; }
 QPushButton[role="primary"]:disabled {
     background: @panelAlt@; color: @disabledText@; border-color: @borderSoft@; font-weight: 400;
@@ -558,10 +570,11 @@ QFrame[role="emptyState"] {
 QLabel[role="emptyStateTitle"] { color: @text@; font-size: 14px; font-weight: 600; }
 QLabel[role="emptyStateDesc"] { color: @textMuted@; font-size: 12px; }
 
-QLineEdit, QSpinBox, QComboBox, QTextEdit {
-    background: @panel@; border: 1px solid @border@; border-radius: 3px;
+QLineEdit, QSpinBox, QComboBox, QTextEdit, QPlainTextEdit {
+    background: @panel@; border: 1px solid @border@; border-radius: 5px;
     padding: 3px 6px; min-height: 20px; font-size: 12px;
-    selection-background-color: @primary@; selection-color: @panel@;
+    color: @text@;
+    selection-background-color: @primary@; selection-color: @onPrimary@;
 }
 QLineEdit:focus, QSpinBox:focus, QComboBox:focus { border: 1px solid @primary@; }
 QLineEdit:disabled, QSpinBox:disabled { color: @disabledText@; background: @panelAlt@; }
@@ -571,7 +584,10 @@ QProgressBar {
     border: 1px solid @border@; border-radius: 3px; background: @panelAlt@;
     text-align: center; color: @text@; min-height: 14px; max-height: 14px;
 }
-QProgressBar::chunk { background: @primary@; border-radius: 2px; }
+QProgressBar::chunk {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 @primary@, stop:0.5 #6366F1, stop:1 @accent@);
+    border-radius: 2px;
+}
 
 QScrollBar:vertical { background: @panelAlt@; width: 10px; margin: 0; }
 QScrollBar::handle:vertical { background: @border@; min-height: 28px; border-radius: 4px; margin: 1px; }
@@ -622,4 +638,64 @@ QDialog, QMessageBox { background: @surface@; }
 #splitPaneBtn:hover {
     background: @chromeHover@;
     border-color: @chromeBorder@;
+}
+
+/* ---- AI Next-Gen Copilot Dock & Bento Glass ---- */
+QToolButton#aiCopilotToggleBtn {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #2563EB, stop:0.55 #6366F1, stop:1 #9333EA);
+    color: #FFFFFF;
+    border: 1px solid @accent@;
+    border-radius: 6px;
+    padding: 3px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QToolButton#aiCopilotToggleBtn:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #38BDF8, stop:0.55 #818CF8, stop:1 #A855F7);
+}
+QToolButton#aiCopilotToggleBtn:checked {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0EA5E9, stop:0.5 #6366F1, stop:1 #A855F7);
+    border: 1px solid #FFFFFF;
+}
+
+QFrame#aiCopilotPanel {
+    background: @panel@;
+    border-left: 1px solid @chromeSelectedBorder@;
+}
+QFrame#aiCopilotHeader {
+    background: @chrome@;
+    border-bottom: 1px solid @chromeBorder@;
+}
+QLabel#aiContextBadge {
+    background: @selectionSoft@;
+    color: @primary@;
+    border: 1px solid @chromeSelectedBorder@;
+    border-radius: 4px;
+    padding: 1px 7px;
+    font-size: 11px;
+    font-weight: 600;
+}
+QTextBrowser#aiChatView {
+    background: @surface@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+    padding: 6px;
+}
+QFrame#aiActionBar {
+    background: @panelAlt@;
+    border: 1px solid @border@;
+    border-radius: 6px;
+}
+QPushButton[role="aiChip"] {
+    background: @selectionSoft@;
+    color: @primary@;
+    border: 1px solid @chromeSelectedBorder@;
+    border-radius: 11px;
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 600;
+}
+QPushButton[role="aiChip"]:hover {
+    background: @primary@;
+    color: #FFFFFF;
 }

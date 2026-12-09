@@ -3,6 +3,8 @@
 #include "shell/page_chrome.h"
 #include "shell/theme.h"
 
+#include <qsourcehighliter.h>
+
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
@@ -437,6 +439,11 @@ void CustomScriptsPage::buildUi()
     m_scriptEditor->setFont(monoFont);
     m_scriptEditor->setTabStopDistance(QFontMetricsF(monoFont).horizontalAdvance(QLatin1Char(' ')) * 4);
     m_scriptEditor->setPlaceholderText(QStringLiteral("#!/usr/bin/env bash\necho \"开始执行自定义脚本...\"\n"));
+    m_highlighter = new QSourceHighlite::QSourceHighliter(
+        m_scriptEditor->document(),
+        Theme::activeMode() == ThemeMode::Dark ? QSourceHighlite::QSourceHighliter::Themes::AiCyberDark
+                                               : QSourceHighlite::QSourceHighliter::Themes::AiDaylight);
+    m_highlighter->setCurrentLanguage(QSourceHighlite::QSourceHighliter::CodeBash);
     cfgLay->addWidget(m_scriptEditor, 1);
 
     m_topTabs->addTab(configTab, QStringLiteral("功能与脚本配置"));
@@ -583,6 +590,8 @@ void CustomScriptsPage::buildUi()
     connect(m_compareBtn, &QPushButton::clicked, this, &CustomScriptsPage::compareOutputInSplit);
 
     connect(m_inlineRadio, &QRadioButton::toggled, this, &CustomScriptsPage::updateSourceModeUi);
+    connect(m_interpCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int) { refreshSyntaxTheme(); });
     connect(m_browseScriptBtn, &QPushButton::clicked, this, &CustomScriptsPage::browseScriptFile);
     connect(m_browseWorkDirBtn, &QPushButton::clicked, this, &CustomScriptsPage::browseWorkingDir);
     connect(m_loadFileBtn, &QPushButton::clicked, this, &CustomScriptsPage::loadFileIntoInlineEditor);
@@ -735,6 +744,7 @@ void CustomScriptsPage::loadEditorFromIndex(int index)
     }
 
     m_loadingEditor = false;
+    refreshSyntaxTheme();
     updateSourceModeUi();
     updateControls();
 }
@@ -1484,6 +1494,20 @@ void CustomScriptsPage::exportOutput()
 QString CustomScriptsPage::currentOutputText() const
 {
     return m_outputView ? m_outputView->toPlainText() : QString();
+}
+
+void CustomScriptsPage::refreshSyntaxTheme()
+{
+    if (!m_highlighter)
+        return;
+    m_highlighter->setTheme(Theme::activeMode() == ThemeMode::Dark
+                                ? QSourceHighlite::QSourceHighliter::Themes::AiCyberDark
+                                : QSourceHighlite::QSourceHighliter::Themes::AiDaylight);
+    const QString interp = m_interpCombo ? m_interpCombo->currentData().toString() : QStringLiteral("bash");
+    if (interp == QLatin1String("python3"))
+        m_highlighter->setCurrentLanguage(QSourceHighlite::QSourceHighliter::CodePython);
+    else
+        m_highlighter->setCurrentLanguage(QSourceHighlite::QSourceHighliter::CodeBash);
 }
 
 } // namespace tw

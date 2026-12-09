@@ -1,6 +1,7 @@
 #include "shell/main_window.h"
 
 #include "core/app_info.h"
+#include "shell/ai_copilot_panel.h"
 #include "shell/icon_factory.h"
 #include "shell/log_panel.h"
 #include "shell/page_chrome.h"
@@ -68,6 +69,7 @@ MainWindow::MainWindow(std::unique_ptr<PlatformServices> platform, ToolRegistry 
     setWindowIcon(IconFactory::appIcon());
     resize(1180, 740);
     setMinimumSize(900, 560);
+    Theme::setActive(m_themeMode, m_uiDensity);
     if (qApp)
         qApp->setPalette(Theme::workbench().palette());
     setPalette(Theme::workbench().palette());
@@ -159,6 +161,12 @@ void MainWindow::buildUi()
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
 
+    // 顶部 2px 极光霓虹能量灯带
+    auto *auroraStrip = new QFrame;
+    auroraStrip->setObjectName(QStringLiteral("auroraTopStrip"));
+    auroraStrip->setFixedHeight(2);
+    root->addWidget(auroraStrip);
+
     // ---- 44px 顶部精简工作区栏（左：侧栏折叠 + 已打开工具多标签条；右：分类菜单 + Ctrl+K 速搜 + 日志/帮助/退出）----
     auto *top = new QFrame;
     top->setObjectName(QStringLiteral("topBar"));
@@ -231,6 +239,18 @@ void MainWindow::buildUi()
     m_quickSearchBtn->setFocusPolicy(Qt::NoFocus);
     m_quickSearchBtn->setToolTip(QStringLiteral("快速搜索并切换任意工具模块（支持拼音首字母）(Ctrl+K)"));
 
+    m_topAiBtn = new QToolButton;
+    m_topAiBtn->setObjectName(QStringLiteral("aiCopilotToggleBtn"));
+    m_topAiBtn->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_topAiBtn->setIcon(IconFactory::icon(QStringLiteral("ai"), QColor(0xff, 0xff, 0xff), QColor(0xff, 0xff, 0xff),
+                                          theme.disabledText, QColor(0x38, 0xbd, 0xf8)));
+    m_topAiBtn->setIconSize(QSize(15, 15));
+    m_topAiBtn->setFixedHeight(30);
+    m_topAiBtn->setText(QStringLiteral(" AI 副驾"));
+    m_topAiBtn->setCheckable(true);
+    m_topAiBtn->setFocusPolicy(Qt::NoFocus);
+    m_topAiBtn->setToolTip(QStringLiteral("开启 / 收起 AI 智能运维副驾侧边栏 (Ctrl+J)"));
+
     m_topSplitBtn = makeCompactAction(QStringLiteral("分屏"), QStringLiteral("compare"),
                                       QStringLiteral("开启 / 关闭左右双栏分屏对照工作区 (Ctrl+\\)"), true);
     m_topThemeBtn = makeCompactAction(QStringLiteral("深色"), QStringLiteral("overview"),
@@ -249,6 +269,7 @@ void MainWindow::buildUi()
     topLayout->addWidget(m_moreToolsBtn, 0, Qt::AlignVCenter);
     topLayout->addSpacing(4);
     topLayout->addWidget(m_quickSearchBtn, 0, Qt::AlignVCenter);
+    topLayout->addWidget(m_topAiBtn, 0, Qt::AlignVCenter);
     topLayout->addWidget(m_topSplitBtn, 0, Qt::AlignVCenter);
     topLayout->addWidget(m_topThemeBtn, 0, Qt::AlignVCenter);
     topLayout->addWidget(m_topLogBtn, 0, Qt::AlignVCenter);
@@ -396,6 +417,11 @@ void MainWindow::buildUi()
     m_splitter->setStretchFactor(1, 0);
     wsLayout->addWidget(m_splitter, 1);
 
+    m_aiCopilot = new AiCopilotPanel(m_platform.get(), workspace);
+    m_aiCopilot->setFixedWidth(376);
+    m_aiCopilot->hide();
+    wsLayout->addWidget(m_aiCopilot, 0);
+
     root->addWidget(workspace, 1);
 
     setCentralWidget(central);
@@ -502,6 +528,12 @@ void MainWindow::connectServices()
     connect(m_platform.get(), &PlatformServices::intentDispatched, this, &MainWindow::handleToolIntent);
     connect(m_status->logToggle(), &QPushButton::toggled, this,
             [this](bool on) { setLogPanelVisible(on); });
+    connect(m_topAiBtn, &QToolButton::clicked, this, [this](bool checked) {
+        setAiCopilotVisible(checked);
+    });
+    connect(m_aiCopilot, &AiCopilotPanel::closeRequested, this, [this]() {
+        setAiCopilotVisible(false);
+    });
     connect(m_topSplitBtn, &QToolButton::clicked, this, [this]() {
         executeGlobalCommand(QStringLiteral("toggle-split"));
     });
@@ -543,6 +575,7 @@ void MainWindow::installShortcuts()
         add(QKeySequence(Qt::CTRL + Qt::Key_1 + i), [this, i] { selectTool(i); });
     add(QKeySequence(Qt::CTRL + Qt::Key_0), [this] { showToolHub(!isToolHubVisible()); });
     add(QKeySequence(Qt::CTRL + Qt::Key_B), [this] { setSidebarCollapsed(!isSidebarCollapsed()); });
+    add(QKeySequence(Qt::CTRL + Qt::Key_J), [this] { setAiCopilotVisible(!isAiCopilotVisible()); });
     add(QKeySequence(Qt::CTRL + Qt::Key_Backslash), [this] {
         executeGlobalCommand(QStringLiteral("toggle-split"));
     });
@@ -565,6 +598,7 @@ QString MainWindow::shortcutHelpText()
         "<table cellspacing='6' cellpadding='2'>"
         "<tr><td><b>Ctrl+0</b></td><td>打开 / 返回工具中心（按分类浏览全部模块）</td></tr>"
         "<tr><td><b>Ctrl+B</b></td><td>展开 / 折叠左侧工具导航栏</td></tr>"
+        "<tr><td><b>Ctrl+J</b></td><td>开启 / 收起 AI 智能运维副驾侧边栏</td></tr>"
         "<tr><td><b>Ctrl+\\</b></td><td>开启 / 关闭左右双栏分屏对照</td></tr>"
         "<tr><td><b>Ctrl+Shift+T</b></td><td>切换浅色工业风 / 深色护眼主题</td></tr>"
         "<tr><td><b>Ctrl+K</b></td><td>全局命令面板（搜工具/拼音首字母/分屏/主题与密度）</td></tr>"
@@ -972,6 +1006,16 @@ void MainWindow::handleToolIntent(const ToolIntent &intent)
 {
     if (m_tornDown || !m_host || intent.targetToolId.isEmpty())
         return;
+
+    // 平台级 AI 运维副驾意图拦截（从首页极光指令栏或任意工具一键唤起 AI 副驾）
+    if (intent.targetToolId == QLatin1String("ai-copilot")) {
+        setAiCopilotVisible(true);
+        const QString prompt = intent.payload.value(QStringLiteral("prompt")).toString();
+        if (!prompt.isEmpty() && m_aiCopilot)
+            m_aiCopilot->submitPrompt(prompt);
+        return;
+    }
+
     const int targetIdx = m_registry.indexOf(intent.targetToolId);
     if (targetIdx < 0) {
         m_platform->servicesFor(intent.fromToolId).logWarning(
@@ -1060,6 +1104,8 @@ void MainWindow::refreshChrome()
                              .arg(AppInfo::productName(), hostSuffix, info.title, pageTitle));
 
     m_log->setCurrentTool(info.id, info.title);
+    if (m_aiCopilot)
+        m_aiCopilot->setActiveToolContext(info.id, info.title);
     refreshStatus();
 }
 
@@ -1212,8 +1258,26 @@ void MainWindow::setAppearance(ThemeMode mode, UiDensity density)
     }
     if (m_rail)
         m_rail->viewport()->update();
+    if (m_aiCopilot)
+        m_aiCopilot->refreshTheme();
     syncOpenToolTabs();
     refreshStatus();
+}
+
+void MainWindow::setAiCopilotVisible(bool visible)
+{
+    if (!m_aiCopilot)
+        return;
+    m_aiCopilot->setVisible(visible);
+    if (m_topAiBtn) {
+        const QSignalBlocker blocker(m_topAiBtn);
+        m_topAiBtn->setChecked(visible);
+    }
+}
+
+bool MainWindow::isAiCopilotVisible() const
+{
+    return m_aiCopilot && !m_aiCopilot->isHidden();
 }
 
 bool MainWindow::executeGlobalCommand(const QString &commandId)
@@ -1234,6 +1298,10 @@ bool MainWindow::executeGlobalCommand(const QString &commandId)
                       next == UiDensity::Compact ? QStringLiteral("已切换至紧凑界面密度（适配 1366×768 屏）")
                                                  : QStringLiteral("已切换至标准界面密度"),
                       2000);
+        return true;
+    }
+    if (commandId == QLatin1String("toggle-ai")) {
+        setAiCopilotVisible(!isAiCopilotVisible());
         return true;
     }
     if (commandId == QLatin1String("toggle-split")) {
@@ -1304,6 +1372,14 @@ void MainWindow::openQuickLauncher()
                                  QStringLiteral("紧凑"), QStringLiteral("标准"), QStringLiteral("密度"),
                                  QStringLiteral("jc"), QStringLiteral("md")},
                      QString()});
+    commands.append({QStringLiteral("toggle-ai"),
+                     isAiCopilotVisible() ? QStringLiteral("收起 AI 智能运维副驾")
+                                          : QStringLiteral("唤起 AI 智能运维副驾"),
+                     QStringLiteral("自然语言生成运维脚本、实时态势诊断与一键注入自定义脚本"),
+                     QStringLiteral("ai"),
+                     QStringList{QStringLiteral("ai"), QStringLiteral("copilot"), QStringLiteral("llm"),
+                                 QStringLiteral("助手"), QStringLiteral("副驾"), QStringLiteral("智能")},
+                     QStringLiteral("Ctrl+J")});
     commands.append({QStringLiteral("toggle-split"),
                      isSplitViewActive() ? QStringLiteral("关闭左右分屏对照")
                                          : QStringLiteral("开启左右双栏分屏对照"),

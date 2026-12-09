@@ -28,6 +28,10 @@ class QTabWidget;
 class QTemporaryFile;
 class QTimer;
 
+namespace QSourceHighlite {
+class QSourceHighliter;
+}
+
 namespace tw {
 
 struct CustomScriptItem
@@ -89,6 +93,7 @@ public:
     QString currentOutputText() const;
     QString lastRunStatus() const { return m_lastRunStatus; }
     int lastExitCode() const { return m_lastExitCode; }
+    void refreshSyntaxTheme();
 
 signals:
     void scriptStarted(const QString &scriptId);
@@ -205,6 +210,7 @@ private:
     QPushButton *m_browseScriptBtn = nullptr;
     QPushButton *m_loadFileBtn = nullptr;
     QPlainTextEdit *m_scriptEditor = nullptr;
+    QSourceHighlite::QSourceHighliter *m_highlighter = nullptr;
 
     QTableWidget *m_historyTable = nullptr;
 

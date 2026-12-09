@@ -56,13 +56,31 @@ public:
         painter->setRenderHint(QPainter::Antialiasing, true);
 
         if (selected && enabled && available) {
-            painter->setPen(QPen(focused ? theme.primary : theme.chromeSelectedBorder, 1));
-            painter->setBrush(theme.chromeSelected);
-            painter->drawRoundedRect(box, 6, 6);
-            // 左侧 3px 主题蓝选中指示条（对齐 VS Code / JetBrains New UI）
+            QLinearGradient selGrad(box.topLeft(), box.topRight());
+            QColor leftGlow = theme.primary;
+            leftGlow.setAlpha(44);
+            QColor rightGlow = theme.accent;
+            rightGlow.setAlpha(20);
+            selGrad.setColorAt(0.0, leftGlow);
+            selGrad.setColorAt(1.0, rightGlow);
+            QColor rim = focused ? theme.primary : theme.chromeSelectedBorder;
+            rim.setAlpha(focused ? 230 : 140);
+            painter->setPen(QPen(rim, 1));
+            painter->setBrush(selGrad);
+            painter->drawRoundedRect(box, 7, 7);
+
+            // 左侧 3px 极光渐变霓虹指示条 + 柔光晕染
+            QColor barHalo = theme.primary;
+            barHalo.setAlpha(70);
             painter->setPen(Qt::NoPen);
-            painter->setBrush(theme.primary);
-            painter->drawRoundedRect(QRectF(box.left() + 1, box.top() + 6, 3.0, box.height() - 12), 1.5, 1.5);
+            painter->setBrush(barHalo);
+            painter->drawRoundedRect(QRectF(box.left(), box.top() + 4, 5.5, box.height() - 8), 2.5, 2.5);
+
+            QLinearGradient barGrad(box.left(), box.top() + 5, box.left(), box.bottom() - 5);
+            barGrad.setColorAt(0.0, theme.primary);
+            barGrad.setColorAt(1.0, theme.accent);
+            painter->setBrush(barGrad);
+            painter->drawRoundedRect(QRectF(box.left() + 1, box.top() + 5, 3.2, box.height() - 10), 1.6, 1.6);
         } else if (selected) {
             painter->setPen(QPen(theme.border, 1));
             painter->setBrush(theme.borderSoft);

@@ -524,7 +524,8 @@ QStringList IconFactory::knownKeys()
             QStringLiteral("compare"),    QStringLiteral("folder"),      QStringLiteral("merge"),
             QStringLiteral("save"),       QStringLiteral("swap"),        QStringLiteral("copy_right"),
             QStringLiteral("copy_left"),  QStringLiteral("hub"),         QStringLiteral("search"),
-            QStringLiteral("deploy"),     QStringLiteral("script"),     QStringLiteral("play")};
+            QStringLiteral("deploy"),     QStringLiteral("script"),     QStringLiteral("ai"),
+            QStringLiteral("play")};
 }
 
 QPixmap IconFactory::pixmap(const QString &key, int size, const QColor &color,

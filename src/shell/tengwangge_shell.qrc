@@ -6,6 +6,7 @@
         <file alias="icons/compare.svg">resources/icons/compare.svg</file>
         <file alias="icons/deploy.svg">resources/icons/deploy.svg</file>
         <file alias="icons/script.svg">resources/icons/script.svg</file>
+        <file alias="icons/ai.svg">resources/icons/ai.svg</file>
         <file alias="icons/core-analyze.svg">resources/icons/core-analyze.svg</file>
         <file alias="icons/filter-unique.svg">resources/icons/filter-unique.svg</file>
         <file alias="icons/param-check.svg">resources/icons/param-check.svg</file>

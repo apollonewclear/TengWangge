@@ -6,9 +6,11 @@
 #include "core/platform_services.h"
 #include "core/shell_config.h"
 #include "shell/elided_label.h"
+#include "shell/ai_copilot_panel.h"
 #include "shell/icon_factory.h"
 #include "shell/log_panel.h"
 #include "shell/main_window.h"
+#include "shell/markdown_renderer.h"
 #include "shell/quick_launcher.h"
 #include "shell/status_strip.h"
 #include "shell/theme.h"
@@ -261,6 +263,7 @@ private slots:
     void wave2_splitViewAndIntentBus();
     void deploy_tarSymlinkEscapeRejectedAndRelativeAllowed();
     void customScripts_addPersistExecuteAndSample();
+    void aiNextGen_missionControlCopilotMarkdownAndScriptInjection();
 
     // ---- 导航锁 ----
     void lock_blocksToolAndPageNavigation();
@@ -3039,7 +3042,7 @@ void UiTests::phase3_darkThemeDensityAndCommandPalette()
     const QString darkCompactQss = Theme::dark(UiDensity::Compact).styleSheet();
     QVERIFY(!darkCompactQss.isEmpty());
     QVERIFY(!darkCompactQss.contains(QLatin1Char('@')));
-    QVERIFY(darkCompactQss.contains(QStringLiteral("#16191f")));
+    QVERIFY(darkCompactQss.contains(QStringLiteral("#0b0f19")));
     QVERIFY(darkCompactQss.contains(QStringLiteral("height: 21px")));
 
     // 验证全局命令面板同时支持工具与命令检索
@@ -3060,31 +3063,31 @@ void UiTests::phase3_darkThemeDensityAndCommandPalette()
         QVERIFY(registerBuiltinTools(reg));
         auto platform = std::make_unique<PlatformServices>(paths);
         MainWindow w(std::move(platform), std::move(reg));
-        QCOMPARE(w.themeMode(), ThemeMode::Light);
+        QCOMPARE(w.themeMode(), ThemeMode::Dark);
         QCOMPARE(w.uiDensity(), UiDensity::Standard);
 
         QVERIFY(w.executeGlobalCommand(QStringLiteral("toggle-theme")));
         QVERIFY(w.executeGlobalCommand(QStringLiteral("toggle-density")));
-        QCOMPARE(w.themeMode(), ThemeMode::Dark);
+        QCOMPARE(w.themeMode(), ThemeMode::Light);
         QCOMPARE(w.uiDensity(), UiDensity::Compact);
-        QCOMPARE(Theme::activeMode(), ThemeMode::Dark);
+        QCOMPARE(Theme::activeMode(), ThemeMode::Light);
         QCOMPARE(Theme::activeDensity(), UiDensity::Compact);
         QVERIFY(w.saveSessionState());
     }
 
-    Theme::setActive(ThemeMode::Light, UiDensity::Standard);
+    Theme::setActive(ThemeMode::Dark, UiDensity::Standard);
     {
         ToolRegistry reg;
         QVERIFY(registerBuiltinTools(reg));
         auto platform = std::make_unique<PlatformServices>(paths);
         MainWindow w2(std::move(platform), std::move(reg));
         QVERIFY(w2.loadSessionState(false, false));
-        QCOMPARE(w2.themeMode(), ThemeMode::Dark);
+        QCOMPARE(w2.themeMode(), ThemeMode::Light);
         QCOMPARE(w2.uiDensity(), UiDensity::Compact);
     }
 
-    // 恢复默认浅色标准主题，避免影响后续测试
-    Theme::setActive(ThemeMode::Light, UiDensity::Standard);
+    // 恢复默认深空黑曜石标准主题
+    Theme::setActive(ThemeMode::Dark, UiDensity::Standard);
 }
 
 void UiTests::threeMergedTools_sampleAndRevertAlignment()
@@ -3349,6 +3352,65 @@ void UiTests::customScripts_addPersistExecuteAndSample()
         QCOMPARE(page->scriptCount(), 2);
         QVERIFY(page->selectScriptById(addedId));
     }
+}
+
+void UiTests::aiNextGen_missionControlCopilotMarkdownAndScriptInjection()
+{
+    // 1. 验证外部开源组件 MD4C (CommonMark + GFM) 表格与代码块 HTML 渲染
+    const QString md = QStringLiteral(
+        "### 巡检报告\n"
+        "| 指标 | 值 |\n"
+        "| --- | --- |\n"
+        "| CPU | `18%` |\n\n"
+        "```bash\n"
+        "echo ok\n"
+        "```\n");
+    const QString html = MarkdownRenderer::toBodyHtml(md);
+    QVERIFY(html.contains(QStringLiteral("<table>")));
+    QVERIFY(html.contains(QStringLiteral("<code>18%</code>")));
+    QVERIFY(html.contains(QStringLiteral("<pre><code")));
+
+    // 2. 启动 AI 次世代态势工作台并截屏（深空黑曜石 + 极昼科技双主题）
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    auto platform = std::make_unique<PlatformServices>(DataPaths(dir.filePath(QStringLiteral("data"))));
+    ToolRegistry registry;
+    QVERIFY(registerBuiltinTools(registry));
+    MainWindow w(std::move(platform), std::move(registry), nullptr, QStringLiteral("welcome"));
+    w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
+    w.resize(1380, 840);
+    w.show();
+    QTest::qWait(60);
+    shot(&w, QStringLiteral("ai-nextgen-home-dark"));
+
+    w.setAppearance(ThemeMode::Light, UiDensity::Standard);
+    QTest::qWait(30);
+    shot(&w, QStringLiteral("ai-nextgen-home-light"));
+    w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
+
+    // 3. 从首页极光 AI 指令栏直接发起自然语言脚本生成请求
+    QWidget *homePage = w.currentView()->pageWidget(0);
+    auto *promptEdit = homePage->findChild<QLineEdit *>(QStringLiteral("welcome.aiPromptEdit"));
+    auto *askBtn = homePage->findChild<QPushButton *>(QStringLiteral("welcome.aiAskBtn"));
+    QVERIFY(promptEdit && askBtn);
+    QVERIFY(!w.isAiCopilotVisible());
+
+    QSignalSpy aiDone(w.aiCopilotPanel(), &AiCopilotPanel::responseCompleted);
+    promptEdit->setText(QStringLiteral("请生成一段 Python3 日志错误聚合分析脚本"));
+    askBtn->click();
+    QVERIFY(w.isAiCopilotVisible());
+    QTRY_COMPARE_WITH_TIMEOUT(aiDone.count(), 1, 5000);
+    QCOMPARE(w.aiCopilotPanel()->latestExtractedCode().interpreter, QStringLiteral("python3"));
+    QVERIFY(!w.aiCopilotPanel()->latestExtractedCode().code.isEmpty());
+    shot(&w, QStringLiteral("ai-nextgen-copilot-dark"));
+
+    // 4. 一键将 AI 生成的 Python 脚本注入「自定义脚本」模块并开启 QSourceHighliter 语法高亮
+    QVERIFY(w.aiCopilotPanel()->injectLatestCodeToCustomScripts());
+    QCOMPARE(w.currentToolId(), QStringLiteral("custom-scripts"));
+    auto *csPage = qobject_cast<CustomScriptsPage *>(w.currentView()->pageWidget(0));
+    QVERIFY(csPage);
+    QCOMPARE(csPage->scriptCount(), 1);
+    shot(&w, QStringLiteral("ai-nextgen-script-highlight-dark"));
 }
 
 QTEST_MAIN(UiTests)
