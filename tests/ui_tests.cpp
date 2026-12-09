@@ -24,6 +24,8 @@
 #include "tools/compare/ini_compare_page.h"
 #include "tools/compare/text_compare_page.h"
 #include "tools/compare/three_way_merge_page.h"
+#include "tools/custom_scripts/custom_scripts_page.h"
+#include "tools/custom_scripts/custom_scripts_tool.h"
 #include "tools/deploy/archive_tree_dialog.h"
 #include "tools/deploy/config_rules_dialog.h"
 #include "shell/frozen_views.h"
@@ -258,6 +260,7 @@ private slots:
     void deploy_batchTemplateReplaceSameKeysInPlace();
     void wave2_splitViewAndIntentBus();
     void deploy_tarSymlinkEscapeRejectedAndRelativeAllowed();
+    void customScripts_addPersistExecuteAndSample();
 
     // ---- 导航锁 ----
     void lock_blocksToolAndPageNavigation();
@@ -2896,7 +2899,7 @@ void UiTests::phase1_svgIconsPinyinSearchAndToastComponents()
     ToolRegistry reg;
     QString err;
     QVERIFY2(registerBuiltinTools(reg, &err), qPrintable(err));
-    QCOMPARE(reg.count(), 9);
+    QCOMPARE(reg.count(), 10);
 
     QSet<QString> iconKeys;
     QVector<ToolInfo> infos;
@@ -3264,6 +3267,88 @@ void UiTests::deploy_tarSymlinkEscapeRejectedAndRelativeAllowed()
     QVERIFY(!dep::listArchiveEntries(badTar, &badEntries, &err));
     QVERIFY(err.contains(QStringLiteral("符号链接")));
 #endif
+}
+
+void UiTests::customScripts_addPersistExecuteAndSample()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dataRoot = dir.filePath(QStringLiteral("data"));
+
+    // 1. 新增自定义脚本并执行（含参数、标准输出与标准错误）
+    QString addedId;
+    {
+        auto platform = std::make_unique<PlatformServices>(DataPaths(dataRoot));
+        ToolRegistry registry;
+        QVERIFY(registerBuiltinTools(registry));
+        MainWindow w(std::move(platform), std::move(registry), nullptr, QStringLiteral("custom-scripts"));
+        w.resize(1280, 780);
+        w.show();
+
+        auto *page = qobject_cast<CustomScriptsPage *>(w.currentView()->pageWidget(0));
+        QVERIFY(page);
+        QCOMPARE(page->scriptCount(), 0);
+
+        CustomScriptItem item;
+        item.name = QStringLiteral("回显与参数测试");
+        item.category = QStringLiteral("巡检");
+        item.interpreter = QStringLiteral("sh");
+        item.defaultArgs = QStringLiteral("hello_tw \"arg two\"");
+        item.scriptContent = QStringLiteral(
+            "echo \"OUT:$1|$2\"\n"
+            "echo \"WARN_LINE\" >&2\n");
+        addedId = page->addScript(item, true);
+        QCOMPARE(page->scriptCount(), 1);
+
+        QSignalSpy finished(page, &CustomScriptsPage::scriptFinished);
+        QVERIFY(page->runCurrentScript());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5000);
+        QVERIFY2(finished.first().at(1).toBool(), qPrintable(page->currentOutputText()));
+        QCOMPARE(finished.first().at(2).toInt(), 0);
+        QCOMPARE(page->lastRunStatus(), QStringLiteral("成功"));
+        QVERIFY(page->currentOutputText().contains(QStringLiteral("OUT:hello_tw|arg two")));
+        QVERIFY(page->currentOutputText().contains(QStringLiteral("WARN_LINE")));
+        QCOMPARE(page->historyCount(), 1);
+
+        // 2. 执行返回非 0 退出码的脚本，验证失败状态与退出码捕获
+        CustomScriptItem failItem;
+        failItem.name = QStringLiteral("失败退出码验证");
+        failItem.interpreter = QStringLiteral("sh");
+        failItem.scriptContent = QStringLiteral("echo 'about to fail' >&2\nexit 7\n");
+        page->addScript(failItem, true);
+        QVERIFY(page->runCurrentScript());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 5000);
+        QCOMPARE(finished.at(1).at(1).toBool(), false);
+        QCOMPARE(finished.at(1).at(2).toInt(), 7);
+        QCOMPARE(page->lastRunStatus(), QStringLiteral("失败"));
+        QCOMPARE(page->lastExitCode(), 7);
+        QCOMPARE(page->historyCount(), 2);
+
+        // 3. 示例加载 + 浅色/深色实机截屏 + 示例回退
+        page->loadSample();
+        QVERIFY(page->isSampleActive());
+        QVERIFY(page->scriptCount() >= 5);
+        shot(&w, QStringLiteral("custom-scripts-light"));
+        w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
+        shot(&w, QStringLiteral("custom-scripts-dark"));
+        w.setAppearance(ThemeMode::Light, UiDensity::Standard);
+
+        page->revertSample();
+        QVERIFY(!page->isSampleActive());
+        QCOMPARE(page->scriptCount(), 2);
+    }
+
+    // 4. 重建窗口验证 scripts.json 持久化
+    {
+        auto platform = std::make_unique<PlatformServices>(DataPaths(dataRoot));
+        ToolRegistry registry;
+        QVERIFY(registerBuiltinTools(registry));
+        MainWindow w(std::move(platform), std::move(registry), nullptr, QStringLiteral("custom-scripts"));
+        auto *page = qobject_cast<CustomScriptsPage *>(w.currentView()->pageWidget(0));
+        QVERIFY(page);
+        QCOMPARE(page->scriptCount(), 2);
+        QVERIFY(page->selectScriptById(addedId));
+    }
 }
 
 QTEST_MAIN(UiTests)

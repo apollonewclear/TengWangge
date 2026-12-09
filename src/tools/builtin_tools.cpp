@@ -2,6 +2,7 @@
 
 #include "tools/compare/compare_tool.h"
 #include "tools/core_analyze_high/high_tool.h"
+#include "tools/custom_scripts/custom_scripts_tool.h"
 #include "tools/deploy/deploy_tool.h"
 #include "tools/filter_unique_high/high_filter_tool.h"
 #include "tools/param_check_high/check_high_tool.h"
@@ -20,6 +21,7 @@ bool registerBuiltinTools(ToolRegistry &registry, QString *error)
         && registry.add(std::make_unique<ShowcaseTool>(), error)
         && registry.add(std::make_unique<CompareTool>(), error)
         && registry.add(std::make_unique<DeployTool>(), error)
+        && registry.add(std::make_unique<CustomScriptsTool>(), error)
         && registry.add(std::make_unique<HighAnalyzeTool>(), error)
         && registry.add(std::make_unique<HighFilterTool>(), error)
         && registry.add(std::make_unique<ParamCheckHighTool>(), error)
