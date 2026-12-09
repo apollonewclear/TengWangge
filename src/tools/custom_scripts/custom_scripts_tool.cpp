@@ -47,6 +47,12 @@ void CustomScriptsTool::activated()
                                   QStringLiteral("自定义脚本就绪：内置 QSourceHighliter 语法高亮，支持 AI 一键注入脚本"));
 }
 
+void CustomScriptsTool::themeChanged()
+{
+    if (m_page)
+        m_page->refreshSyntaxTheme();
+}
+
 bool CustomScriptsTool::handleIntent(const ToolIntent &intent)
 {
     if (!m_page)

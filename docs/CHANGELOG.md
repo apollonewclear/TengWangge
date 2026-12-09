@@ -21,13 +21,18 @@
    - 中部三联 **`SparklineBentoCard`**：实时采样 CPU / 物理内存 / 根分区并绘制 36 点平滑发光面积波形图与呼吸端点；
    - 底部 3×3 **`BentoModuleCard`** 发光玻璃模块矩阵，单击直达任意模块。
 4. **双引擎 AI 智能运维副驾侧边栏（`Ctrl+J` / 顶栏 `✦ AI 副驾`）**（`src/shell/ai_copilot_panel.{h,cpp}`）
-   - **内置离线麒麟专家引擎**（内网零配置即用，结合本机实时指标与平台日志流式生成排障表格与可执行 Bash/Python 脚本）+ **在线 OpenAI 兼容流式引擎**（支持接入本地 Ollama / DeepSeek / Qwen SSE 流式接口，网络不可达时自动无感回退离线专家引擎）；
-   - **跨工具闭环联动**：AI 生成脚本后支持 **「⚡ 一键写入自定义脚本」**（通过 Intent 总线直接创建脚本并开启 `QSourceHighliter` 语法高亮）及 **「◫ 分屏对比」**。
+   - **内置离线麒麟专家引擎**（内网零配置即用，结合本机实时指标与平台日志流式生成排障表格与可执行 Bash/Python 脚本）+ **在线 OpenAI 兼容流式引擎**（支持接入本地 Ollama / DeepSeek / Qwen SSE 流式接口，带无数据超时守卫、手动「■ 停止」中断与离线自动无感回退）；
+   - **跨工具闭环联动与安全加固**：AI 生成脚本后支持多代码块可执行脚本优先识别与 **「⚡ 一键写入自定义脚本」**；`MD4C` 强制开启 `MD_FLAG_NOHTML` 阻断原始 HTML 注入；引擎配置以 `0600` 权限持久化至 `ai_copilot.ini`（`API Key` 仅驻留内存或读取 `TENGWANGGE_AI_API_KEY`，绝不落盘）。
+5. **全链路健壮性、主题实时切换与小屏布局加固**
+   - 扩展 `ITool::themeChanged()`、`ToolHost::notifyThemeChanged()`、`LogPanel::refreshTheme()` 与顶栏/页签矢量图标重绘，消除深/浅色实时切换时的残留旧色；
+   - 「自定义脚本」支持 Unix 独立进程组（`setpgid`）整树终止回收、`512 KB` / `4000` 行超量输出防卡死限流、流式 `QTextDecoder` 防分包乱码、长标题省略防裁切及动态分类过滤；
+   - AI 副驾接入可拖拽水平分割器，窄屏下与双栏分屏同开时自动折叠左侧栏并纳入 `F6` 全局无障碍焦点环；极光首页消除 `paintEvent` 样式重排并在隐藏态暂停遥测采样，补齐 10 大模块配置清单与 12 项现代快捷键表；
+   - 平台部署批量配置模板 `mode=replace_keys` 支持 `section=<节名>`（及模板自带静态 `[Section]` 头）按节作用域替换，避免误伤其他节同名键；同步升级 `packaging/github-actions-ci.yml` 与 `packaging/tengwangge.spec`。
 
 ### `v2.0.0`（`feat/ai-nextgen-ui`）双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
-- `TengWangge-2.0.0-kylin-x86_64.tar.gz`（SHA-256: `7df5ba519dfcdede1922cb8a35b5ed20ef2319be9131c3c0f4e6754db56bd3c4`）
-- `TengWangge-2.0.0-kylin-x86_64-lite.tar.gz`（SHA-256: `52b0f517aafdb5992ad47b7f557a609382759d819aa80b5a701a8a35f444f6ac`）
-- `TengWangge-2.0.0-kylin-aarch64.tar.gz`（SHA-256: `7e71f1b0466a3f0b1660503403f8f33e636a70e753c16e299fc7763ed20a44e8`）
+- `TengWangge-2.0.0-kylin-x86_64.tar.gz`（SHA-256: `329f5212e5e940e51606109b5b934437af8541aeb9de116819ef3864b7364f2b`）
+- `TengWangge-2.0.0-kylin-x86_64-lite.tar.gz`（SHA-256: `0bf1cfb85aa1b08af0b71f82de9b452fe6c794f17b66996ed45f6731e8b8a825`）
+- `TengWangge-2.0.0-kylin-aarch64.tar.gz`（SHA-256: `7103fd00ec5cd0d89d6430d7964f97648eaf5cc119ba8b6c9292b260b46a56f0`）
 
 ---
 

@@ -52,6 +52,7 @@ public:
 
     void setActiveToolContext(const QString &toolId, const QString &toolTitle);
     void submitPrompt(const QString &prompt);
+    void stopGeneration();
     void refreshTheme();
     void clearConversation();
 
@@ -59,6 +60,14 @@ public:
     int messageCount() const { return m_messages.size(); }
     ExtractedCode latestExtractedCode() const { return m_latestCode; }
     bool injectLatestCodeToCustomScripts();
+
+    EngineMode engineMode() const { return m_engineMode; }
+    QString apiEndpoint() const { return m_apiEndpoint; }
+    QString apiModel() const { return m_apiModel; }
+    void setEngineConfig(EngineMode mode, const QString &endpoint, const QString &model,
+                         const QString &apiKey = QString(), bool persist = true);
+    void setNetworkTimeoutMs(int timeoutMs) { m_networkTimeoutMs = qMax(50, timeoutMs); }
+    static ExtractedCode extractCodeBlock(const QString &markdown, const QString &promptHint);
 
 signals:
     void closeRequested();
@@ -71,8 +80,11 @@ private:
     void startOnlineResponse(const QString &prompt);
     void finishResponse();
     void openEngineSettingsDialog();
+    void loadEngineConfig();
+    void saveEngineConfig() const;
+    void updateModeBadge();
+    QString configFilePath() const;
     QString buildOfflineExpertMarkdown(const QString &prompt) const;
-    static ExtractedCode extractCodeBlock(const QString &markdown, const QString &promptHint);
 
     QPointer<PlatformServices> m_platform;
     QString m_activeToolId;
@@ -91,6 +103,9 @@ private:
     QString m_streamTarget;
     int m_streamCursor = 0;
     QTimer *m_streamTimer = nullptr;
+    QTimer *m_networkTimeoutTimer = nullptr;
+    int m_networkTimeoutMs = 20000;
+    bool m_networkTimedOut = false;
     QNetworkAccessManager *m_net = nullptr;
     QPointer<QNetworkReply> m_activeReply;
     QByteArray m_sseBuffer;
@@ -109,6 +124,7 @@ private:
     QPushButton *m_copyCodeBtn = nullptr;
     QLineEdit *m_inputEdit = nullptr;
     QPushButton *m_sendBtn = nullptr;
+    QPushButton *m_stopBtn = nullptr;
 };
 
 } // namespace tw

@@ -40,6 +40,7 @@ public:
 
     // 将当前筛选条件下可见的日志内容导出到指定文件（0600 权限）。
     bool exportToFile(const QString &filePath, QString *error = nullptr) const;
+    void refreshTheme();
 
     QPlainTextEdit *view() const { return m_view; }
     QCheckBox *showAllCheck() const { return m_showAll; }

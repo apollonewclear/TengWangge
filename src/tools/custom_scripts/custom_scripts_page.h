@@ -26,6 +26,7 @@ class QSplitter;
 class QTableWidget;
 class QTabWidget;
 class QTemporaryFile;
+class QTextDecoder;
 class QTimer;
 
 namespace QSourceHighlite {
@@ -33,6 +34,8 @@ class QSourceHighliter;
 }
 
 namespace tw {
+
+class ElidedLabel;
 
 struct CustomScriptItem
 {
@@ -110,6 +113,7 @@ private:
     QString storageFilePath() const;
     void loadFromDisk();
     bool saveToDisk(QString *error = nullptr) const;
+    void syncCategoryFilterOptions();
     void rebuildList();
     void loadEditorFromIndex(int index);
     bool commitEditorToCurrent();
@@ -159,6 +163,7 @@ private:
     bool m_running = false;
     bool m_userStopped = false;
     bool m_timedOut = false;
+    bool m_outputTruncated = false;
     QString m_runningScriptId;
     QString m_runningScriptName;
     QString m_prevRunOutput;
@@ -170,6 +175,8 @@ private:
     NavigationLock m_lock;
     QPointer<QProcess> m_process;
     std::unique_ptr<QTemporaryFile> m_tempScript;
+    std::unique_ptr<QTextDecoder> m_stdoutDecoder;
+    std::unique_ptr<QTextDecoder> m_stderrDecoder;
     QElapsedTimer m_elapsed;
     QTimer *m_tickTimer = nullptr;
     QTimer *m_timeoutTimer = nullptr;
@@ -187,7 +194,7 @@ private:
     QPushButton *m_exportListBtn = nullptr;
 
     // 右侧动作栏与配置区
-    QLabel *m_titleLabel = nullptr;
+    ElidedLabel *m_titleLabel = nullptr;
     QLabel *m_catBadge = nullptr;
     QPushButton *m_runBtn = nullptr;
     QPushButton *m_stopBtn = nullptr;

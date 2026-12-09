@@ -1,5 +1,6 @@
 #include "tools/custom_scripts/custom_scripts_page.h"
 
+#include "shell/elided_label.h"
 #include "shell/page_chrome.h"
 #include "shell/theme.h"
 
@@ -38,13 +39,59 @@
 #include <QTableWidget>
 #include <QTemporaryFile>
 #include <QTextCharFormat>
+#include <QTextCodec>
 #include <QTextCursor>
 #include <QTimer>
 #include <QUuid>
 #include <QVBoxLayout>
 
+#ifdef Q_OS_UNIX
+#include <csignal>
+#include <unistd.h>
+#endif
+
 namespace tw {
 namespace {
+
+constexpr int kMaxCapturedOutputChars = 512 * 1024;
+
+class ScriptSubprocess final : public QProcess
+{
+public:
+    using QProcess::QProcess;
+
+protected:
+    void setupChildProcess() override
+    {
+#ifdef Q_OS_UNIX
+        // 置于独立进程组，便于在停止/超时时整组回收脚本派生的后台子进程
+        ::setpgid(0, 0);
+#endif
+    }
+};
+
+void signalProcessTree(QProcess *proc, bool forceKill)
+{
+    if (!proc || proc->state() == QProcess::NotRunning)
+        return;
+#ifdef Q_OS_UNIX
+    const qint64 pid = proc->processId();
+    if (pid > 0)
+        ::kill(-static_cast<pid_t>(pid), forceKill ? SIGKILL : SIGTERM);
+#endif
+    if (forceKill)
+        proc->kill();
+    else
+        proc->terminate();
+}
+
+std::unique_ptr<QTextDecoder> makeLocaleDecoder()
+{
+    const QTextCodec *codec = QTextCodec::codecForLocale();
+    if (!codec)
+        codec = QTextCodec::codecForName("UTF-8");
+    return codec ? std::unique_ptr<QTextDecoder>(codec->makeDecoder()) : nullptr;
+}
 
 QString generateScriptId()
 {
@@ -206,7 +253,7 @@ void CustomScriptsPage::buildUi()
 
     // ==================== 左侧：自定义功能列表 ====================
     auto *leftPanel = new QWidget(mainSplit);
-    leftPanel->setMinimumWidth(240);
+    leftPanel->setMinimumWidth(205);
     auto *leftLay = new QVBoxLayout(leftPanel);
     leftLay->setContentsMargins(0, 0, 4, 0);
     leftLay->setSpacing(6);
@@ -246,10 +293,10 @@ void CustomScriptsPage::buildUi()
 
     m_catFilterCombo = new QComboBox(leftPanel);
     m_catFilterCombo->setObjectName(QStringLiteral("customScripts.catFilter"));
-    m_catFilterCombo->setMinimumWidth(82);
+    m_catFilterCombo->setMinimumWidth(88);
     m_catFilterCombo->addItems(QStringList{QStringLiteral("全部分类"), QStringLiteral("自定义"),
-                                           QStringLiteral("巡检"), QStringLiteral("运维"),
-                                           QStringLiteral("诊断")});
+                                           QStringLiteral("AI 生成"), QStringLiteral("巡检"),
+                                           QStringLiteral("运维"), QStringLiteral("诊断")});
     filterRow->addWidget(m_searchEdit, 1);
     filterRow->addWidget(m_catFilterCombo, 0);
     leftLay->addLayout(filterRow);
@@ -278,6 +325,7 @@ void CustomScriptsPage::buildUi()
 
     // ==================== 右侧：配置区 + 实时执行过程与结果区 ====================
     auto *rightPanel = new QWidget(mainSplit);
+    rightPanel->setMinimumWidth(420);
     auto *rightLay = new QVBoxLayout(rightPanel);
     rightLay->setContentsMargins(4, 0, 0, 0);
     rightLay->setSpacing(6);
@@ -285,8 +333,10 @@ void CustomScriptsPage::buildUi()
     // 顶部动作栏
     auto *actionHeader = new QHBoxLayout;
     actionHeader->setSpacing(6);
-    m_titleLabel = new QLabel(QStringLiteral("请先新建或选择一个脚本功能"), rightPanel);
+    m_titleLabel = new ElidedLabel(rightPanel);
     m_titleLabel->setObjectName(QStringLiteral("customScripts.titleLabel"));
+    m_titleLabel->setFullText(QStringLiteral("请先新建或选择一个脚本功能"));
+    m_titleLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     QFont tf = m_titleLabel->font();
     tf.setBold(true);
     tf.setPixelSize(14);
@@ -312,9 +362,8 @@ void CustomScriptsPage::buildUi()
     m_compareBtn->setToolTip(QStringLiteral("将本次执行输出与上次输出发送到右侧「文件对比」分屏对照"));
     m_compareBtn->setEnabled(false);
 
-    actionHeader->addWidget(m_titleLabel);
+    actionHeader->addWidget(m_titleLabel, 1);
     actionHeader->addWidget(m_catBadge);
-    actionHeader->addStretch(1);
     actionHeader->addWidget(m_runBtn);
     actionHeader->addWidget(m_stopBtn);
     actionHeader->addWidget(m_saveBtn);
@@ -343,8 +392,9 @@ void CustomScriptsPage::buildUi()
     m_categoryCombo = new QComboBox(configTab);
     m_categoryCombo->setObjectName(QStringLiteral("customScripts.categoryCombo"));
     m_categoryCombo->setEditable(true);
-    m_categoryCombo->addItems(QStringList{QStringLiteral("自定义"), QStringLiteral("巡检"),
-                                          QStringLiteral("运维"), QStringLiteral("诊断")});
+    m_categoryCombo->addItems(QStringList{QStringLiteral("自定义"), QStringLiteral("AI 生成"),
+                                          QStringLiteral("巡检"), QStringLiteral("运维"),
+                                          QStringLiteral("诊断")});
 
     m_interpCombo = new QComboBox(configTab);
     m_interpCombo->setObjectName(QStringLiteral("customScripts.interpCombo"));
@@ -473,8 +523,8 @@ void CustomScriptsPage::buildUi()
     outLay->setSpacing(4);
 
     auto *outHeader = new QHBoxLayout;
-    outHeader->setSpacing(8);
-    auto *outTitle = new QLabel(QStringLiteral("执行过程与结果返回"), outPanel);
+    outHeader->setSpacing(5);
+    auto *outTitle = new QLabel(QStringLiteral("执行过程与结果"), outPanel);
     QFont otf = outTitle->font();
     otf.setBold(true);
     outTitle->setFont(otf);
@@ -511,6 +561,7 @@ void CustomScriptsPage::buildUi()
     m_outputView = new QPlainTextEdit(outPanel);
     m_outputView->setObjectName(QStringLiteral("customScripts.outputView"));
     m_outputView->setReadOnly(true);
+    m_outputView->setMaximumBlockCount(4000);
     m_outputView->setFont(monoFont);
     m_outputView->setPlaceholderText(QStringLiteral("点击上方「▶ 执行脚本」后，此处将实时流式展示执行过程、标准输出、错误输出与最终退出结果..."));
     outLay->addWidget(m_outputView, 1);
@@ -526,7 +577,7 @@ void CustomScriptsPage::buildUi()
     mainSplit->addWidget(rightPanel);
     mainSplit->setStretchFactor(0, 0);
     mainSplit->setStretchFactor(1, 1);
-    mainSplit->setSizes({270, 820});
+    mainSplit->setSizes({216, 860});
     root->addWidget(mainSplit, 1);
 
     // ==================== 信号连接 ====================
@@ -666,8 +717,28 @@ int CustomScriptsPage::indexById(const QString &id) const
     return -1;
 }
 
+void CustomScriptsPage::syncCategoryFilterOptions()
+{
+    if (!m_catFilterCombo)
+        return;
+    const QString prev = m_catFilterCombo->currentText();
+    QStringList cats{QStringLiteral("全部分类"), QStringLiteral("自定义"), QStringLiteral("AI 生成"),
+                     QStringLiteral("巡检"), QStringLiteral("运维"), QStringLiteral("诊断")};
+    for (const CustomScriptItem &it : m_items) {
+        const QString c = it.category.trimmed();
+        if (!c.isEmpty() && !cats.contains(c))
+            cats.append(c);
+    }
+    const QSignalBlocker blocker(m_catFilterCombo);
+    m_catFilterCombo->clear();
+    m_catFilterCombo->addItems(cats);
+    const int idx = m_catFilterCombo->findText(prev);
+    m_catFilterCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+}
+
 void CustomScriptsPage::rebuildList()
 {
+    syncCategoryFilterOptions();
     const QString keepId = (m_currentIndex >= 0 && m_currentIndex < m_items.size())
                                ? m_items.at(m_currentIndex).id
                                : QString();
@@ -713,7 +784,7 @@ void CustomScriptsPage::loadEditorFromIndex(int index)
     m_currentIndex = (index >= 0 && index < m_items.size()) ? index : -1;
 
     if (m_currentIndex < 0) {
-        m_titleLabel->setText(QStringLiteral("请先新建或选择一个脚本功能"));
+        m_titleLabel->setFullText(QStringLiteral("请先新建或选择一个脚本功能"));
         m_catBadge->setText(QString());
         m_nameEdit->clear();
         m_categoryCombo->setCurrentText(QStringLiteral("自定义"));
@@ -727,7 +798,7 @@ void CustomScriptsPage::loadEditorFromIndex(int index)
         m_scriptEditor->clear();
     } else {
         const CustomScriptItem &it = m_items.at(m_currentIndex);
-        m_titleLabel->setText(it.name);
+        m_titleLabel->setFullText(it.name);
         m_catBadge->setText(QStringLiteral("[%1 · %2]").arg(it.category, it.interpreter));
         m_nameEdit->setText(it.name);
         m_categoryCombo->setCurrentText(it.category);
@@ -769,7 +840,7 @@ bool CustomScriptsPage::commitEditorToCurrent()
     it.scriptPath = m_scriptPathEdit->text().trimmed();
     it.scriptContent = m_scriptEditor->toPlainText();
 
-    m_titleLabel->setText(it.name);
+    m_titleLabel->setFullText(it.name);
     m_catBadge->setText(QStringLiteral("[%1 · %2]").arg(it.category, it.interpreter));
     return true;
 }
@@ -825,6 +896,17 @@ QString CustomScriptsPage::addScript(const CustomScriptItem &item, bool select)
         copy.name = QStringLiteral("自定义功能 %1").arg(m_items.size() + 1);
     m_items.append(copy);
     saveToDisk();
+    if (select) {
+        if (m_catFilterCombo && m_catFilterCombo->currentIndex() > 0
+            && m_catFilterCombo->currentText() != copy.category) {
+            const QSignalBlocker blocker(m_catFilterCombo);
+            m_catFilterCombo->setCurrentIndex(0);
+        }
+        if (m_searchEdit && !m_searchEdit->text().isEmpty()) {
+            const QSignalBlocker blocker(m_searchEdit);
+            m_searchEdit->clear();
+        }
+    }
     rebuildList();
     if (select)
         selectScriptById(copy.id);
@@ -1131,12 +1213,15 @@ bool CustomScriptsPage::runCurrentScript()
     m_running = true;
     m_userStopped = false;
     m_timedOut = false;
+    m_outputTruncated = false;
     m_runningScriptId = it.id;
     m_runningScriptName = it.name;
     m_curStdout.clear();
     m_curStderr.clear();
     m_curFullLog.clear();
     m_chunks.clear();
+    m_stdoutDecoder = makeLocaleDecoder();
+    m_stderrDecoder = makeLocaleDecoder();
     m_outputView->clear();
 
     m_lock = m_services.lockNavigation(QStringLiteral("正在执行脚本：%1").arg(it.name));
@@ -1153,7 +1238,7 @@ bool CustomScriptsPage::runCurrentScript()
     m_exitCodeLabel->setText(QStringLiteral("退出码：-"));
     m_elapsedLabel->setText(QStringLiteral("耗时：0.0 s"));
 
-    auto *proc = new QProcess(this);
+    auto *proc = new ScriptSubprocess(this);
     m_process = proc;
     if (!it.workingDir.isEmpty() && QDir(it.workingDir).exists())
         proc->setWorkingDirectory(it.workingDir);
@@ -1180,12 +1265,12 @@ void CustomScriptsPage::stopCurrentScript()
     if (!m_running || !m_process)
         return;
     m_userStopped = true;
-    appendChunk(QStringLiteral("meta"), QStringLiteral("\n[操作] 正在停止脚本进程...\n"));
-    m_process->terminate();
+    appendChunk(QStringLiteral("meta"), QStringLiteral("\n[操作] 正在停止脚本进程树...\n"));
+    signalProcessTree(m_process.data(), false);
     QPointer<QProcess> guard = m_process;
     QTimer::singleShot(1500, this, [guard]() {
         if (guard && guard->state() != QProcess::NotRunning)
-            guard->kill();
+            signalProcessTree(guard.data(), true);
     });
 }
 
@@ -1197,15 +1282,17 @@ void CustomScriptsPage::abort()
         m_userStopped = true;
         m_process->disconnect(this);
         if (m_process->state() != QProcess::NotRunning) {
-            m_process->terminate();
+            signalProcessTree(m_process.data(), false);
             if (!m_process->waitForFinished(800)) {
-                m_process->kill();
+                signalProcessTree(m_process.data(), true);
                 m_process->waitForFinished(500);
             }
         }
         m_process->deleteLater();
         m_process.clear();
     }
+    m_stdoutDecoder.reset();
+    m_stderrDecoder.reset();
     m_tempScript.reset();
     m_running = false;
     m_lock.release();
@@ -1215,10 +1302,14 @@ void CustomScriptsPage::onProcessReadyStdout()
 {
     if (!m_process)
         return;
-    const QString text = QString::fromLocal8Bit(m_process->readAllStandardOutput());
+    const QByteArray raw = m_process->readAllStandardOutput();
+    if (raw.isEmpty())
+        return;
+    const QString text = m_stdoutDecoder ? m_stdoutDecoder->toUnicode(raw) : QString::fromLocal8Bit(raw);
     if (text.isEmpty())
         return;
-    m_curStdout += text;
+    if (m_curStdout.size() < kMaxCapturedOutputChars)
+        m_curStdout += text.left(kMaxCapturedOutputChars - m_curStdout.size());
     appendChunk(QStringLiteral("stdout"), text);
 }
 
@@ -1226,10 +1317,14 @@ void CustomScriptsPage::onProcessReadyStderr()
 {
     if (!m_process)
         return;
-    const QString text = QString::fromLocal8Bit(m_process->readAllStandardError());
+    const QByteArray raw = m_process->readAllStandardError();
+    if (raw.isEmpty())
+        return;
+    const QString text = m_stderrDecoder ? m_stderrDecoder->toUnicode(raw) : QString::fromLocal8Bit(raw);
     if (text.isEmpty())
         return;
-    m_curStderr += text;
+    if (m_curStderr.size() < kMaxCapturedOutputChars)
+        m_curStderr += text.left(kMaxCapturedOutputChars - m_curStderr.size());
     appendChunk(QStringLiteral("stderr"), text);
 }
 
@@ -1245,8 +1340,8 @@ void CustomScriptsPage::onTimeout()
     if (!m_running || !m_process)
         return;
     m_timedOut = true;
-    appendChunk(QStringLiteral("stderr"), QStringLiteral("\n[超时] 脚本执行超过设定时限，已自动终止进程。\n"));
-    m_process->kill();
+    appendChunk(QStringLiteral("stderr"), QStringLiteral("\n[超时] 脚本执行超过设定时限，已自动终止进程树。\n"));
+    signalProcessTree(m_process.data(), true);
 }
 
 void CustomScriptsPage::onProcessError(QProcess::ProcessError error)
@@ -1291,6 +1386,8 @@ void CustomScriptsPage::finishExecution(const QString &status, int exitCode, con
         m_process->deleteLater();
         m_process.clear();
     }
+    m_stdoutDecoder.reset();
+    m_stderrDecoder.reset();
     m_tempScript.reset();
     m_running = false;
     m_lock.release();
@@ -1356,32 +1453,62 @@ void CustomScriptsPage::finishExecution(const QString &status, int exitCode, con
 
 void CustomScriptsPage::appendChunk(const QString &channel, const QString &text)
 {
-    m_chunks.append(OutputChunk{channel, text});
-    m_curFullLog += text;
+    QString effectiveText = text;
+    const bool isStreamChannel = (channel == QLatin1String("stdout") || channel == QLatin1String("stderr"));
+    if (isStreamChannel) {
+        if (m_outputTruncated)
+            return;
+        if (m_curFullLog.size() + effectiveText.size() > kMaxCapturedOutputChars) {
+            const int remain = qMax(0, kMaxCapturedOutputChars - m_curFullLog.size());
+            effectiveText = effectiveText.left(remain);
+            m_outputTruncated = true;
+        }
+    }
+
+    if (!effectiveText.isEmpty()) {
+        m_chunks.append(OutputChunk{channel, effectiveText});
+        m_curFullLog += effectiveText;
+    }
 
     const int filterIdx = m_outputFilterCombo ? m_outputFilterCombo->currentIndex() : 0;
-    if (filterIdx == 1 && channel != QLatin1String("stdout"))
-        return;
-    if (filterIdx == 2 && channel != QLatin1String("stderr"))
-        return;
+    const bool passFilter = !(filterIdx == 1 && channel != QLatin1String("stdout"))
+                         && !(filterIdx == 2 && channel != QLatin1String("stderr"));
 
     const Theme &theme = Theme::workbench();
-    QTextCursor cursor = m_outputView->textCursor();
-    cursor.movePosition(QTextCursor::End);
-    QTextCharFormat fmt;
-    if (channel == QLatin1String("stderr")) {
-        fmt.setForeground(theme.danger);
-    } else if (channel == QLatin1String("meta")) {
-        fmt.setForeground(theme.textMuted);
-    } else if (channel == QLatin1String("result")) {
-        fmt.setFontWeight(QFont::Bold);
-        fmt.setForeground(m_lastRunStatus == QStringLiteral("成功") ? theme.emerald : theme.danger);
-    } else {
-        fmt.setForeground(theme.text);
+    if (passFilter && !effectiveText.isEmpty()) {
+        QTextCursor cursor = m_outputView->textCursor();
+        cursor.movePosition(QTextCursor::End);
+        QTextCharFormat fmt;
+        if (channel == QLatin1String("stderr")) {
+            fmt.setForeground(theme.danger);
+        } else if (channel == QLatin1String("meta")) {
+            fmt.setForeground(theme.textMuted);
+        } else if (channel == QLatin1String("result")) {
+            fmt.setFontWeight(QFont::Bold);
+            fmt.setForeground(m_lastRunStatus == QStringLiteral("成功") ? theme.emerald : theme.danger);
+        } else {
+            fmt.setForeground(theme.text);
+        }
+        cursor.insertText(effectiveText, fmt);
+        m_outputView->setTextCursor(cursor);
+        m_outputView->ensureCursorVisible();
     }
-    cursor.insertText(text, fmt);
-    m_outputView->setTextCursor(cursor);
-    m_outputView->ensureCursorVisible();
+
+    if (isStreamChannel && m_outputTruncated) {
+        const QString notice = QStringLiteral(
+            "\n[保护机制] 单次输出已超过 512 KB 上限，后续输出已自动截断以保护界面响应（进程仍继续运行直至结束）。\n");
+        m_chunks.append(OutputChunk{QStringLiteral("meta"), notice});
+        m_curFullLog += notice;
+        if (filterIdx == 0) {
+            QTextCursor cursor = m_outputView->textCursor();
+            cursor.movePosition(QTextCursor::End);
+            QTextCharFormat fmt;
+            fmt.setForeground(theme.logWarning);
+            cursor.insertText(notice, fmt);
+            m_outputView->setTextCursor(cursor);
+            m_outputView->ensureCursorVisible();
+        }
+    }
 }
 
 void CustomScriptsPage::renderFilteredOutput()
@@ -1453,7 +1580,7 @@ void CustomScriptsPage::compareOutputInSplit()
     payload.insert(QStringLiteral("leftLabel"),
                    m_prevRunOutput.isEmpty() ? QStringLiteral("上次输出（无）") : QStringLiteral("上次执行输出"));
     payload.insert(QStringLiteral("rightLabel"),
-                   QStringLiteral("本次执行输出：%1").arg(m_runningScriptName.isEmpty() ? m_titleLabel->text() : m_runningScriptName));
+                   QStringLiteral("本次执行输出：%1").arg(m_runningScriptName.isEmpty() ? m_titleLabel->fullText() : m_runningScriptName));
     m_services.dispatchIntent(QStringLiteral("compare"), QStringLiteral("compare.texts"), payload, true);
 }
 
@@ -1498,16 +1625,19 @@ QString CustomScriptsPage::currentOutputText() const
 
 void CustomScriptsPage::refreshSyntaxTheme()
 {
-    if (!m_highlighter)
-        return;
-    m_highlighter->setTheme(Theme::activeMode() == ThemeMode::Dark
-                                ? QSourceHighlite::QSourceHighliter::Themes::AiCyberDark
-                                : QSourceHighlite::QSourceHighliter::Themes::AiDaylight);
-    const QString interp = m_interpCombo ? m_interpCombo->currentData().toString() : QStringLiteral("bash");
-    if (interp == QLatin1String("python3"))
-        m_highlighter->setCurrentLanguage(QSourceHighlite::QSourceHighliter::CodePython);
-    else
-        m_highlighter->setCurrentLanguage(QSourceHighlite::QSourceHighliter::CodeBash);
+    if (m_highlighter) {
+        m_highlighter->setTheme(Theme::activeMode() == ThemeMode::Dark
+                                    ? QSourceHighlite::QSourceHighliter::Themes::AiCyberDark
+                                    : QSourceHighlite::QSourceHighliter::Themes::AiDaylight);
+        const QString interp = m_interpCombo ? m_interpCombo->currentData().toString() : QStringLiteral("bash");
+        if (interp == QLatin1String("python3"))
+            m_highlighter->setCurrentLanguage(QSourceHighlite::QSourceHighliter::CodePython);
+        else
+            m_highlighter->setCurrentLanguage(QSourceHighlite::QSourceHighliter::CodeBash);
+        m_highlighter->rehighlight();
+    }
+    if (m_outputView && !m_chunks.isEmpty())
+        renderFilteredOutput();
 }
 
 } // namespace tw

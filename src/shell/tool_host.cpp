@@ -356,6 +356,30 @@ bool ToolHost::dispatchIntent(int index, const ToolIntent &intent)
     return false;
 }
 
+void ToolHost::notifyThemeChanged()
+{
+    if (m_shutDown || !m_registry)
+        return;
+    for (int i = 0; i < m_slots.size(); ++i) {
+        Slot &slot = m_slots[i];
+        if (slot.view)
+            slot.view->refreshTheme();
+        if (slot.state == State::Ready && slot.pagesAttempted) {
+            const ToolInfo curInfo = m_registry->infoAt(i);
+            try {
+                m_registry->at(i)->themeChanged();
+            } catch (const std::exception &e) {
+                m_platform->servicesFor(QString()).logError(
+                    QStringLiteral("工具“%1”主题刷新回调异常：%2")
+                        .arg(curInfo.title, describeException(e)));
+            } catch (...) {
+                m_platform->servicesFor(QString()).logError(
+                    QStringLiteral("工具“%1”主题刷新回调发生未知异常").arg(curInfo.title));
+            }
+        }
+    }
+}
+
 void ToolHost::shutdown()
 {
     if (m_shutDown)

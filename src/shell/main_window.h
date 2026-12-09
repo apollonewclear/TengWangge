@@ -133,6 +133,7 @@ private:
     void refreshChrome();
     void refreshStatus();
     void refreshNavigationLock();
+    void refreshActionIcons();
     void syncRailSelection();
     void syncOpenToolTabs();
     void recordRecentTool(const QString &toolId);
@@ -167,6 +168,7 @@ private:
     int m_splitToolIndex = -1;
     bool m_syncingSplitCombo = false;
     QSplitter *m_splitter = nullptr;
+    QSplitter *m_aiSplitter = nullptr;
     LogPanel *m_log = nullptr;
     StatusStrip *m_status = nullptr;
     QLabel *m_crumbTool = nullptr;

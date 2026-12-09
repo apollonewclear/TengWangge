@@ -12,7 +12,9 @@
 #include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QJsonArray>
@@ -25,6 +27,7 @@
 #include <QNetworkRequest>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QSettings>
 #include <QStorageInfo>
 #include <QSysInfo>
 #include <QTextBrowser>
@@ -40,10 +43,19 @@ AiCopilotPanel::AiCopilotPanel(PlatformServices *platform, QWidget *parent)
 {
     setObjectName(QStringLiteral("aiCopilotPanel"));
     setAttribute(Qt::WA_StyledBackground, true);
-    setMinimumWidth(340);
-    setMaximumWidth(480);
+    setMinimumWidth(310);
+    setMaximumWidth(520);
 
     m_net = new QNetworkAccessManager(this);
+    m_networkTimeoutTimer = new QTimer(this);
+    m_networkTimeoutTimer->setSingleShot(true);
+    connect(m_networkTimeoutTimer, &QTimer::timeout, this, [this]() {
+        if (!m_busy || !m_activeReply)
+            return;
+        m_networkTimedOut = true;
+        m_activeReply->abort();
+    });
+
     m_streamTimer = new QTimer(this);
     m_streamTimer->setInterval(22);
     connect(m_streamTimer, &QTimer::timeout, this, [this]() {
@@ -62,6 +74,8 @@ AiCopilotPanel::AiCopilotPanel(PlatformServices *platform, QWidget *parent)
     });
 
     buildUi();
+    loadEngineConfig();
+    updateModeBadge();
     clearConversation();
 }
 
@@ -205,16 +219,29 @@ void AiCopilotPanel::buildUi()
     m_sendBtn->setProperty("role", QStringLiteral("primary"));
     m_sendBtn->setMinimumHeight(30);
 
+    m_stopBtn = new QPushButton(QStringLiteral("■ 停止"), body);
+    m_stopBtn->setObjectName(QStringLiteral("aiCopilot.stopBtn"));
+    m_stopBtn->setProperty("role", QStringLiteral("danger"));
+    m_stopBtn->setToolTip(QStringLiteral("终止当前流式生成"));
+    m_stopBtn->setMinimumHeight(30);
+    m_stopBtn->hide();
+
     inputRow->addWidget(m_inputEdit, 1);
     inputRow->addWidget(m_sendBtn);
+    inputRow->addWidget(m_stopBtn);
     bodyLay->addLayout(inputRow);
 
     root->addWidget(body, 1);
 
     // 连接
     connect(m_closeBtn, &QToolButton::clicked, this, &AiCopilotPanel::closeRequested);
-    connect(m_clearBtn, &QToolButton::clicked, this, &AiCopilotPanel::clearConversation);
+    connect(m_clearBtn, &QToolButton::clicked, this, [this]() {
+        if (m_busy)
+            stopGeneration();
+        clearConversation();
+    });
     connect(m_settingsBtn, &QToolButton::clicked, this, &AiCopilotPanel::openEngineSettingsDialog);
+    connect(m_stopBtn, &QPushButton::clicked, this, &AiCopilotPanel::stopGeneration);
 
     auto sendCurrent = [this]() {
         const QString text = m_inputEdit->text().trimmed();
@@ -324,7 +351,10 @@ void AiCopilotPanel::submitPrompt(const QString &prompt)
     renderConversation();
 
     m_busy = true;
+    m_networkTimedOut = false;
     m_sendBtn->setEnabled(false);
+    m_sendBtn->hide();
+    m_stopBtn->show();
     m_inputEdit->setEnabled(false);
     m_actionBar->hide();
     m_spinner->start();
@@ -333,6 +363,29 @@ void AiCopilotPanel::submitPrompt(const QString &prompt)
         startOnlineResponse(clean);
     else
         startOfflineResponse(clean);
+}
+
+void AiCopilotPanel::stopGeneration()
+{
+    if (!m_busy)
+        return;
+    m_streamTimer->stop();
+    m_networkTimeoutTimer->stop();
+    if (m_activeReply) {
+        m_activeReply->disconnect(this);
+        m_activeReply->abort();
+        m_activeReply->deleteLater();
+        m_activeReply.clear();
+    }
+    if (!m_messages.isEmpty()) {
+        QString &lastMd = m_messages.last().markdown;
+        if (lastMd == QStringLiteral("_正在思考与采集上下文..._") || lastMd.trimmed().isEmpty())
+            lastMd = QStringLiteral("> _已手动停止本次生成。_");
+        else
+            lastMd += QStringLiteral("\n\n> _[已手动停止生成]_");
+        renderConversation();
+    }
+    finishResponse();
 }
 
 void AiCopilotPanel::startOfflineResponse(const QString &prompt)
@@ -346,8 +399,11 @@ void AiCopilotPanel::startOnlineResponse(const QString &prompt)
 {
     QNetworkRequest req{QUrl(m_apiEndpoint)};
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    if (!m_apiKey.trimmed().isEmpty()) {
-        req.setRawHeader("Authorization", QStringLiteral("Bearer %1").arg(m_apiKey.trimmed()).toUtf8());
+    const QString effectiveKey = !m_apiKey.trimmed().isEmpty()
+                                     ? m_apiKey.trimmed()
+                                     : qEnvironmentVariable("TENGWANGGE_AI_API_KEY").trimmed();
+    if (!effectiveKey.isEmpty()) {
+        req.setRawHeader("Authorization", QStringLiteral("Bearer %1").arg(effectiveKey).toUtf8());
     }
 
     QJsonArray msgs;
@@ -374,8 +430,10 @@ void AiCopilotPanel::startOnlineResponse(const QString &prompt)
     m_messages.last().markdown.clear();
     QNetworkReply *reply = m_net->post(req, QJsonDocument(body).toJson(QJsonDocument::Compact));
     m_activeReply = reply;
+    m_networkTimeoutTimer->start(m_networkTimeoutMs);
 
     connect(reply, &QNetworkReply::readyRead, this, [this, reply]() {
+        m_networkTimeoutTimer->start(m_networkTimeoutMs);
         m_sseBuffer.append(reply->readAll());
         int nl = -1;
         bool updated = false;
@@ -407,8 +465,11 @@ void AiCopilotPanel::startOnlineResponse(const QString &prompt)
     });
 
     connect(reply, &QNetworkReply::finished, this, [this, reply, prompt]() {
+        m_networkTimeoutTimer->stop();
         const bool failed = (reply->error() != QNetworkReply::NoError);
-        const QString errStr = reply->errorString();
+        const QString errStr = m_networkTimedOut
+                                   ? QStringLiteral("连接或流式响应超过 %1 秒超时").arg(m_networkTimeoutMs / 1000.0, 0, 'f', 1)
+                                   : reply->errorString();
         const QByteArray rest = reply->readAll();
         reply->deleteLater();
         m_activeReply.clear();
@@ -423,12 +484,15 @@ void AiCopilotPanel::startOnlineResponse(const QString &prompt)
             }
         }
 
-        if (failed || m_messages.last().markdown.trimmed().isEmpty()) {
-            // 在线接口不可达时自动无感回退到内置离线专家引擎，保证离线环境 100% 可用
+        if (m_messages.last().markdown.trimmed().isEmpty()) {
+            // 在线接口不可达或首包超时时自动无感回退到内置离线专家引擎，保证离线环境 100% 可用
             m_messages.last().markdown =
                 QStringLiteral("> **提示**：在线模型接口（`%1`）暂不可达（%2），已自动切换内置离线麒麟专家引擎为您生成方案：\n\n")
                     .arg(m_apiEndpoint, errStr)
                 + buildOfflineExpertMarkdown(prompt);
+            renderConversation();
+        } else if (failed) {
+            m_messages.last().markdown += QStringLiteral("\n\n> _[流式传输中断：%1]_").arg(errStr);
             renderConversation();
         }
         finishResponse();
@@ -438,7 +502,10 @@ void AiCopilotPanel::startOnlineResponse(const QString &prompt)
 void AiCopilotPanel::finishResponse()
 {
     m_busy = false;
+    m_networkTimeoutTimer->stop();
     m_spinner->stop();
+    m_stopBtn->hide();
+    m_sendBtn->show();
     m_sendBtn->setEnabled(true);
     m_inputEdit->setEnabled(true);
 
@@ -468,27 +535,68 @@ bool AiCopilotPanel::injectLatestCodeToCustomScripts()
 
 AiCopilotPanel::ExtractedCode AiCopilotPanel::extractCodeBlock(const QString &markdown, const QString &promptHint)
 {
-    ExtractedCode out;
-    const int startFence = markdown.indexOf(QStringLiteral("```"));
-    if (startFence < 0)
-        return out;
-    const int firstNl = markdown.indexOf(QLatin1Char('\n'), startFence + 3);
-    if (firstNl < 0)
-        return out;
-    const QString langTag = markdown.mid(startFence + 3, firstNl - (startFence + 3)).trimmed().toLower();
-    const int endFence = markdown.indexOf(QStringLiteral("```"), firstNl + 1);
-    if (endFence < 0)
-        return out;
+    ExtractedCode best;
+    int bestScore = -1;
+    int pos = 0;
+    while (pos < markdown.size()) {
+        const int startFence = markdown.indexOf(QStringLiteral("```"), pos);
+        if (startFence < 0)
+            break;
+        const int firstNl = markdown.indexOf(QLatin1Char('\n'), startFence + 3);
+        if (firstNl < 0)
+            break;
+        const QString langTag = markdown.mid(startFence + 3, firstNl - (startFence + 3)).trimmed().toLower();
+        const int endFence = markdown.indexOf(QStringLiteral("```"), firstNl + 1);
+        if (endFence < 0)
+            break;
 
-    out.code = markdown.mid(firstNl + 1, endFence - (firstNl + 1)).trimmed() + QLatin1Char('\n');
-    out.interpreter = (langTag.contains(QLatin1String("python")) || langTag == QLatin1String("py"))
-                          ? QStringLiteral("python3")
-                          : QStringLiteral("bash");
-    QString shortHint = promptHint.trimmed();
-    if (shortHint.size() > 16)
-        shortHint = shortHint.left(16) + QStringLiteral("…");
-    out.title = shortHint.isEmpty() ? QStringLiteral("AI 运维脚本") : QStringLiteral("AI：%1").arg(shortHint);
-    return out;
+        const QString body = markdown.mid(firstNl + 1, endFence - (firstNl + 1)).trimmed();
+        pos = endFence + 3;
+        if (body.isEmpty())
+            continue;
+
+        const bool isPy = (langTag == QLatin1String("python") || langTag == QLatin1String("python3")
+                           || langTag == QLatin1String("py"));
+        const bool isShell = (langTag == QLatin1String("bash") || langTag == QLatin1String("sh")
+                              || langTag == QLatin1String("shell") || langTag == QLatin1String("zsh"));
+        const bool isDataFmt = (langTag == QLatin1String("json") || langTag == QLatin1String("ini")
+                                || langTag == QLatin1String("yaml") || langTag == QLatin1String("yml")
+                                || langTag == QLatin1String("toml") || langTag == QLatin1String("xml")
+                                || langTag == QLatin1String("csv") || langTag == QLatin1String("diff")
+                                || langTag == QLatin1String("html") || langTag == QLatin1String("md")
+                                || langTag == QLatin1String("markdown"));
+
+        int score = 0;
+        QString interp = QStringLiteral("bash");
+        if (isPy) {
+            score = 3;
+            interp = QStringLiteral("python3");
+        } else if (isShell) {
+            score = 3;
+            interp = QStringLiteral("bash");
+        } else if (!isDataFmt) {
+            score = 1;
+            if (body.startsWith(QLatin1String("import ")) || body.startsWith(QLatin1String("from "))
+                || body.contains(QLatin1String("#!/usr/bin/env python"))) {
+                interp = QStringLiteral("python3");
+            }
+        }
+
+        // 优先选择高分可执行脚本块；同分且均为可执行脚本时取最后一段完整实现
+        if (score > 0 && score >= bestScore) {
+            bestScore = score;
+            best.code = body + QLatin1Char('\n');
+            best.interpreter = interp;
+        }
+    }
+
+    if (!best.code.isEmpty()) {
+        QString shortHint = promptHint.trimmed();
+        if (shortHint.size() > 16)
+            shortHint = shortHint.left(16) + QStringLiteral("…");
+        best.title = shortHint.isEmpty() ? QStringLiteral("AI 运维脚本") : QStringLiteral("AI：%1").arg(shortHint);
+    }
+    return best;
 }
 
 QString AiCopilotPanel::buildOfflineExpertMarkdown(const QString &prompt) const
@@ -629,11 +737,83 @@ QString AiCopilotPanel::buildOfflineExpertMarkdown(const QString &prompt) const
         .arg(latestErr.isEmpty() ? QStringLiteral("（运行平稳）") : QStringLiteral("（最近：%1）").arg(latestErr.left(28)));
 }
 
+QString AiCopilotPanel::configFilePath() const
+{
+    if (!m_platform)
+        return {};
+    const QString cfgDir = m_platform->paths().configDir();
+    if (cfgDir.isEmpty() || !tw::DataPaths::rootProblem(m_platform->paths().root()).isEmpty())
+        return {};
+    return QDir(cfgDir).filePath(QStringLiteral("ai_copilot.ini"));
+}
+
+void AiCopilotPanel::loadEngineConfig()
+{
+    const QString path = configFilePath();
+    if (path.isEmpty() || !QFile::exists(path))
+        return;
+    QSettings s(path, QSettings::IniFormat);
+    const QString modeStr = s.value(QStringLiteral("engine/mode")).toString();
+    if (modeStr == QLatin1String("online"))
+        m_engineMode = EngineMode::OnlineOpenAiCompatible;
+    else if (modeStr == QLatin1String("offline"))
+        m_engineMode = EngineMode::OfflineExpert;
+
+    const QString ep = s.value(QStringLiteral("engine/endpoint")).toString().trimmed();
+    if (!ep.isEmpty())
+        m_apiEndpoint = ep;
+    const QString mdl = s.value(QStringLiteral("engine/model")).toString().trimmed();
+    if (!mdl.isEmpty())
+        m_apiModel = mdl;
+}
+
+void AiCopilotPanel::saveEngineConfig() const
+{
+    const QString path = configFilePath();
+    if (path.isEmpty())
+        return;
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSettings s(path, QSettings::IniFormat);
+    s.clear();
+    s.setValue(QStringLiteral("engine/mode"),
+               m_engineMode == EngineMode::OnlineOpenAiCompatible
+                   ? QStringLiteral("online")
+                   : QStringLiteral("offline"));
+    s.setValue(QStringLiteral("engine/endpoint"), m_apiEndpoint);
+    s.setValue(QStringLiteral("engine/model"), m_apiModel);
+    // 安全红线：绝不将 API Key 写入磁盘配置文件
+    s.sync();
+    QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+}
+
+void AiCopilotPanel::updateModeBadge()
+{
+    if (!m_modeBadge)
+        return;
+    m_modeBadge->setText(m_engineMode == EngineMode::OnlineOpenAiCompatible
+                             ? QStringLiteral("● 引擎：在线流式 LLM (%1) + MD4C").arg(m_apiModel)
+                             : QStringLiteral("● 引擎：内置离线麒麟专家 + MD4C Markdown"));
+}
+
+void AiCopilotPanel::setEngineConfig(EngineMode mode, const QString &endpoint, const QString &model,
+                                     const QString &apiKey, bool persist)
+{
+    m_engineMode = mode;
+    if (!endpoint.trimmed().isEmpty())
+        m_apiEndpoint = endpoint.trimmed();
+    if (!model.trimmed().isEmpty())
+        m_apiModel = model.trimmed();
+    m_apiKey = apiKey;
+    updateModeBadge();
+    if (persist)
+        saveEngineConfig();
+}
+
 void AiCopilotPanel::openEngineSettingsDialog()
 {
     QDialog dlg(window());
     dlg.setWindowTitle(QStringLiteral("AI 运维副驾引擎配置"));
-    dlg.setMinimumWidth(440);
+    dlg.setMinimumWidth(450);
     auto *lay = new QVBoxLayout(&dlg);
 
     auto *form = new QFormLayout;
@@ -648,7 +828,8 @@ void AiCopilotPanel::openEngineSettingsDialog()
     auto *modelEdit = new QLineEdit(m_apiModel, &dlg);
     auto *keyEdit = new QLineEdit(m_apiKey, &dlg);
     keyEdit->setEchoMode(QLineEdit::Password);
-    keyEdit->setPlaceholderText(QStringLiteral("本地 Ollama 可留空；仅驻留内存会话，绝不落盘到日志"));
+    keyEdit->setPlaceholderText(
+        QStringLiteral("支持环境变量 TENGWANGGE_AI_API_KEY；仅驻留内存，绝不落盘"));
 
     form->addRow(QStringLiteral("推理引擎"), modeCombo);
     form->addRow(QStringLiteral("API 地址"), urlEdit);
@@ -662,13 +843,8 @@ void AiCopilotPanel::openEngineSettingsDialog()
     lay->addWidget(btns);
 
     if (dlg.exec() == QDialog::Accepted) {
-        m_engineMode = static_cast<EngineMode>(modeCombo->currentData().toInt());
-        m_apiEndpoint = urlEdit->text().trimmed();
-        m_apiModel = modelEdit->text().trimmed();
-        m_apiKey = keyEdit->text();
-        m_modeBadge->setText(m_engineMode == EngineMode::OnlineOpenAiCompatible
-                                 ? QStringLiteral("● 引擎：在线流式 LLM (%1) + MD4C").arg(m_apiModel)
-                                 : QStringLiteral("● 引擎：内置离线麒麟专家 + MD4C Markdown"));
+        setEngineConfig(static_cast<EngineMode>(modeCombo->currentData().toInt()),
+                        urlEdit->text(), modelEdit->text(), keyEdit->text(), true);
     }
 }
 

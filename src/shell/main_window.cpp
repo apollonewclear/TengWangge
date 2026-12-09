@@ -415,12 +415,20 @@ void MainWindow::buildUi()
     m_splitter->addWidget(m_log);
     m_splitter->setStretchFactor(0, 1);
     m_splitter->setStretchFactor(1, 0);
-    wsLayout->addWidget(m_splitter, 1);
 
     m_aiCopilot = new AiCopilotPanel(m_platform.get(), workspace);
-    m_aiCopilot->setFixedWidth(376);
+    m_aiCopilot->setMinimumWidth(310);
+    m_aiCopilot->setMaximumWidth(520);
     m_aiCopilot->hide();
-    wsLayout->addWidget(m_aiCopilot, 0);
+
+    m_aiSplitter = ui::makeSplitter(Qt::Horizontal);
+    m_aiSplitter->setObjectName(QStringLiteral("aiDockSplitter"));
+    m_aiSplitter->setChildrenCollapsible(false);
+    m_aiSplitter->addWidget(m_splitter);
+    m_aiSplitter->addWidget(m_aiCopilot);
+    m_aiSplitter->setStretchFactor(0, 1);
+    m_aiSplitter->setStretchFactor(1, 0);
+    wsLayout->addWidget(m_aiSplitter, 1);
 
     root->addWidget(workspace, 1);
 
@@ -932,9 +940,13 @@ bool MainWindow::openSplitTool(int index)
     m_host->activateSecondary(index);
 
     const bool wasHidden = m_splitPane->isHidden();
+    if (isAiCopilotVisible() && !isSidebarCollapsed() && width() < 1260)
+        setSidebarCollapsed(true);
     m_splitPane->show();
     if (wasHidden && m_workSplitter) {
-        const int totalW = qMax(width() - (m_sidebar ? m_sidebar->width() : 0), 800);
+        const int sideW = m_sidebar ? m_sidebar->width() : 0;
+        const int aiW = isAiCopilotVisible() ? qMax(m_aiCopilot->width(), 350) : 0;
+        const int totalW = qMax(width() - sideW - aiW, 560);
         m_workSplitter->setSizes({totalW / 2, totalW / 2});
     }
     if (m_topSplitBtn) {
@@ -1157,6 +1169,10 @@ void MainWindow::cycleFocus()
     } else {
         addZone(firstFocusable(m_stack->currentWidget()));
     }
+    if (isSplitViewActive() && m_splitWidget)
+        addZone(firstFocusable(m_splitWidget));
+    if (isAiCopilotVisible() && m_aiCopilot)
+        addZone(firstFocusable(m_aiCopilot));
     if (m_log->isVisibleTo(this))
         addZone(m_log->view());
     addZone(m_status->logToggle());
@@ -1171,9 +1187,13 @@ void MainWindow::cycleFocus()
     for (int i = 0; i < zones.size() && focused; ++i) {
         QWidget *zone = zones.at(i);
         const bool isPageZone = pageRoot && pageRoot->isAncestorOf(zone);
+        const bool isSplitZone = m_splitWidget && m_splitWidget->isAncestorOf(zone);
+        const bool isAiZone = m_aiCopilot && m_aiCopilot->isAncestorOf(zone);
         const bool inside = focused == zone
-            || (isPageZone ? pageRoot->isAncestorOf(focused) || focused == pageRoot
-                           : zone->isAncestorOf(focused));
+            || (isPageZone ? (pageRoot->isAncestorOf(focused) || focused == pageRoot)
+            : isSplitZone ? (m_splitWidget->isAncestorOf(focused) || focused == m_splitWidget)
+            : isAiZone ? (m_aiCopilot->isAncestorOf(focused) || focused == m_aiCopilot)
+                       : zone->isAncestorOf(focused));
         if (inside) {
             current = i;
             break;
@@ -1239,6 +1259,28 @@ bool MainWindow::isToolHubVisible() const
     return m_bodyStack && m_bodyStack->currentWidget() == m_hubView;
 }
 
+void MainWindow::refreshActionIcons()
+{
+    const Theme &theme = Theme::workbench();
+    auto setBtnIcon = [&](QAbstractButton *btn, const QString &key) {
+        if (btn)
+            btn->setIcon(IconFactory::icon(key, theme.primary, theme.primary,
+                                           theme.disabledText, theme.accent));
+    };
+    setBtnIcon(m_quickSearchBtn, QStringLiteral("search"));
+    setBtnIcon(m_topSplitBtn, QStringLiteral("compare"));
+    setBtnIcon(m_topThemeBtn, QStringLiteral("overview"));
+    setBtnIcon(m_topLogBtn, QStringLiteral("log"));
+    setBtnIcon(m_topHelpBtn, QStringLiteral("help"));
+    setBtnIcon(m_topExitBtn, QStringLiteral("exit"));
+    setBtnIcon(m_hubBtn, QStringLiteral("hub"));
+    if (m_topAiBtn) {
+        m_topAiBtn->setIcon(IconFactory::icon(QStringLiteral("ai"), QColor(0xff, 0xff, 0xff),
+                                              QColor(0xff, 0xff, 0xff), theme.disabledText,
+                                              QColor(0x38, 0xbd, 0xf8)));
+    }
+}
+
 void MainWindow::setAppearance(ThemeMode mode, UiDensity density)
 {
     m_themeMode = mode;
@@ -1256,8 +1298,15 @@ void MainWindow::setAppearance(ThemeMode mode, UiDensity density)
         m_topThemeBtn->setChecked(mode == ThemeMode::Dark);
         m_topThemeBtn->setText(mode == ThemeMode::Dark ? QStringLiteral("浅色") : QStringLiteral("深色"));
     }
+    refreshActionIcons();
     if (m_rail)
         m_rail->viewport()->update();
+    if (m_log)
+        m_log->refreshTheme();
+    if (m_hubView)
+        m_hubView->refreshTheme();
+    if (m_host)
+        m_host->notifyThemeChanged();
     if (m_aiCopilot)
         m_aiCopilot->refreshTheme();
     syncOpenToolTabs();
@@ -1268,7 +1317,15 @@ void MainWindow::setAiCopilotVisible(bool visible)
 {
     if (!m_aiCopilot)
         return;
+    const bool wasHidden = m_aiCopilot->isHidden();
+    if (visible && isSplitViewActive() && !isSidebarCollapsed() && width() < 1260)
+        setSidebarCollapsed(true);
     m_aiCopilot->setVisible(visible);
+    if (visible && wasHidden && m_aiSplitter) {
+        const int totalW = qMax(m_aiSplitter->width(), width() - (m_sidebar ? m_sidebar->width() : 0));
+        const int aiW = qBound(320, totalW * 32 / 100, 380);
+        m_aiSplitter->setSizes({qMax(420, totalW - aiW), aiW});
+    }
     if (m_topAiBtn) {
         const QSignalBlocker blocker(m_topAiBtn);
         m_topAiBtn->setChecked(visible);

@@ -48,6 +48,7 @@ public:
     virtual void activated() {}
     virtual void pageActivated(const QString &pageId) { (void)pageId; }
     virtual void deactivated() {}
+    virtual void themeChanged() {}
     virtual bool handleIntent(const ToolIntent &intent) { (void)intent; return false; }
     virtual void shutdown() {}
 };

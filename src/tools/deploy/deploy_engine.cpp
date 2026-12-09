@@ -2711,6 +2711,7 @@ struct BatchTemplateOptions
     QString conflict = QStringLiteral("overwrite"); // replace_all / continue / overwrite
     QString pos = QStringLiteral("bottom");         // top / before / replace_before / bottom
     QString anchor;                                 // 指定锚点节名（如 server）
+    QString scopeSection;                           // section=节名：限定 replace_keys 仅在指定 [Section] 内替换
 };
 
 BatchTemplateOptions parseBatchTemplateOptions(const QString &sectionOptions)
@@ -2762,6 +2763,11 @@ BatchTemplateOptions parseBatchTemplateOptions(const QString &sectionOptions)
             if (a.startsWith(QLatin1Char('[')) && a.endsWith(QLatin1Char(']')) && a.size() >= 2)
                 a = a.mid(1, a.size() - 2).trimmed();
             opt.anchor = a;
+        } else if (k == QStringLiteral("section") || k == QStringLiteral("in_section")) {
+            QString sec = vRaw;
+            if (sec.startsWith(QLatin1Char('[')) && sec.endsWith(QLatin1Char(']')) && sec.size() >= 2)
+                sec = sec.mid(1, sec.size() - 2).trimmed();
+            opt.scopeSection = sec;
         }
     }
     return opt;
@@ -3037,6 +3043,7 @@ bool applyBatchTemplateToLines(QStringList *lines,
     }
 
     // 1.5 原位整组替换已有同名键行（如空白/TAB 或 = 分隔的多行 name tom / name jam / name tim）
+    //     若显式指定 section=某节（或非 before 锚点 / 模板首行自带静态 [Section]），则严格限定在该节范围内替换，不误伤其他节同名键。
     if (opt.replaceKeys) {
         auto extractLeadingKey = [](const QString &line) -> QString {
             const QString t = line.trimmed();
@@ -3050,6 +3057,34 @@ bool applyBatchTemplateToLines(QStringList *lines,
             return t.left(end);
         };
 
+        QString targetSection = opt.scopeSection.trimmed();
+        if (targetSection.isEmpty() && !opt.anchor.isEmpty()
+            && opt.pos != QStringLiteral("before") && opt.pos != QStringLiteral("replace_before")) {
+            targetSection = opt.anchor.trimmed();
+        }
+
+        // 检查模板首行是否自带唯一静态 [Section] 头
+        QString tplHeaderSection;
+        {
+            QString normTpl = templateText;
+            normTpl.replace(QStringLiteral("\\n"), QStringLiteral("\n"));
+            normTpl.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+            for (const QString &rawLn : normTpl.split(QLatin1Char('\n'))) {
+                const QString t = rawLn.trimmed();
+                if (t.isEmpty())
+                    continue;
+                QString sec;
+                if (parseIniSectionHeader(t, &sec)
+                    && !sec.contains(QStringLiteral("{ITEM}"))
+                    && !sec.contains(QStringLiteral("{COL"))) {
+                    tplHeaderSection = sec;
+                }
+                break;
+            }
+        }
+        if (targetSection.isEmpty() && !tplHeaderSection.isEmpty())
+            targetSection = tplHeaderSection;
+
         QStringList generatedLines;
         QSet<QString> targetKeys;
         for (int idx = 0; idx < items.size(); ++idx) {
@@ -3057,13 +3092,67 @@ bool applyBatchTemplateToLines(QStringList *lines,
             const QString expanded = expandBatchTemplateItemText(templateText, seq, items.at(idx));
             const QStringList blockLines = expanded.split(QLatin1Char('\n'));
             for (const QString &bl : blockLines) {
-                if (bl.trimmed().isEmpty() && blockLines.size() > 1)
+                const QString trimmed = bl.trimmed();
+                if (trimmed.isEmpty() && blockLines.size() > 1)
                     continue;
+                QString sec;
+                if (!targetSection.isEmpty() && parseIniSectionHeader(trimmed, &sec)
+                    && sec.compare(targetSection, Qt::CaseInsensitive) == 0) {
+                    // 按节范围替换时忽略每轮重复展开的同名 [Section] 头
+                    continue;
+                }
                 generatedLines.append(bl);
                 const QString lk = extractLeadingKey(bl);
                 if (!lk.isEmpty())
                     targetKeys.insert(lk);
             }
+        }
+
+        if (!targetSection.isEmpty()) {
+            const int secHeaderIdx = findSectionHeaderLine(*lines, targetSection);
+            if (secHeaderIdx >= 0) {
+                int secEndIdx = lines->size();
+                for (int i = secHeaderIdx + 1; i < lines->size(); ++i) {
+                    QString nextSec;
+                    if (parseIniSectionHeader(lines->at(i).trimmed(), &nextSec)) {
+                        secEndIdx = i;
+                        break;
+                    }
+                }
+                int firstMatchIdx = -1;
+                QStringList keptSectionBody;
+                for (int i = secHeaderIdx + 1; i < secEndIdx; ++i) {
+                    const QString lk = extractLeadingKey(lines->at(i));
+                    if (!lk.isEmpty() && targetKeys.contains(lk)) {
+                        if (firstMatchIdx < 0)
+                            firstMatchIdx = secHeaderIdx + 1 + keptSectionBody.size();
+                        continue;
+                    }
+                    keptSectionBody.append(lines->at(i));
+                }
+                // 用过滤后的节体替换原 [secHeaderIdx + 1, secEndIdx)
+                lines->erase(lines->begin() + secHeaderIdx + 1, lines->begin() + secEndIdx);
+                for (int i = 0; i < keptSectionBody.size(); ++i)
+                    lines->insert(secHeaderIdx + 1 + i, keptSectionBody.at(i));
+
+                int insertAt = firstMatchIdx;
+                if (insertAt < 0) {
+                    insertAt = secHeaderIdx + 1 + keptSectionBody.size();
+                    while (insertAt > secHeaderIdx + 1 && lines->at(insertAt - 1).trimmed().isEmpty())
+                        --insertAt;
+                }
+                for (int i = 0; i < generatedLines.size(); ++i)
+                    lines->insert(insertAt + i, generatedLines.at(i));
+            } else {
+                if (!lines->isEmpty() && !lines->last().trimmed().isEmpty())
+                    lines->append(QString());
+                lines->append(QStringLiteral("[%1]").arg(targetSection));
+                for (const QString &gl : generatedLines)
+                    lines->append(gl);
+            }
+            if (outAppliedOps)
+                *outAppliedOps = generatedLines.size();
+            return true;
         }
 
         int firstMatchIdx = -1;

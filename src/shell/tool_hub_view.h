@@ -28,6 +28,7 @@ public:
     void selectCategory(const QString &category);
     void setSearchText(const QString &text);
     void focusSearch();
+    void refreshTheme();
 
     int categoryCount() const;
     int visibleCardCount() const { return m_visibleIndices.size(); }

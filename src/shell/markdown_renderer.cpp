@@ -24,7 +24,8 @@ QString MarkdownRenderer::toBodyHtml(const QString &markdown)
 
     QByteArray htmlOut;
     htmlOut.reserve(utf8.size() * 2);
-    const unsigned parserFlags = MD_DIALECT_GITHUB | MD_FLAG_STRIKETHROUGH | MD_FLAG_TABLES | MD_FLAG_TASKLISTS;
+    const unsigned parserFlags = MD_DIALECT_GITHUB | MD_FLAG_STRIKETHROUGH | MD_FLAG_TABLES
+                               | MD_FLAG_TASKLISTS | MD_FLAG_NOHTML;
     const int rc = md_html(utf8.constData(), static_cast<MD_SIZE>(utf8.size()),
                            &mdHtmlChunkCallback, &htmlOut, parserFlags, 0);
     if (rc != 0)

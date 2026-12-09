@@ -3,6 +3,7 @@
 set -euo pipefail
 
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy
+sed -i 's|http://repo.openeuler.org|https://mirrors.tuna.tsinghua.edu.cn/openeuler|g' /etc/yum.repos.d/*.repo 2>/dev/null || true
 dnf install -y -q gcc-c++ cmake make qt5-qtbase-devel qt5-qtsvg-devel fcitx-qt5 binutils tar gzip procps-ng
 
 rm -rf /tmp/tw_src && cp -a /src /tmp/tw_src

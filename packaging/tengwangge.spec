@@ -16,8 +16,9 @@ Requires:       qt5-qtbase >= 5.15
 Requires:       qt5-qtbase-gui >= 5.15
 
 %description
-面向麒麟 KylinSec / openEuler 桌面的“外壳 + 多工具模块”可扩展工具箱平台，
-提供统一两层导航、浅色工业工作台主题、RAII 导航锁、多线程任务运行器与滚动消息日志。
+面向麒麟 KylinSec / openEuler 桌面的 AI 次世代“外壳 + 多工具模块”可扩展工具箱平台（v2.0），
+融合 MD4C、QSourceHighliter 与 QtWaitingSpinner 开源组件及 Qt5::Network 流式通信，
+提供 Obsidian Aurora / Frosted Daylight 双科技主题、双引擎 AI 运维副驾、左右双栏分屏与 10 大内置运维工具。
 
 %prep
 %autosetup -n %{name}-%{version}

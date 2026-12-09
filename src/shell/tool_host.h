@@ -51,6 +51,7 @@ public:
     void activateSecondary(int index);
     void deactivateSecondary(int index);
     bool dispatchIntent(int index, const ToolIntent &intent);
+    void notifyThemeChanged();
 
     void shutdown();
 
