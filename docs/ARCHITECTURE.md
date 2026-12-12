@@ -25,7 +25,7 @@
 │ src/core           只依赖 Qt Core（静态库 tengwangge_core）      │
 │   AppInfo  ToolInfo/PageInfo  DataPaths  LogBuffer  LogFileSink  │
 │   ShellConfig  StatusBoard  NavigationGate  TaskRunner           │
-│   PlatformServices / ToolServices                                │
+│   ProcessEnv (宿主机子进程环境隔离)  PlatformServices/ToolServices│
 └────────────────────────────────────────────────────────────────┘
 ```
 
@@ -53,6 +53,7 @@ public:
     virtual void pageActivated(const QString &pageId) { (void)pageId; }
     virtual void deactivated() {}
     virtual void themeChanged() {}
+    virtual QString aiContextSummary() const { return {}; }
     virtual bool handleIntent(const ToolIntent &intent) { (void)intent; return false; }
     virtual void shutdown() {}
 };
@@ -65,8 +66,9 @@ public:
 | `createPages()` | 工具**第一次被选中**时调用一次 | 返回的页面所有权移交外壳；页面清单非法（空、重复 id、空指针）= 该工具“不可用” |
 | `activated()` | 每次被切换为当前工具 | 重复选择同一工具不会重复通知 |
 | `deactivated()` | 切换到别的工具时 | 与 `activated()` 成对 |
-| `themeChanged()` | 全局切换深/浅色主题或密度时 | 对已建页的就绪工具广播，用于刷新语法高亮、富文本着色等 |
-| `shutdown()` | 窗口销毁前，每个就绪工具一次 | 停止计时器、释放锁；`ToolHost::shutdown()` 幂等 |
+| `themeChanged()` | 全局切换深/浅色主题或密度时 | 对已建页的就绪工具广播，用于刷新语法高亮、差异着色、自绘流程图与行号栏等 |
+| `aiContextSummary()` | AI 副驾发起诊断/流式问答时 | 返回当前工具脱敏后的实时业务上下文摘要（不超过 ~1500 字，严禁包含密码/密钥/Token） |
+| `shutdown()` | 窗口销毁前，每个就绪工具一次 | 停止计时器、自动保存挂起编辑、释放锁；`ToolHost::shutdown()` 幂等 |
 
 要点：
 
@@ -131,8 +133,9 @@ public:
 - **零依赖 SVG 矢量图标引擎**：`IconFactory` 基于 `Qt5::Core` 内置 `QXmlStreamReader` 直接渲染 `src/shell/resources/icons/*.svg`，支持双色/多语义动态着色与高分屏缓存，新增工具只需放入 `.svg` 资源即可。
 - 所有颜色和字体集中在 `Theme` 结构体。QSS 里用两个 `@` 夹住名字的占位符，加载时展开，
   所以 QSS 和 C++ 绘制代码读的是同一份数值。
-- 顶部模块栏单元由自定义 delegate 绘制（`30×30` 精细双色/多色矢量图标、居中标题、柔和浅冰蓝圆角选中框、焦点虚线框、“不可用”红标），因为 QSS 无法表达这些组合状态。
-- 图标由 `IconFactory` 在 `32×32` 坐标系下用 `QPainter` 现画（覆盖模块大图标与 `16×16` 按钮彩色小图标），没有任何外部图片资源，也不引入第三方商业素材。
+- 左侧可折叠导航栏单元由自定义 delegate 绘制（`18×18` 语义着色矢量图标、展开态中文标题 + 置顶星标 / 折叠态极窄图标、青紫渐变光晕选中胶囊、左侧 `3px` 霓虹指示条、焦点虚线框与“不可用”红标），因为 QSS 无法表达这些组合状态。
+- 图标由 `IconFactory` 基于内置 SVG 矢量资源与 `QPainter` 现画（覆盖模块图标与 `16×16` 按钮语义小图标），没有外部商业位图素材；**严禁在界面文本中使用彩色位图 Emoji**（防止麒麟 ARM64 FreeType `render glyph failed err=13` 告警）。
+- **平台部署引擎模块化分层（`src/tools/deploy/`）**：拆分为 `deploy_shell_fs.cpp`（提权执行、安全归档与属性拷贝）、`deploy_sql_ops.cpp`（达梦/金仓/SQLite/自定义 CLI 数据库执行）、`deploy_config_ops.cpp`（INI/KV/Hosts/XML/批量模板配置改写）、`deploy_plan_io.cpp`（方案 JSON/总表 CSV 与树展平）、`deploy_verify.cpp`（预检、覆盖推演 MD5 与跨文件一致性校验）与 `deploy_engine.cpp`（`executeStep`/`rollbackStep` 编排）6 个高内聚单元，内部跨文件接口收口于 `deploy_engine_internal.h`。
 - 工具页面不需要私有样式：通过 `src/shell/page_chrome.h`（`ui::makeSplitter`、`ui::makeActionButton`、`ui::configureDataTable`）和 `role` 属性即可构建统一外观（见 `docs/ADDING_A_TOOL.md`）。
 - 资源放在静态库里，链接器可能丢掉未引用的 qrc 目标文件，所以 `Theme::styleSheet()` 显式
   `Q_INIT_RESOURCE`。测试 `theme_stylesheetIsFullyExpanded` 守住这一点。
@@ -156,8 +159,8 @@ public:
 
 选中态和焦点态是两个独立的视觉信号，可以同时出现：
 
-- 当前工具：顶部模块栏浅冰蓝圆角底框 + 细蓝边 + 加粗深色标题；焦点在模块栏时叠加虚线焦点框；不可用工具置灰并右上角标“不可用”，不伪装成激活态。
-- 当前页面：紧凑二层页签条白底上浮 + 钢蓝色顶边与粗体文字；页面条获得焦点时底边呈暖橙色高亮。
+- 当前工具：左侧导航栏青紫渐变光晕胶囊 + 左侧 `3px` 霓虹光条与加粗高亮标题；焦点在导航栏时叠加虚线焦点框；不可用工具置灰并标“不可用”，不伪装成激活态。
+- 当前页面：紧凑二层页签条高亮底框 + 主题色顶边与粗体文字；页面条获得焦点时底边呈高对比度强调线。
 - 后台任务运行中：对应工具的左侧栏项与顶部标签显示琥珀色运行态徽章（`●`）且其自身页面条置灰保护，其他工具与分屏工作区保持完全可用。
 
 这些全部由外壳实现，工具加得再多也不需要每个工具重复处理。
@@ -169,10 +172,11 @@ public:
 
 - 数据根目录：`$TENGWANGGE_DATA_DIR`，否则 `~/.local/share/TengWangge`（Qt 的
   `GenericDataLocation` + 产品目录名）。目录名只在 `AppInfo::dataDirName()` 定义一次。
-- 根目录拒绝为空、`/` 或 `/bin /boot /dev /etc /lib /lib32 /lib64 /proc /sbin /sys /usr`
-  及其子目录；启动时检查，失败则报错退出，不会回退到别处。
-- 新建的根目录权限为 `0700`；`shell.ini`、`scripts.json`、`ai_copilot.ini` 与滚动日志均为 `0600` 属主读写权限。
-- AI 副驾仅将非敏感的引擎模式、API 地址与模型名称写入 `ai_copilot.ini`；**API Key 仅驻留内存会话或读取环境变量 `TENGWANGGE_AI_API_KEY`，绝不落盘到配置或日志**；`MarkdownRenderer` 强制开启 `MD_FLAG_NOHTML` 阻断原始 HTML 注入。
+- 根目录拒绝为空、`/`、精确 `/root` 或 `/bin /boot /dev /etc /lib /lib32 /lib64 /proc /sbin /sys /usr` 及其子目录（放行 `/root/.local/share/TengWangge` 以支持麒麟 `root` 管理员直启）；启动时检查，失败则报错退出，不会回退到别处。
+- 新建的根目录权限为 `0700`；`shell.ini`（含分屏与 AI 副驾展开状态）、`scripts.json`、`history.json`、`ai_copilot.ini` 与滚动日志均为 `0600` 属主读写权限。
+- 宿主机子进程环境隔离：`TengWangge.sh` 在覆盖 `LD_LIBRARY_PATH` 前备份 `TW_ORIG_LD_LIBRARY_PATH` 等原始环境变量；所有工具拉起外部系统工具（`gdb`/`tar`/`unzip`/`python3`/`disql` 等）均通过 `tw::cleanHostProcessEnvironment()` 恢复宿主机环境，避免便携包 Qt5 运行库污染子进程。
+- AI 副驾仅将非敏感的引擎模式、API 地址与模型名称写入 `ai_copilot.ini`；**API Key 仅驻留内存会话或读取环境变量 `TENGWANGGE_AI_API_KEY`，绝不落盘到配置或日志**；`MarkdownRenderer` 强制开启 `MD_FLAG_NOHTML` 阻断原始 HTML 注入；所有 7 大业务/诊断工具的 `aiContextSummary()` 均自动脱敏密码/密钥/Token 字段。
+- 平台部署提权与归档安全：`runShellAsUser()` 使用认证哨兵彻底阻断 `su` 命令失败后回退 `sudo` 二次执行；自定义 DB CLI 通过 `$DB_PASSWORD` 环境变量透传密码并对输出脱敏（不出现在 `/bin/sh -c` 参数中）；`.tar` 与 `.zip` 解压前均执行对称符号链接 Zip-Slip 越界逃逸校验。
 - 自定义脚本子进程置于独立 Unix 进程组（`setpgid`），停止或超时按进程组整树回收，且单次流式捕获设有 `512 KB` / `4000` 行上限防止异常脚本拖垮 GUI。
 - 平台不读取、不写入任何其他产品（包括 platformToolNew）的路径；源码里没有密钥、令牌或
   部署凭据，也没有任何绝对路径依赖。

@@ -31,12 +31,13 @@
    - 极光首页改用真实 `/proc` 遥测起绘曲线，远程 SSH/X11 自动静态极光降耗，补齐 10 大模块配置清单与 12 项快捷键表并将 Bento 3×3 末位升级为「AI 运维副驾」直达入口；
    - 平台部署批量配置模板 `mode=replace_keys` 支持 `section=<节名>`（及模板自带静态 `[Section]` 头）按节作用域替换；补齐 `scripts/build_x86_64_bundle.sh` 统一打包脚本、`THIRD_PARTY_NOTICES.md` 与 `packaging/github-actions-ci.yml`；
    - **暗色主题全模块视觉修复与瘦身加固**：修复文件对比（行/字符差异高亮、三方合并冲突块、填充斜线）、平台部署（流程图节点/分组底色、配置 Diff 预览）及 `theme.qss` 中 `statSame`/`statDiff` 徽章在暗黑模式下的浅色残留并全量接入 `ITool::themeChanged()`；双架构打包脚本切换 Qt5 插件白名单，剔除冗余 `VirtualKeyboard`/`Wayland`/`QML`/`Quick`/`KF5` 依赖（`x86_64` 全量包由 `46 MB` 瘦身至 `38 MB`，`ARM64` 包瘦身至 `37 MB`），同时补齐 `TengWangge.sh` 对系统 `libQt5NetworkKS.so.5` 与 `ldd` 的防闪退校验；
-   - **防丢编辑、状态持久、安全与全工具 AI 上下文闭环**：自定义脚本切换列表项与窗口关闭自动保存未点保存的修改，持久化最近 30 条执行历史至 `history.json`（`0600`）；`ShellConfig` 新增分屏工具与 AI 副驾展开状态持久化；修复平台部署自定义 DB CLI 命令行模板明文密码暴露（改为环境变量 `"$DB_PASSWORD"` 展开 + 输出脱敏）并补齐 `.zip` 压缩包 `unzip -Z` / `unzip -p` 软链逃逸对称校验；为平台部署、崩溃分析、参数检查与文件对比四大核心模块补齐脱敏实时 `ITool::aiContextSummary()`，离线与在线 AI 副驾均可直接感知当前工作区上下文。
+   - **防丢编辑、状态持久、安全与全工具 AI 上下文闭环**：自定义脚本切换列表项与窗口关闭自动保存未点保存的修改，持久化最近 30 条执行历史至 `history.json`（`0600`）；`ShellConfig` 新增分屏工具与 AI 副驾展开状态持久化；修复平台部署自定义 DB CLI 命令行模板明文密码暴露（改为环境变量 `"$DB_PASSWORD"` 展开 + 输出脱敏）并补齐 `.zip` 压缩包 `unzip -Z` / `unzip -p` 软链逃逸对称校验；为平台部署、崩溃分析、参数检查、文件对比与筛选去重补齐脱敏实时 `ITool::aiContextSummary()`（至此 7/7 核心业务与诊断工具 100% 接入），并为参数检查接入 `themeChanged()` 实时重绘行号栏与高亮；
+   - **架构模块化重构与全文档对齐**：将 `6,922` 行 `deploy_engine.cpp` 无损拆分为 6 个高内聚子模块（`deploy_shell_fs` / `deploy_sql_ops` / `deploy_config_ops` / `deploy_plan_io` / `deploy_verify` / `deploy_engine` + `deploy_engine_internal.h`），提升增量并发编译效率与职责隔离度；同步更新全部 5 份项目文档至 `v2.0.0` 最新实态。
 
 ### `v2.0.0`（`feat/ai-nextgen-ui`）双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
-- `TengWangge-2.0.0-kylin-x86_64.tar.gz`（`38 MB`，SHA-256: `3f99ffa2a586e8a09594d9bdd8a7022211ae52af9caff3e1a199d765751755f5`）
-- `TengWangge-2.0.0-kylin-x86_64-lite.tar.gz`（`1.3 MB`，SHA-256: `701852618e6552b140b0cf9ec6dd7ab28c7033ec60da3829cd51854cd1a5eaac`）
-- `TengWangge-2.0.0-kylin-aarch64.tar.gz`（`37 MB`，SHA-256: `a87b1171d082e707c396de4cd15b624ee3c285f8344c01974d04d4093368d96e`）
+- `TengWangge-2.0.0-kylin-x86_64.tar.gz`（`38 MB`，SHA-256: `fba00994da9626ac05afa782a75d8a129e6fe7a7d4d15b58a5d3513b2a505c4b`）
+- `TengWangge-2.0.0-kylin-x86_64-lite.tar.gz`（`1.3 MB`，SHA-256: `767ad089c47a872116c17b6898ec2954cac02c15a2eae37f51b47c71aac66302`）
+- `TengWangge-2.0.0-kylin-aarch64.tar.gz`（`37 MB`，SHA-256: `e2b88572d2ad325a8c78dfdead5eef96eb8411a2796cfed2523eb71074443dca`）
 
 ---
 

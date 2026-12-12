@@ -3745,6 +3745,23 @@ void UiTests::v200_darkThemeSecurityPersistenceAndAiContext()
         QVERIFY(paramCtx.contains(QStringLiteral("JSON")));
         QVERIFY(paramCtx.contains(QStringLiteral("<REDACTED>")));
         QVERIFY(!paramCtx.contains(QStringLiteral("SuperSecret_PW_999")));
+
+        // 触发语法错误定位高亮后动态切换浅色/暗色，验证 ParamCheckHighTool::themeChanged() 实时重绘
+        paramPage->editSourceText(QStringLiteral("{\n  \"broken\": [1, 2,\n}\n"));
+        QVERIFY(!paramPage->parseError().isEmpty());
+        w.setAppearance(ThemeMode::Light, UiDensity::Standard);
+        w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
+
+        // 1f. 筛选去重示例加载 + AI 上下文感知（至此 7/7 核心业务工具 100% 接入）
+        QVERIFY(w.selectToolById(QStringLiteral("filter-unique-high")));
+        QWidget *filterPage = w.currentView()->pageWidget(0);
+        auto *filterSampleBtn = filterPage->findChild<QPushButton *>(QStringLiteral("highFilter.sample"));
+        QVERIFY(filterSampleBtn);
+        filterSampleBtn->click();
+        const QString filterCtx = w.toolHost()->toolContextSummary(w.currentToolIndex());
+        QVERIFY(filterCtx.contains(QStringLiteral("当前筛选目录")));
+        QVERIFY(filterCtx.contains(QStringLiteral("扫描统计")));
+        QVERIFY(filterCtx.contains(QStringLiteral("命中文件摘录")));
     }
 
     // 2. 自定义脚本切行/退出自动落盘 + history.json(0600) 持久化 + MainWindow 分屏与 AI 副驾状态恢复

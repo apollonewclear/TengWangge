@@ -1663,4 +1663,62 @@ void HighFilterPage::revertSample()
     m_services.showStatus(StatusState::Info, QStringLiteral("已回退筛选去重示例"));
 }
 
+QString HighFilterPage::aiContextSummary() const
+{
+    const QString rootDir = !m_scannedRoot.isEmpty()
+        ? m_scannedRoot
+        : (m_directory ? m_directory->text().trimmed() : QString());
+    const int total = m_matched + m_unmatched;
+    const QVector<Term> terms = m_terms ? distillTerms(m_terms->toPlainText()) : QVector<Term>();
+    if (rootDir.isEmpty() && total == 0 && terms.isEmpty())
+        return {};
+
+    QStringList lines;
+    lines << QStringLiteral("当前筛选目录：%1").arg(rootDir.isEmpty() ? QStringLiteral("(未选择)") : rootDir);
+    if (!terms.isEmpty()) {
+        QStringList shownTerms;
+        const int cap = qMin(10, terms.size());
+        for (int i = 0; i < cap; ++i)
+            shownTerms << terms.at(i).shown;
+        lines << QStringLiteral("筛选名单（%1 项）：%2%3")
+                     .arg(terms.size())
+                     .arg(shownTerms.join(QStringLiteral("、")),
+                          terms.size() > cap ? QStringLiteral(" ...") : QString());
+    }
+    lines << QStringLiteral("扫描统计：总文件 %1 | 匹配 %2 | 不匹配 %3 | 扫描异常 %4（执行中=%5）")
+                 .arg(total)
+                 .arg(m_matched)
+                 .arg(m_unmatched)
+                 .arg(m_issueCount)
+                 .arg(m_busy ? QStringLiteral("是") : QStringLiteral("否"));
+
+    if (m_files && m_files->rowCount() > 0) {
+        int shown = 0;
+        for (int i = 0; i < m_files->rowCount() && shown < 8; ++i) {
+            const ListedFile *f = m_files->fileAt(i);
+            if (!f || !f->matched)
+                continue;
+            if (shown == 0)
+                lines << QStringLiteral("命中文件摘录：");
+            lines << QStringLiteral("  - %1（命中：%2）")
+                         .arg(f->relativePath, f->hits.join(QStringLiteral("、")));
+            ++shown;
+        }
+    }
+    if (m_issueModel && m_issueModel->rowCount() > 0) {
+        lines << QStringLiteral("扫描问题摘录：");
+        const int cap = qMin(4, m_issueModel->rowCount());
+        for (int i = 0; i < cap; ++i) {
+            const QString p = m_issueModel->data(m_issueModel->index(i, 0), Qt::DisplayRole).toString();
+            const QString r = m_issueModel->data(m_issueModel->index(i, 1), Qt::DisplayRole).toString();
+            lines << QStringLiteral("  - %1：%2").arg(p, r.left(120));
+        }
+    }
+
+    QString out = lines.join(QLatin1Char('\n'));
+    if (out.size() > 1450)
+        out = out.left(1447) + QStringLiteral("...");
+    return out;
+}
+
 } // namespace tw

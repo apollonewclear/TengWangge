@@ -12,9 +12,9 @@
 
 | 架构 | 产物文件名 | 体积参考 | 适用场景 |
 | --- | --- | --- | --- |
-| **x86_64 便携全量版** | `TengWangge-<ver>-kylin-x86_64.tar.gz` | ~31 MB | 任意同架构 Linux / 麒麟 x86_64（优先用系统 Qt5，缺失时自动回退包内 Qt5；内置 `fcitx-qt5` 中文输入法插件与 `share/showcase` 语音导览页） |
-| **x86_64 轻量版** | `TengWangge-<ver>-kylin-x86_64-lite.tar.gz` | ~738 KB | 已预装同版本系统 Qt5（`libQt5*KS.so.5`）的 KylinSec 3.5 x86_64 桌面机 |
-| **ARM64 便携全量版** | `TengWangge-<ver>-kylin-aarch64.tar.gz` | ~38 MB | 麒麟 ARM64（`ky3_5.aarch64` / `openEuler 22.03` 及 `glibc >= 2.34` 的 ARM64 桌面机，内置 Qt 5.15、`xcb`、`fcitx-qt5` 插件与 `share/showcase` 语音导览页） |
+| **x86_64 便携全量版** | `TengWangge-<ver>-kylin-x86_64.tar.gz` | ~38 MB | 任意同架构 Linux / 麒麟 x86_64（按插件白名单精简剔除 `QML`/`Quick`/`VirtualKeyboard`/`Wayland`/`KF5`；优先用系统 Qt5 且核验 `libQt5NetworkKS.so.5` + `ldd` 零缺失，否则自动回退包内 Qt5；内置 `fcitx-qt5` 中文输入法插件与 `share/showcase` 语音导览页） |
+| **x86_64 轻量版** | `TengWangge-<ver>-kylin-x86_64-lite.tar.gz` | ~1.3 MB | 已预装同版本系统 Qt5（含 `libQt5WidgetsKS.so.5` 与 `libQt5NetworkKS.so.5`）的 KylinSec 3.5 x86_64 桌面机 |
+| **ARM64 便携全量版** | `TengWangge-<ver>-kylin-aarch64.tar.gz` | ~37 MB | 麒麟 ARM64（`ky3_5.aarch64` / `openEuler 22.03` 及 `glibc >= 2.34` 的 ARM64 桌面机，内置 Qt 5.15、`xcb`、`fcitx-qt5` 插件与 `share/showcase` 语音导览页） |
 
 每个 `.tar.gz` 均附带同名 `.sha256` 校验文件，供现场传输后核验完整性。
 
@@ -44,11 +44,11 @@ TengWangge-<ver>-kylin-<arch>/
 
 ```bash
 # 1. 校验完整性（可选）
-sha256sum -c TengWangge-1.1.1-kylin-<arch>.tar.gz.sha256
+sha256sum -c TengWangge-2.0.0-kylin-<arch>.tar.gz.sha256
 
 # 2. 解压到任意用户目录（无需 root）
-tar -xzf TengWangge-1.1.1-kylin-<arch>.tar.gz
-cd TengWangge-1.1.1-kylin-<arch>
+tar -xzf TengWangge-2.0.0-kylin-<arch>.tar.gz
+cd TengWangge-2.0.0-kylin-<arch>
 
 # 3. 直接启动
 ./TengWangge.sh
@@ -70,10 +70,9 @@ cd TengWangge-1.1.1-kylin-<arch>
 ### 4.1 麒麟 `x86_64` 构建与验证
 - **构建环境**：麒麟 KylinSec OS 3.5 x86_64（GCC 10.3.1 / CMake 3.22 / Qt 5.15.2）。
 - **步骤**：
-  1. `cmake --preset release && cmake --build --preset release -j"$(nproc)"`
-  2. `QT_QPA_PLATFORM=offscreen ctest --preset release --output-on-failure`（`core_tests`、`core_layering`、`ui_tests` 全部通过）
-  3. 打包 `TengWangge-<ver>-kylin-x86_64.tar.gz` 与 `-lite.tar.gz`，生成 `.sha256`
-  4. 洁净目录分别验证默认系统 Qt5 模式与 `TENGWANGGE_USE_BUNDLED_QT=1` 兜底模式
+  1. 一键编译（`-Werror`）、执行全量 6/6 CTest 并按插件白名单打包全量版与轻量版：`bash scripts/build_x86_64_bundle.sh /home/nusp/TengWangge_release`
+  2. 校验产物内零源码、零 `Quick`/`Qml`/`VirtualKeyboard`/`Wayland`/`KF5` 冗余库、保留 `libfcitxplatforminputcontextplugin.so` 与 `0 missing libs`
+  3. 洁净目录分别验证默认系统 Qt5 模式与 `TENGWANGGE_USE_BUNDLED_QT=1` 兜底模式
 
 ### 4.2 麒麟 `aarch64`（ARM64）构建与验证
 - **构建环境**：Apple Silicon Mac 上的轻量 `colima` + `docker` 运行 `openeuler/openeuler:22.03-lts`（`--platform linux/arm64`，`glibc 2.34` / GCC 10.3.1 / Qt 5.15.2，与 `ky3_5.aarch64` ABI 同源）。
@@ -94,6 +93,6 @@ cd TengWangge-1.1.1-kylin-<arch>
 
 | 产物 | 架构 | SHA-256 | 验证状态 |
 | --- | --- | --- | --- |
-| `TengWangge-2.0.0-kylin-x86_64.tar.gz` | x86_64（全量，37 MB） | `7df5ba519dfcdede1922cb8a35b5ed20ef2319be9131c3c0f4e6754db56bd3c4` | KylinSec 3.5 + MD4C/QSourceHighliter/QtWaitingSpinner + AI 态势中枢 & AI 运维副驾 + 6/6 CTest 通过 |
-| `TengWangge-2.0.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量，1.3 MB） | `52b0f517aafdb5992ad47b7f557a609382759d819aa80b5a701a8a35f444f6ac` | KylinSec 3.5 系统 Qt5 实测通过 |
-| `TengWangge-2.0.0-kylin-aarch64.tar.gz` | ARM64（全量，42 MB） | `7e71f1b0466a3f0b1660503403f8f33e636a70e753c16e299fc7763ed20a44e8` | openEuler 22.03 ARM64 + `fcitx-qt5` + `Qt5::Network/Svg` + 0 missing libs 通过 |
+| `TengWangge-2.0.0-kylin-x86_64.tar.gz` | x86_64（全量，38 MB） | `fba00994da9626ac05afa782a75d8a129e6fe7a7d4d15b58a5d3513b2a505c4b` | KylinSec 3.5 + 白名单瘦身零冗余库 + 模块化部署引擎 + 7/7 业务工具 AI 上下文 + 6/6 CTest 通过 |
+| `TengWangge-2.0.0-kylin-x86_64-lite.tar.gz` | x86_64（轻量，1.3 MB） | `767ad089c47a872116c17b6898ec2954cac02c15a2eae37f51b47c71aac66302` | KylinSec 3.5 系统 Qt5 实测通过 |
+| `TengWangge-2.0.0-kylin-aarch64.tar.gz` | ARM64（全量，37 MB） | `e2b88572d2ad325a8c78dfdead5eef96eb8411a2796cfed2523eb71074443dca` | openEuler 22.03 ARM64 + `fcitx-qt5` + 白名单瘦身零冗余库 + 0 missing libs 通过 |

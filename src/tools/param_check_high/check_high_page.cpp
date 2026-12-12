@@ -1430,6 +1430,20 @@ void HighCheckPage::revertSample()
     m_services.showStatus(StatusState::Info, QStringLiteral("已回退参数检查示例"));
 }
 
+void HighCheckPage::refreshTheme()
+{
+    if (!m_source)
+        return;
+    if (!m_error.isEmpty() && m_errorLine > 0)
+        markLine(m_errorLine, m_errorColumn);
+    else if (!m_source->extraSelections().isEmpty())
+        focusSourceLine(m_source->textCursor().blockNumber() + 1, m_source->textCursor().positionInBlock() + 1);
+    m_source->viewport()->update();
+    for (QWidget *child : m_source->findChildren<QWidget *>())
+        child->update();
+    m_source->update();
+}
+
 QString HighCheckPage::aiContextSummary() const
 {
     const QString src = sourceText();

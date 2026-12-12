@@ -50,6 +50,7 @@ public:
     bool hasNode(const QStringList &path) const;
     QString nodeText(const QStringList &path) const;
     bool setNodeText(const QStringList &path, const QString &value);
+    void refreshTheme();
     QString aiContextSummary() const;
 
 protected:
