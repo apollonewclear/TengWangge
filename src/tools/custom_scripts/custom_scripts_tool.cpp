@@ -53,6 +53,11 @@ void CustomScriptsTool::themeChanged()
         m_page->refreshSyntaxTheme();
 }
 
+QString CustomScriptsTool::aiContextSummary() const
+{
+    return m_page ? m_page->aiContextSummary() : QString();
+}
+
 bool CustomScriptsTool::handleIntent(const ToolIntent &intent)
 {
     if (!m_page)

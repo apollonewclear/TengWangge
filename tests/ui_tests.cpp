@@ -3590,6 +3590,53 @@ void UiTests::aiNextGen_hardeningThemeProcessGroupTimeoutAndLayout()
         QCOMPARE(csPage->lastRunStatus(), QStringLiteral("已取消"));
         QTRY_VERIFY_WITH_TIMEOUT(::kill(static_cast<pid_t>(childPid), 0) != 0, 3000);
 #endif
+
+        // 4d. 自定义环境变量透传、敏感值脱敏、JSON 清单批量导入与报错一键 AI 上下文诊断闭环
+        CustomScriptItem envErrItem;
+        envErrItem.name = QStringLiteral("环境与AI诊断验证");
+        envErrItem.interpreter = QStringLiteral("bash");
+        envErrItem.envVars = QStringLiteral("TW_ENV_CHECK=kylin2026;API_SECRET=topsecret999");
+        envErrItem.scriptContent = QStringLiteral(
+            "echo \"env=$TW_ENV_CHECK\"\n"
+            "echo \"boom_stderr_marker_42\" >&2\n"
+            "exit 2\n");
+        csPage->addScript(envErrItem, true);
+
+        finSpy.clear();
+        QVERIFY(csPage->runCurrentScript());
+        QTRY_COMPARE_WITH_TIMEOUT(finSpy.count(), 1, 5000);
+        QCOMPARE(csPage->lastExitCode(), 2);
+        QVERIFY(csPage->currentOutputText().contains(QStringLiteral("env=kylin2026")));
+
+        const QString ctx = csPage->aiContextSummary();
+        QVERIFY(ctx.contains(QStringLiteral("TW_ENV_CHECK=kylin2026")));
+        QVERIFY(ctx.contains(QStringLiteral("API_SECRET=***")));
+        QVERIFY(!ctx.contains(QStringLiteral("topsecret999")));
+        QVERIFY(ctx.contains(QStringLiteral("boom_stderr_marker_42")));
+
+        // JSON 清单合并导入（不覆盖已有脚本，冲突 ID 自动重分配）
+        const QString jsonListPath = dir.filePath(QStringLiteral("team_scripts.json"));
+        {
+            QFile jf(jsonListPath);
+            QVERIFY(jf.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            jf.write(R"({"version":1,"scripts":[{"id":"dup-id","name":"团队巡检A","category":"团队共享","interpreter":"bash","scriptContent":"echo A\n"},{"id":"dup-id","name":"团队巡检B","category":"团队共享","interpreter":"python3","scriptContent":"print('B')\n"}]})");
+        }
+        const int beforeCount = csPage->scriptCount();
+        QString impErr;
+        QCOMPARE(csPage->importScriptsJsonFile(jsonListPath, &impErr), 2);
+        QCOMPARE(csPage->scriptCount(), beforeCount + 2);
+
+        // 报错后点击「✦ AI 诊断」，自动唤起 AI 副驾并携带实时上下文完成诊断
+        w.aiCopilotPanel()->setEngineConfig(AiCopilotPanel::EngineMode::OfflineExpert,
+                                            w.aiCopilotPanel()->apiEndpoint(),
+                                            w.aiCopilotPanel()->apiModel(), QString(), false);
+        QSignalSpy diagSpy(w.aiCopilotPanel(), &AiCopilotPanel::responseCompleted);
+        auto *diagBtn = csPage->findChild<QPushButton *>(QStringLiteral("customScripts.aiDiagnoseBtn"));
+        QVERIFY(diagBtn && diagBtn->isEnabled());
+        diagBtn->click();
+        QVERIFY(w.isAiCopilotVisible());
+        QTRY_COMPARE_WITH_TIMEOUT(diagSpy.count(), 1, 5000);
+        QVERIFY(!w.aiCopilotPanel()->latestExtractedCode().code.isEmpty());
     }
 }
 

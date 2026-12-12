@@ -7,6 +7,8 @@
 #include <QString>
 #include <QVector>
 
+#include <functional>
+
 class QLabel;
 class QLineEdit;
 class QNetworkAccessManager;
@@ -38,6 +40,8 @@ public:
     {
         QString role; // "user" / "assistant"
         QString markdown;
+        bool isGreeting = false;
+        mutable QString cachedHtml;
     };
 
     struct ExtractedCode
@@ -51,6 +55,7 @@ public:
     ~AiCopilotPanel() override;
 
     void setActiveToolContext(const QString &toolId, const QString &toolTitle);
+    void setContextProvider(std::function<QString()> provider);
     void submitPrompt(const QString &prompt);
     void stopGeneration();
     void refreshTheme();
@@ -75,7 +80,8 @@ signals:
 
 private:
     void buildUi();
-    void renderConversation();
+    void renderConversation(bool forceBottom = false);
+    void scheduleRender();
     void startOfflineResponse(const QString &prompt);
     void startOnlineResponse(const QString &prompt);
     void finishResponse();
@@ -89,6 +95,7 @@ private:
     QPointer<PlatformServices> m_platform;
     QString m_activeToolId;
     QString m_activeToolTitle = QStringLiteral("概览");
+    std::function<QString()> m_contextProvider;
 
     EngineMode m_engineMode = EngineMode::OfflineExpert;
     QString m_apiEndpoint = QStringLiteral("http://127.0.0.1:11434/v1/chat/completions");
@@ -103,6 +110,7 @@ private:
     QString m_streamTarget;
     int m_streamCursor = 0;
     QTimer *m_streamTimer = nullptr;
+    QTimer *m_renderTimer = nullptr;
     QTimer *m_networkTimeoutTimer = nullptr;
     int m_networkTimeoutMs = 20000;
     bool m_networkTimedOut = false;

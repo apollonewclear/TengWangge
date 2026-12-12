@@ -49,6 +49,7 @@ struct CustomScriptItem
     QString scriptPath;
     QString workingDir;
     QString defaultArgs;
+    QString envVars;
     int timeoutSec = 120;
 
     // 最近一次执行摘要（持久化以便下次打开直接看到结果）
@@ -90,12 +91,15 @@ public:
     int scriptCount() const { return m_items.size(); }
     int historyCount() const { return m_history.size(); }
     QString addScript(const CustomScriptItem &item, bool select = true);
+    int importScriptsJsonFile(const QString &path, QString *error = nullptr);
     bool selectScriptById(const QString &id);
     bool runCurrentScript();
     void stopCurrentScript();
     QString currentOutputText() const;
     QString lastRunStatus() const { return m_lastRunStatus; }
     int lastExitCode() const { return m_lastExitCode; }
+    QString aiContextSummary() const;
+    void diagnoseWithAi();
     void refreshSyntaxTheme();
 
 signals:
@@ -123,6 +127,7 @@ private:
     void duplicateCurrentScript();
     void deleteCurrentScript();
     void importScriptFile();
+    void importScriptsJson();
     void exportScriptsJson();
     void browseScriptFile();
     void browseWorkingDir();
@@ -191,6 +196,7 @@ private:
     QPushButton *m_revertSampleBtn = nullptr;
     QPushButton *m_dupBtn = nullptr;
     QPushButton *m_delBtn = nullptr;
+    QPushButton *m_importListBtn = nullptr;
     QPushButton *m_exportListBtn = nullptr;
 
     // 右侧动作栏与配置区
@@ -208,6 +214,7 @@ private:
     QSpinBox *m_timeoutSpin = nullptr;
     QLineEdit *m_descEdit = nullptr;
     QLineEdit *m_argsEdit = nullptr;
+    QLineEdit *m_envVarsEdit = nullptr;
     QLineEdit *m_workDirEdit = nullptr;
     QPushButton *m_browseWorkDirBtn = nullptr;
     QRadioButton *m_inlineRadio = nullptr;
@@ -226,6 +233,7 @@ private:
     QLabel *m_exitCodeLabel = nullptr;
     QLabel *m_elapsedLabel = nullptr;
     QComboBox *m_outputFilterCombo = nullptr;
+    QPushButton *m_aiDiagnoseBtn = nullptr;
     QPushButton *m_clearOutBtn = nullptr;
     QPushButton *m_copyOutBtn = nullptr;
     QPushButton *m_exportOutBtn = nullptr;

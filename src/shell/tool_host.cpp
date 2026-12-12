@@ -356,6 +356,23 @@ bool ToolHost::dispatchIntent(int index, const ToolIntent &intent)
     return false;
 }
 
+QString ToolHost::toolContextSummary(int index) const
+{
+    if (m_shutDown || !m_registry || index < 0 || index >= m_slots.size())
+        return {};
+    const Slot &slot = m_slots.at(index);
+    if (slot.state != State::Ready || !slot.pagesAttempted)
+        return {};
+    try {
+        QString summary = m_registry->at(index)->aiContextSummary().trimmed();
+        if (summary.size() > 3000)
+            summary = summary.left(3000) + QStringLiteral("\n...(上下文已截断)");
+        return summary;
+    } catch (...) {
+        return {};
+    }
+}
+
 void ToolHost::notifyThemeChanged()
 {
     if (m_shutDown || !m_registry)

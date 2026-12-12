@@ -1,5 +1,7 @@
 #include "tools/deploy/deploy_engine.h"
 
+#include "core/process_env.h"
+
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
@@ -105,6 +107,7 @@ bool runProcessWithCancel(const QString &program, const QStringList &args,
                           bool *wasCanceled, QString *error)
 {
     QProcess proc;
+    proc.setProcessEnvironment(tw::cleanHostProcessEnvironment());
     proc.start(program, args);
     if (!proc.waitForStarted(5000)) {
         if (error)
@@ -224,6 +227,12 @@ bool runSuViaPty(const QString &user, const QString &password, const QString &sh
 
         ::setenv("LC_ALL", "C", 1);
         ::setenv("LANG", "C", 1);
+        if (::getenv("TENGWANGGE_BUNDLED_APP_DIR")) {
+            ::unsetenv("LD_LIBRARY_PATH");
+            ::unsetenv("QT_PLUGIN_PATH");
+            ::unsetenv("QT_QPA_PLATFORM_PLUGIN_PATH");
+            ::unsetenv("TENGWANGGE_BUNDLED_APP_DIR");
+        }
         ::execlp("su", "su", userB.constData(), "-c", cmdB.constData(), static_cast<char *>(nullptr));
         _exit(127);
     }
@@ -381,6 +390,7 @@ bool runShellAsUser(const QString &user, const QString &password, const QString 
 
     // 仅当 su 认证本身未通过（命令未启动）时，回退尝试 sudo -S -k -p "" -u <user>
     QProcess proc;
+    proc.setProcessEnvironment(tw::cleanHostProcessEnvironment());
     proc.start(QStringLiteral("sudo"),
                {QStringLiteral("-S"), QStringLiteral("-k"), QStringLiteral("-p"), QString(),
                 QStringLiteral("-u"), user, QStringLiteral("--"),
@@ -1378,7 +1388,7 @@ QProcessEnvironment buildDbProcessEnv(const DbConnectionProfile &profile,
                                       const QString &clientPath,
                                       const QVector<PlanVariable> &planVars)
 {
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    QProcessEnvironment env = tw::cleanHostProcessEnvironment();
     const QString host = expandPlanVariables(profile.host, QString(), planVars);
     const QString db = expandPlanVariables(profile.database, QString(), planVars);
     const QString user = expandPlanVariables(profile.username, QString(), planVars);

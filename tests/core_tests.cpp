@@ -4,6 +4,7 @@
 #include "core/log_file_sink.h"
 #include "core/navigation_gate.h"
 #include "core/platform_services.h"
+#include "core/process_env.h"
 #include "core/shell_config.h"
 #include "core/status_board.h"
 #include "core/task_runner.h"
@@ -40,6 +41,7 @@ private slots:
     void dataPathsRelativeRootBecomesAbsolute();
     void standardPathsHonourOverrideVariable();
     void standardPathsDefaultIsIsolated();
+    void processEnvSanitizesBundledLibraryPath();
 
     void logBufferKeepsNewestEntries();
     void logBufferFiltersByTool();
@@ -150,9 +152,44 @@ void CoreTests::dataPathsRejectSystemRoots()
         QVERIFY(!error.isEmpty());
     }
     QVERIFY(!QFileInfo::exists(QStringLiteral("/usr/tools/welcome")));
+    QVERIFY(!DataPaths::rootProblem(QStringLiteral("/root")).isEmpty());
+    QVERIFY(DataPaths::rootProblem(QStringLiteral("/root/.local/share/TengWangge")).isEmpty());
     QVERIFY(DataPaths::rootProblem(QStringLiteral("/home/someone/.local/share/TengWangge")).isEmpty());
     QVERIFY(DataPaths::rootProblem(QStringLiteral("/tmp/tw")).isEmpty());
     QVERIFY(DataPaths::rootProblem(QStringLiteral("/usrlocal/x")).isEmpty());
+}
+
+void CoreTests::processEnvSanitizesBundledLibraryPath()
+{
+    const QByteArray prevLd = qgetenv("LD_LIBRARY_PATH");
+    const QByteArray prevPlugin = qgetenv("QT_PLUGIN_PATH");
+    const QByteArray prevBundled = qgetenv("TENGWANGGE_BUNDLED_APP_DIR");
+    const QByteArray prevOrigLd = qgetenv("TENGWANGGE_ORIG_LD_LIBRARY_PATH");
+    const QByteArray prevOrigPlugin = qgetenv("TENGWANGGE_ORIG_QT_PLUGIN_PATH");
+
+    qputenv("TENGWANGGE_BUNDLED_APP_DIR", "/opt/tw_bundle");
+    qputenv("TENGWANGGE_ORIG_LD_LIBRARY_PATH", "/usr/local/dm8/bin");
+    qputenv("LD_LIBRARY_PATH", "/opt/tw_bundle/lib:/usr/local/dm8/bin");
+    qputenv("TENGWANGGE_ORIG_QT_PLUGIN_PATH", "");
+    qputenv("QT_PLUGIN_PATH", "/opt/tw_bundle/plugins");
+
+    const QProcessEnvironment clean = tw::cleanHostProcessEnvironment();
+    QCOMPARE(clean.value(QStringLiteral("LD_LIBRARY_PATH")), QStringLiteral("/usr/local/dm8/bin"));
+    QVERIFY(!clean.contains(QStringLiteral("QT_PLUGIN_PATH")));
+    QVERIFY(!clean.contains(QStringLiteral("TENGWANGGE_BUNDLED_APP_DIR")));
+    QVERIFY(!clean.contains(QStringLiteral("TENGWANGGE_ORIG_LD_LIBRARY_PATH")));
+
+    auto restore = [](const char *k, const QByteArray &v) {
+        if (v.isNull())
+            qunsetenv(k);
+        else
+            qputenv(k, v);
+    };
+    restore("LD_LIBRARY_PATH", prevLd);
+    restore("QT_PLUGIN_PATH", prevPlugin);
+    restore("TENGWANGGE_BUNDLED_APP_DIR", prevBundled);
+    restore("TENGWANGGE_ORIG_LD_LIBRARY_PATH", prevOrigLd);
+    restore("TENGWANGGE_ORIG_QT_PLUGIN_PATH", prevOrigPlugin);
 }
 
 void CoreTests::dataPathsRejectSymlinkToSystemRoot()

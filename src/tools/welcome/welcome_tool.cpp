@@ -517,20 +517,24 @@ public:
 
         auto *chipRow = new QHBoxLayout;
         chipRow->setSpacing(6);
-        auto addChip = [&](const QString &label, const QString &prompt) {
+        auto addChip = [&](const QString &label, const QString &iconKey, const QString &prompt) {
             auto *btn = new QPushButton(label, this);
             btn->setProperty("role", QStringLiteral("aiChip"));
             btn->setCursor(Qt::PointingHandCursor);
+            const Theme &t = Theme::workbench();
+            btn->setIcon(IconFactory::icon(iconKey, t.primary, t.primary, t.disabledText, t.accent));
+            btn->setIconSize(QSize(13, 13));
             connect(btn, &QPushButton::clicked, this, [this, prompt]() { sendPrompt(prompt); });
             chipRow->addWidget(btn);
+            m_chips.append({btn, iconKey});
         };
-        addChip(QStringLiteral("⚡ 生成系统巡检脚本"),
+        addChip(QStringLiteral(" 生成系统巡检脚本"), QStringLiteral("script"),
                 QStringLiteral("请帮我生成一份麒麟操作系统 CPU/内存/磁盘/僵尸进程全量巡检 Bash 脚本"));
-        addChip(QStringLiteral("🔍 诊断 SIGSEGV 崩溃"),
+        addChip(QStringLiteral(" 诊断 SIGSEGV 崩溃"), QStringLiteral("core-analyze"),
                 QStringLiteral("帮我梳理 Linux C++ 服务发生 SIGSEGV 空指针崩溃的标准排障步骤与 gdb 脚本"));
-        addChip(QStringLiteral("🐍 Python 日志错误聚合"),
+        addChip(QStringLiteral(" Python 日志错误聚合"), QStringLiteral("log"),
                 QStringLiteral("请生成一段 Python3 脚本，按 ERROR/WARN 关键字统计目录下日志文件的错误分布并输出 JSON"));
-        addChip(QStringLiteral("🗄 达梦/金仓数据库体检"),
+        addChip(QStringLiteral(" 达梦/金仓数据库体检"), QStringLiteral("deploy"),
                 QStringLiteral("生成一份检查达梦 DM8 与金仓数据库服务端口、连接状态及表空间告警的运维脚本"));
         chipRow->addStretch(1);
         lay->addLayout(chipRow);
@@ -545,15 +549,23 @@ public:
         connect(askBtn, &QPushButton::clicked, this, triggerInput);
         connect(m_promptEdit, &QLineEdit::returnPressed, this, triggerInput);
 
-        auto *animTimer = new QTimer(this);
-        animTimer->setInterval(90);
-        connect(animTimer, &QTimer::timeout, this, [this]() {
-            if (isVisible()) {
-                m_phase += 0.14;
-                update();
-            }
-        });
-        animTimer->start();
+        // 远程 X11/SSH 会话或显式低动效模式下自动静态渲染极光，避免远程桌面无谓吃带宽/CPU
+        const QString disp = qEnvironmentVariable("DISPLAY");
+        const bool isRemoteSession = (qEnvironmentVariable("TENGWANGGE_REDUCE_MOTION") == QLatin1String("1"))
+                                  || !qEnvironmentVariableIsEmpty("SSH_CONNECTION")
+                                  || !qEnvironmentVariableIsEmpty("SSH_CLIENT")
+                                  || (!disp.isEmpty() && !disp.startsWith(QLatin1Char(':')));
+        if (!isRemoteSession) {
+            auto *animTimer = new QTimer(this);
+            animTimer->setInterval(160);
+            connect(animTimer, &QTimer::timeout, this, [this]() {
+                if (isVisible()) {
+                    m_phase += 0.14;
+                    update();
+                }
+            });
+            animTimer->start();
+        }
         refreshLabelColors();
     }
 
@@ -566,6 +578,11 @@ public:
             m_engineInfo->setStyleSheet(QStringLiteral("color: %1;").arg(theme.emerald.name()));
         if (m_title)
             m_title->setStyleSheet(QStringLiteral("color: %1;").arg(theme.text.name()));
+        for (const auto &c : m_chips) {
+            if (c.btn)
+                c.btn->setIcon(IconFactory::icon(c.iconKey, theme.primary, theme.primary,
+                                                 theme.disabledText, theme.accent));
+        }
     }
 
 protected:
@@ -650,11 +667,13 @@ private:
         m_services.dispatchIntent(QStringLiteral("ai-copilot"), QStringLiteral("ai.ask"), payload, false);
     }
 
+    struct ChipEntry { QPushButton *btn = nullptr; QString iconKey; };
     ToolServices m_services;
     QLabel *m_badge = nullptr;
     QLabel *m_engineInfo = nullptr;
     QLabel *m_title = nullptr;
     QLineEdit *m_promptEdit = nullptr;
+    QVector<ChipEntry> m_chips;
     double m_phase = 0.0;
 };
 
@@ -668,15 +687,18 @@ public:
     {
         setMinimumHeight(98);
         setMaximumHeight(112);
-        // 预填充平滑初始基线波形，首屏立即可见饱满波形曲线
-        for (int i = 0; i < 32; ++i)
-            m_samples.append(24.0 + 9.0 * std::sin(i * 0.35));
     }
 
     void pushSample(double percent, const QString &headline, const QString &subtitle)
     {
         const double clamped = qBound(0.0, percent, 100.0);
-        m_samples.append(clamped);
+        if (m_samples.isEmpty()) {
+            // 首次采样以真实测得值建立平缓初始基线，绝不伪造正弦波动数据
+            for (int i = 0; i < 8; ++i)
+                m_samples.append(clamped);
+        } else {
+            m_samples.append(clamped);
+        }
         while (m_samples.size() > 36)
             m_samples.removeFirst();
         m_percent = clamped;
@@ -818,8 +840,12 @@ protected:
     }
     void mousePressEvent(QMouseEvent *e) override
     {
-        if (e->button() == Qt::LeftButton)
-            m_services.requestNavigation(m_toolId);
+        if (e->button() == Qt::LeftButton) {
+            if (m_toolId == QLatin1String("ai-copilot"))
+                m_services.dispatchIntent(QStringLiteral("ai-copilot"), QStringLiteral("ai.open"), {}, false);
+            else
+                m_services.requestNavigation(m_toolId);
+        }
     }
     void paintEvent(QPaintEvent *) override
     {
@@ -1045,8 +1071,8 @@ QWidget *makeAiMissionControlPage(const ToolServices &services,
          QStringLiteral("270° 环形硬件仪表盘与内核、存储、网卡精细化巡检"), QStringLiteral("environment")},
         {QStringLiteral("showcase"), QStringLiteral("功能导览"), QStringLiteral("语音演示"),
          QStringLiteral("7 大章节预生成中文语音解说与麒麟实机交互图文导览"), QStringLiteral("showcase")},
-        {QStringLiteral("task-demo"), QStringLiteral("任务演示"), QStringLiteral("架构底座"),
-         QStringLiteral("非阻塞单工具运行态徽章、异步进度回传与可中断任务示范"), QStringLiteral("task")},
+        {QStringLiteral("ai-copilot"), QStringLiteral("AI 运维副驾"), QStringLiteral("智能中枢"),
+         QStringLiteral("双引擎流式推理、上下文感知报错诊断与一键生成注入脚本 (Ctrl+J)"), QStringLiteral("ai")},
     };
 
     for (int i = 0; i < specs.size(); ++i) {

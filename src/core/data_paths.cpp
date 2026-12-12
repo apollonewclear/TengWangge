@@ -29,9 +29,9 @@ bool isSystemPrefix(const QString &cleanPath)
         QStringLiteral("/dev"),         QStringLiteral("/etc"),
         QStringLiteral("/lib"),         QStringLiteral("/lib32"),
         QStringLiteral("/lib64"),       QStringLiteral("/private/etc"),
-        QStringLiteral("/proc"),        QStringLiteral("/root"),
-        QStringLiteral("/run"),         QStringLiteral("/sbin"),
-        QStringLiteral("/sys"),         QStringLiteral("/usr"),
+        QStringLiteral("/proc"),        QStringLiteral("/run"),
+        QStringLiteral("/sbin"),        QStringLiteral("/sys"),
+        QStringLiteral("/usr"),
     };
     for (const QString &system : systemRoots) {
         if (cleanPath == system || cleanPath.startsWith(system + QLatin1Char('/')))
@@ -172,14 +172,14 @@ QString DataPaths::rootProblem(const QString &root)
     const QString clean = absoluteClean(root);
     if (clean.isEmpty())
         return QStringLiteral("数据根目录为空");
-    if (clean == QLatin1String("/"))
-        return QStringLiteral("数据根目录不能是文件系统根目录");
+    if (clean == QLatin1String("/") || clean == QLatin1String("/root"))
+        return QStringLiteral("数据根目录不能是系统根或 /root 顶层目录：%1").arg(clean);
     if (isSystemPrefix(clean))
         return QStringLiteral("数据根目录位于系统目录下，已拒绝：%1").arg(clean);
 
     const QString resolved = resolveRealPath(clean);
-    if (resolved == QLatin1String("/"))
-        return QStringLiteral("数据根目录软链接指向文件系统根目录，已拒绝：%1").arg(clean);
+    if (resolved == QLatin1String("/") || resolved == QLatin1String("/root"))
+        return QStringLiteral("数据根目录软链接指向受保护顶层目录，已拒绝：%1").arg(clean);
     if (isSystemPrefix(resolved))
         return QStringLiteral("数据根目录软链接指向系统目录（%1），已拒绝：%2").arg(resolved, clean);
     return {};

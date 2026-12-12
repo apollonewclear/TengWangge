@@ -56,17 +56,25 @@ AiCopilotPanel::AiCopilotPanel(PlatformServices *platform, QWidget *parent)
         m_activeReply->abort();
     });
 
+    m_renderTimer = new QTimer(this);
+    m_renderTimer->setSingleShot(true);
+    m_renderTimer->setInterval(65);
+    connect(m_renderTimer, &QTimer::timeout, this, [this]() {
+        renderConversation(false);
+    });
+
     m_streamTimer = new QTimer(this);
-    m_streamTimer->setInterval(22);
+    m_streamTimer->setInterval(36);
     connect(m_streamTimer, &QTimer::timeout, this, [this]() {
         if (!m_busy || m_messages.isEmpty()) {
             m_streamTimer->stop();
             return;
         }
-        const int step = qMax(28, m_streamTarget.size() / 8);
+        const int step = qMax(42, m_streamTarget.size() / 7);
         m_streamCursor = qMin(m_streamTarget.size(), m_streamCursor + step);
         m_messages.last().markdown = m_streamTarget.left(m_streamCursor);
-        renderConversation();
+        m_messages.last().cachedHtml.clear();
+        renderConversation(false);
         if (m_streamCursor >= m_streamTarget.size()) {
             m_streamTimer->stop();
             finishResponse();
@@ -171,9 +179,9 @@ void AiCopilotPanel::buildUi()
         connect(b, &QPushButton::clicked, this, [this, prompt]() { submitPrompt(prompt); });
         chipRow->addWidget(b);
     };
-    makeChip(QStringLiteral("⚡ 巡检脚本"), QStringLiteral("生成麒麟系统负载、内存与僵尸进程巡检 Bash 脚本"));
-    makeChip(QStringLiteral("🐍 日志统计"), QStringLiteral("生成 Python3 日志 ERROR/WARN 聚合统计脚本"));
-    makeChip(QStringLiteral("🔍 诊断本机"), QStringLiteral("结合本机当前状态与最近平台日志给出运维诊断报告"));
+    makeChip(QStringLiteral("▸ 巡检脚本"), QStringLiteral("生成麒麟系统负载、内存与僵尸进程巡检 Bash 脚本"));
+    makeChip(QStringLiteral("◆ 日志统计"), QStringLiteral("生成 Python3 日志 ERROR/WARN 聚合统计脚本"));
+    makeChip(QStringLiteral("✦ 诊断当前"), QStringLiteral("结合当前工具上下文与本机状态给出运维诊断报告"));
     chipRow->addStretch(1);
     bodyLay->addLayout(chipRow);
 
@@ -189,7 +197,7 @@ void AiCopilotPanel::buildUi()
     actLay->setContentsMargins(6, 5, 6, 5);
     actLay->setSpacing(5);
 
-    m_injectScriptBtn = new QPushButton(QStringLiteral("⚡ 一键写入「自定义脚本」"), m_actionBar);
+    m_injectScriptBtn = new QPushButton(QStringLiteral("✦ 一键写入「自定义脚本」"), m_actionBar);
     m_injectScriptBtn->setObjectName(QStringLiteral("aiCopilot.injectScriptBtn"));
     m_injectScriptBtn->setProperty("role", QStringLiteral("primary"));
     m_injectScriptBtn->setToolTip(QStringLiteral("将 AI 生成的脚本通过 Intent 总线直接写入「自定义脚本」并自动开启语法高亮"));
@@ -282,6 +290,11 @@ void AiCopilotPanel::setActiveToolContext(const QString &toolId, const QString &
         m_contextBadge->setText(QStringLiteral("@%1").arg(m_activeToolTitle));
 }
 
+void AiCopilotPanel::setContextProvider(std::function<QString()> provider)
+{
+    m_contextProvider = std::move(provider);
+}
+
 void AiCopilotPanel::clearConversation()
 {
     if (m_busy)
@@ -293,24 +306,33 @@ void AiCopilotPanel::clearConversation()
 
     ChatMessage welcome;
     welcome.role = QStringLiteral("assistant");
+    welcome.isGreeting = true;
     welcome.markdown = QStringLiteral(
         "### ✦ 你好，我是滕王阁 AI 运维副驾\n"
-        "当前已融合 **MD4C 高速 Markdown 引擎**、**QSourceHighliter 多语言语法高亮** 与 **双引擎推理底座**：\n"
-        "- **生成可执行脚本**：输入需求即可自动编写 Bash / Python3 脚本，并**一键注入「自定义脚本」模块**直接运行；\n"
-        "- **实时态势诊断**：离线模式自动读取本机 CPU/内存/存储与平台日志生成结构化排障报告；\n"
+        "当前已融合 **MD4C 高速 Markdown 引擎**、**QSourceHighliter 多语言语法高亮** 与 **实时业务上下文感知**：\n"
+        "- **生成与修复脚本**：输入需求自动编写 Bash / Python3 脚本，或一键诊断「自定义脚本」报错并注入新脚本；\n"
+        "- **实时上下文诊断**：自动读取当前激活工具状态、本机指标与平台日志输出结构化排障方案；\n"
         "- **在线大模型扩展**：点击右上角 `⚙` 可随时接入本地 Ollama / DeepSeek / Qwen 流式接口。");
     m_messages.append(welcome);
-    renderConversation();
+    renderConversation(true);
 }
 
 void AiCopilotPanel::refreshTheme()
 {
     if (m_spinner)
         m_spinner->setColor(Theme::workbench().primary);
-    renderConversation();
+    for (ChatMessage &m : m_messages)
+        m.cachedHtml.clear();
+    renderConversation(false);
 }
 
-void AiCopilotPanel::renderConversation()
+void AiCopilotPanel::scheduleRender()
+{
+    if (m_renderTimer && !m_renderTimer->isActive())
+        m_renderTimer->start();
+}
+
+void AiCopilotPanel::renderConversation(bool forceBottom)
 {
     const bool dark = (Theme::activeMode() == ThemeMode::Dark);
     const QString userCardBg = dark ? QStringLiteral("#172544") : QStringLiteral("#EEF2FF");
@@ -320,24 +342,38 @@ void AiCopilotPanel::renderConversation()
     const QString labelCol = dark ? QStringLiteral("#38BDF8") : QStringLiteral("#4F46E5");
     const QString aiLabelCol = dark ? QStringLiteral("#C084FC") : QStringLiteral("#7C3AED");
 
+    QScrollBar *sb = m_chatView->verticalScrollBar();
+    const bool wasAtBottom = !sb || sb->maximum() == 0 || (sb->value() >= sb->maximum() - 28);
+    const int prevScroll = sb ? sb->value() : 0;
+
     QString combined;
-    for (const ChatMessage &m : m_messages) {
+    const int lastIdx = m_messages.size() - 1;
+    for (int i = 0; i < m_messages.size(); ++i) {
+        const ChatMessage &m = m_messages.at(i);
         const bool isUser = (m.role == QLatin1String("user"));
-        const QString bodyHtml = MarkdownRenderer::toBodyHtml(m.markdown);
-        combined += QStringLiteral(
-                        "<div style='background-color:%1; border:1px solid %2; padding:8px 10px; margin-bottom:8px;'>"
-                        "<div style='font-size:11px; font-weight:700; color:%3; margin-bottom:4px;'>%4</div>"
-                        "%5</div>")
-                        .arg(isUser ? userCardBg : aiCardBg,
-                             isUser ? userBorder : aiBorder,
-                             isUser ? labelCol : aiLabelCol,
-                             isUser ? QStringLiteral("▸ 运维意图") : QStringLiteral("✦ TengWangge AI"),
-                             bodyHtml);
+        const bool canCache = (i < lastIdx) || !m_busy;
+        if (!canCache || m.cachedHtml.isEmpty()) {
+            const QString bodyHtml = MarkdownRenderer::toBodyHtml(m.markdown);
+            const QString cardHtml = QStringLiteral(
+                "<div style='background-color:%1; border:1px solid %2; padding:8px 10px; margin-bottom:8px;'>"
+                "<div style='font-size:11px; font-weight:700; color:%3; margin-bottom:4px;'>%4</div>"
+                "%5</div>")
+                .arg(isUser ? userCardBg : aiCardBg,
+                     isUser ? userBorder : aiBorder,
+                     isUser ? labelCol : aiLabelCol,
+                     isUser ? QStringLiteral("▸ 运维意图") : QStringLiteral("✦ TengWangge AI"),
+                     bodyHtml);
+            if (canCache)
+                m.cachedHtml = cardHtml;
+            combined += cardHtml;
+        } else {
+            combined += m.cachedHtml;
+        }
     }
 
     m_chatView->setHtml(MarkdownRenderer::wrapDocumentHtml(combined, dark));
-    if (QScrollBar *sb = m_chatView->verticalScrollBar())
-        sb->setValue(sb->maximum());
+    if (sb)
+        sb->setValue((forceBottom || wasAtBottom) ? sb->maximum() : qMin(prevScroll, sb->maximum()));
 }
 
 void AiCopilotPanel::submitPrompt(const QString &prompt)
@@ -346,9 +382,9 @@ void AiCopilotPanel::submitPrompt(const QString &prompt)
     if (clean.isEmpty() || m_busy)
         return;
 
-    m_messages.append(ChatMessage{QStringLiteral("user"), clean});
-    m_messages.append(ChatMessage{QStringLiteral("assistant"), QStringLiteral("_正在思考与采集上下文..._")});
-    renderConversation();
+    m_messages.append(ChatMessage{QStringLiteral("user"), clean, false, QString()});
+    m_messages.append(ChatMessage{QStringLiteral("assistant"), QStringLiteral("_正在思考与采集上下文..._"), false, QString()});
+    renderConversation(true);
 
     m_busy = true;
     m_networkTimedOut = false;
@@ -370,6 +406,8 @@ void AiCopilotPanel::stopGeneration()
     if (!m_busy)
         return;
     m_streamTimer->stop();
+    if (m_renderTimer)
+        m_renderTimer->stop();
     m_networkTimeoutTimer->stop();
     if (m_activeReply) {
         m_activeReply->disconnect(this);
@@ -383,7 +421,8 @@ void AiCopilotPanel::stopGeneration()
             lastMd = QStringLiteral("> _已手动停止本次生成。_");
         else
             lastMd += QStringLiteral("\n\n> _[已手动停止生成]_");
-        renderConversation();
+        m_messages.last().cachedHtml.clear();
+        renderConversation(false);
     }
     finishResponse();
 }
@@ -409,15 +448,35 @@ void AiCopilotPanel::startOnlineResponse(const QString &prompt)
     QJsonArray msgs;
     QJsonObject sysMsg;
     sysMsg.insert(QStringLiteral("role"), QStringLiteral("system"));
-    sysMsg.insert(QStringLiteral("content"),
-                  QStringLiteral("你是滕王阁(TengWangge)国产麒麟Linux桌面平台的AI智能运维副驾。用户当前所在模块：%1。"
-                                 "请用简明专业的简体中文Markdown回答，优先提供可直接执行的 ```bash 或 ```python 脚本。")
-                      .arg(m_activeToolTitle));
+    QString sysPrompt = QStringLiteral(
+        "你是滕王阁(TengWangge)国产麒麟Linux桌面平台的AI智能运维副驾。用户当前所在模块：%1。"
+        "请用简明专业的简体中文Markdown回答，优先提供可直接执行的 ```bash 或 ```python 脚本。")
+        .arg(m_activeToolTitle);
+    const QString liveCtx = m_contextProvider ? m_contextProvider().trimmed() : QString();
+    if (!liveCtx.isEmpty()) {
+        sysPrompt += QStringLiteral("\n\n[当前模块实时上下文]\n%1").arg(liveCtx);
+    }
+    sysMsg.insert(QStringLiteral("content"), sysPrompt);
     msgs.append(sysMsg);
-    for (int i = 0; i < m_messages.size() - 1; ++i) {
+
+    // 滑动上下文窗口：剔除初始欢迎语，最多保留最近 10 条且总计不超过 12,000 字符，避免超出本地小模型上下文限制
+    constexpr int kMaxHistoryMsgs = 10;
+    constexpr int kMaxHistoryChars = 12000;
+    QVector<int> selectedIndices;
+    int totalChars = 0;
+    for (int i = m_messages.size() - 2; i >= 0 && selectedIndices.size() < kMaxHistoryMsgs; --i) {
+        const ChatMessage &m = m_messages.at(i);
+        if (m.isGreeting)
+            continue;
+        if (!selectedIndices.isEmpty() && totalChars + m.markdown.size() > kMaxHistoryChars)
+            break;
+        selectedIndices.prepend(i);
+        totalChars += m.markdown.size();
+    }
+    for (int idx : selectedIndices) {
         QJsonObject o;
-        o.insert(QStringLiteral("role"), m_messages.at(i).role);
-        o.insert(QStringLiteral("content"), m_messages.at(i).markdown);
+        o.insert(QStringLiteral("role"), m_messages.at(idx).role);
+        o.insert(QStringLiteral("content"), m_messages.at(idx).markdown);
         msgs.append(o);
     }
 
@@ -456,16 +515,19 @@ void AiCopilotPanel::startOnlineResponse(const QString &prompt)
                     delta = choice.value(QStringLiteral("message")).toObject().value(QStringLiteral("content")).toString();
                 if (!delta.isEmpty() && !m_messages.isEmpty()) {
                     m_messages.last().markdown += delta;
+                    m_messages.last().cachedHtml.clear();
                     updated = true;
                 }
             }
         }
         if (updated)
-            renderConversation();
+            scheduleRender();
     });
 
     connect(reply, &QNetworkReply::finished, this, [this, reply, prompt]() {
         m_networkTimeoutTimer->stop();
+        if (m_renderTimer)
+            m_renderTimer->stop();
         const bool failed = (reply->error() != QNetworkReply::NoError);
         const QString errStr = m_networkTimedOut
                                    ? QStringLiteral("连接或流式响应超过 %1 秒超时").arg(m_networkTimeoutMs / 1000.0, 0, 'f', 1)
@@ -490,11 +552,11 @@ void AiCopilotPanel::startOnlineResponse(const QString &prompt)
                 QStringLiteral("> **提示**：在线模型接口（`%1`）暂不可达（%2），已自动切换内置离线麒麟专家引擎为您生成方案：\n\n")
                     .arg(m_apiEndpoint, errStr)
                 + buildOfflineExpertMarkdown(prompt);
-            renderConversation();
         } else if (failed) {
             m_messages.last().markdown += QStringLiteral("\n\n> _[流式传输中断：%1]_").arg(errStr);
-            renderConversation();
         }
+        m_messages.last().cachedHtml.clear();
+        renderConversation(false);
         finishResponse();
     });
 }
@@ -502,12 +564,15 @@ void AiCopilotPanel::startOnlineResponse(const QString &prompt)
 void AiCopilotPanel::finishResponse()
 {
     m_busy = false;
+    if (m_renderTimer)
+        m_renderTimer->stop();
     m_networkTimeoutTimer->stop();
     m_spinner->stop();
     m_stopBtn->hide();
     m_sendBtn->show();
     m_sendBtn->setEnabled(true);
     m_inputEdit->setEnabled(true);
+    renderConversation(false);
 
     if (m_messages.size() >= 2) {
         const QString userPrompt = m_messages.at(m_messages.size() - 2).markdown;
@@ -627,9 +692,39 @@ QString AiCopilotPanel::buildOfflineExpertMarkdown(const QString &prompt) const
         }
     }
 
+    const QString liveCtx = m_contextProvider ? m_contextProvider().trimmed() : QString();
+
+    if (!liveCtx.isEmpty()
+        && (prompt.contains(QStringLiteral("报错")) || prompt.contains(QStringLiteral("修复"))
+            || prompt.contains(QStringLiteral("失败")) || lower.contains(QLatin1String("stderr"))
+            || lower.contains(QLatin1String("exit")))) {
+        return QStringLiteral(
+            "### ✦ 当前模块报错上下文诊断（%1）\n"
+            "已采集到当前工作区实时上下文摘要：\n\n"
+            "```text\n%2\n```\n\n"
+            "| 排查重点 | 建议动作 |\n"
+            "| --- | --- |\n"
+            "| 1. 语法与依赖校验 | 先执行 `bash -n` / `python3 -m py_compile` 确认无语法或解释器缺失 |\n"
+            "| 2. 路径与权限校验 | 检查工作目录、文件属主与 `PATH`（平台已自动隔离便携包库路径） |\n"
+            "| 3. 诊断探测脚本 | 点击下方写入并运行以下环境自检脚本定位根因 |\n\n"
+            "```bash\n"
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            "echo \"[1/3] 当前用户与工作目录：$(id -un) @ $(pwd)\"\n"
+            "echo \"[2/3] 常用解释器与工具探测：\"\n"
+            "for bin in bash python3 gdb tar unzip; do\n"
+            "  printf '  %-10s -> %s\\n' \"$bin\" \"$(command -v \"$bin\" 2>/dev/null || echo '未安装')\"\n"
+            "done\n"
+            "echo \"[3/3] 最近内核/磁盘空间状态：\"\n"
+            "df -h . | tail -n 1\n"
+            "```\n\n"
+            "> 如需深度代码级修复，可在右上角 `⚙` 切换在线大模型（已自动随请求携带上述上下文）。")
+            .arg(m_activeToolTitle, liveCtx.left(1200));
+    }
+
     if (lower.contains(QLatin1String("python")) || prompt.contains(QStringLiteral("日志"))) {
         return QStringLiteral(
-            "### 🐍 Python 3 日志错误聚合分析方案\n"
+            "### ◆ Python 3 日志错误聚合分析方案\n"
             "针对当前模块（`%1`），为您生成零依赖 Python 3 日志扫描与 JSON 聚合脚本，支持传入目标目录：\n\n"
             "| 检查项 | 说明 |\n"
             "| --- | --- |\n"
@@ -662,13 +757,13 @@ QString AiCopilotPanel::buildOfflineExpertMarkdown(const QString &prompt) const
             "    'top_files': file_hits.most_common(10),\n"
             "}, ensure_ascii=False, indent=2))\n"
             "```\n\n"
-            "点击下方 **「⚡ 一键写入自定义脚本」** 即可载入并执行。").arg(m_activeToolTitle);
+            "点击下方 **「✦ 一键写入自定义脚本」** 即可载入并执行。").arg(m_activeToolTitle);
     }
 
     if (lower.contains(QLatin1String("sigsegv")) || lower.contains(QLatin1String("core"))
         || prompt.contains(QStringLiteral("崩溃"))) {
         return QStringLiteral(
-            "### 🔍 Linux Core 转储 (`SIGSEGV`) 自动化排障指南\n"
+            "### ✦ Linux Core 转储 (`SIGSEGV`) 自动化排障指南\n"
             "结合 **崩溃分析** 模块流程，建议按以下三步快速锁定空指针/越界现场：\n"
             "1. **核验 Build-ID 符号匹配**：确认可执行文件与 `debuginfo` 未发生版本漂移；\n"
             "2. **提取全线程栈 (`thread apply all bt full`)**：区分崩溃主现场与等待锁线程；\n"
@@ -693,7 +788,7 @@ QString AiCopilotPanel::buildOfflineExpertMarkdown(const QString &prompt) const
     if (prompt.contains(QStringLiteral("达梦")) || prompt.contains(QStringLiteral("金仓"))
         || lower.contains(QLatin1String("dm8")) || lower.contains(QLatin1String("sql"))) {
         return QStringLiteral(
-            "### 🗄 国产数据库（达梦 DM8 / 人大金仓 KingbaseES）健康体检脚本\n"
+            "### ◆ 国产数据库（达梦 DM8 / 人大金仓 KingbaseES）健康体检脚本\n"
             "自动探测默认监听端口（达梦 `5236` / 金仓 `54321`）、服务进程与数据目录磁盘余量：\n\n"
             "```bash\n"
             "#!/usr/bin/env bash\n"
@@ -709,15 +804,19 @@ QString AiCopilotPanel::buildOfflineExpertMarkdown(const QString &prompt) const
             "```");
     }
 
-    // 默认：全量主机实时态势诊断 + 麒麟巡检 Bash 脚本
+    // 默认：全量主机实时态势诊断 + 麒麟巡检 Bash 脚本（附带当前业务模块上下文）
+    const QString ctxBlock = liveCtx.isEmpty()
+                                 ? QString()
+                                 : QStringLiteral("\n**当前模块实时摘要**：\n```text\n%1\n```\n").arg(liveCtx.left(600));
     return QStringLiteral(
-        "### ⚡ 本机实时态势快照与全量巡检脚本\n\n"
+        "### ✦ 本机实时态势快照与全量巡检脚本\n\n"
         "| 遥测维度 | 实时采集值 |\n"
         "| --- | --- |\n"
         "| 主机与系统 | `%1` · `%2` (`%3`) |\n"
         "| 根分区余量 | `%4` |\n"
         "| 当前焦点模块 | `%5` |\n"
-        "| 平台告警计数 | `%6 条` %7 |\n\n"
+        "| 平台告警计数 | `%6 条` %7 |\n"
+        "%8\n"
         "已为您生成适配麒麟 KylinSec / openEuler 的一键健康巡检脚本：\n\n"
         "```bash\n"
         "#!/usr/bin/env bash\n"
@@ -731,10 +830,11 @@ QString AiCopilotPanel::buildOfflineExpertMarkdown(const QString &prompt) const
         "echo \"僵尸进程数：${ZOMBIES}\"\n"
         "df -h / | head -n 5\n"
         "```\n\n"
-        "> 点击下方 **「⚡ 一键写入自定义脚本」** 即可自动打开语法高亮编辑器并一键运行。")
+        "> 点击下方 **「✦ 一键写入自定义脚本」** 即可自动打开语法高亮编辑器并一键运行。")
         .arg(host, osName, arch, diskSummary, m_activeToolTitle)
         .arg(errLogCount)
-        .arg(latestErr.isEmpty() ? QStringLiteral("（运行平稳）") : QStringLiteral("（最近：%1）").arg(latestErr.left(28)));
+        .arg(latestErr.isEmpty() ? QStringLiteral("（运行平稳）") : QStringLiteral("（最近：%1）").arg(latestErr.left(28)),
+             ctxBlock);
 }
 
 QString AiCopilotPanel::configFilePath() const

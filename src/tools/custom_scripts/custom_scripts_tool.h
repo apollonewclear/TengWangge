@@ -18,6 +18,7 @@ public:
     QVector<ToolPage> createPages() override;
     void activated() override;
     void themeChanged() override;
+    QString aiContextSummary() const override;
     bool handleIntent(const ToolIntent &intent) override;
     void shutdown() override;
 

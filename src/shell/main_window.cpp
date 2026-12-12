@@ -542,6 +542,21 @@ void MainWindow::connectServices()
     connect(m_aiCopilot, &AiCopilotPanel::closeRequested, this, [this]() {
         setAiCopilotVisible(false);
     });
+    m_aiCopilot->setContextProvider([this]() -> QString {
+        if (!m_host)
+            return {};
+        QString ctx = m_host->toolContextSummary(currentToolIndex());
+        if (isSplitViewActive() && m_splitToolIndex >= 0) {
+            const QString splitCtx = m_host->toolContextSummary(m_splitToolIndex);
+            if (!splitCtx.isEmpty()) {
+                if (!ctx.isEmpty())
+                    ctx += QStringLiteral("\n\n");
+                ctx += QStringLiteral("[右侧分屏：%1]\n%2")
+                           .arg(m_host->info(m_splitToolIndex).title, splitCtx);
+            }
+        }
+        return ctx;
+    });
     connect(m_topSplitBtn, &QToolButton::clicked, this, [this]() {
         executeGlobalCommand(QStringLiteral("toggle-split"));
     });
