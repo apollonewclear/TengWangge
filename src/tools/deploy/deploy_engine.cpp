@@ -1651,12 +1651,17 @@ bool executeSingleDbScript(const DbConnectionProfile &profile,
     tmpl.replace(QStringLiteral("{port}"), QString::number(profile.port));
     tmpl.replace(QStringLiteral("{database}"), shellQuote(expandPlanVariables(profile.database, lastExtractDir, planVars)));
     tmpl.replace(QStringLiteral("{user}"), shellQuote(expandPlanVariables(profile.username, lastExtractDir, planVars)));
-    tmpl.replace(QStringLiteral("{password}"), shellQuote(profile.password));
+    // 密码统一通过环境变量 $DB_PASSWORD 传入，绝不拼入 /bin/sh -c 命令行参数（避免 ps -ef 暴露明文）
+    tmpl.replace(QStringLiteral("'{password}'"), QStringLiteral("\"$DB_PASSWORD\""));
+    tmpl.replace(QStringLiteral("\"{password}\""), QStringLiteral("\"$DB_PASSWORD\""));
+    tmpl.replace(QStringLiteral("{password}"), QStringLiteral("\"$DB_PASSWORD\""));
     tmpl.replace(QStringLiteral("{script}"), shellQuote(effectiveScriptPath));
     const bool ok = runProcessWithEnvAndStdin(QStringLiteral("/bin/sh"), {QStringLiteral("-c"), tmpl}, env,
                                               QByteArray(), isCanceled, &so, &se, &code, wasCanceled, outError);
+    if (outError && !outError->isEmpty())
+        *outError = redactSecret(*outError, profile.password);
     if (outText)
-        *outText = QString::fromLocal8Bit(so + se).trimmed();
+        *outText = redactSecret(QString::fromLocal8Bit(so + se).trimmed(), profile.password);
     return ok;
 }
 
@@ -3950,9 +3955,71 @@ bool listArchiveEntries(const QString &archivePath, QStringList *entries, QStrin
         }
         out.append(QDir::cleanPath(line));
     }
-    // 对 tar 包额外检测符号链接逃逸（Symlink Zip-Slip）：允许包内合法相对软链（如 lib.so -> lib.so.1），
+    // 对 tar 与 zip 包均检测符号链接逃逸（Symlink Zip-Slip）：允许包内合法相对软链（如 lib.so -> lib.so.1），
     // 拦截指向绝对路径或通过 ../ 逃出解压根目录的恶意软链。
-    if (!isZipArchive(archivePath)) {
+    auto checkSymlinkSafe = [&](const QString &rawLinkPath, const QString &target) -> bool {
+        QString linkPath = rawLinkPath;
+        while (linkPath.startsWith(QStringLiteral("./")))
+            linkPath.remove(0, 2);
+        if (target.startsWith(QLatin1Char('/')) || target.startsWith(QLatin1Char('\\'))) {
+            if (error)
+                *error = QStringLiteral("压缩包存在指向绝对路径的不安全符号链接：%1 -> %2").arg(linkPath, target);
+            return false;
+        }
+        const QString parentDir = QFileInfo(linkPath).path();
+        const QString combined = (parentDir.isEmpty() || parentDir == QLatin1String("."))
+                                     ? target
+                                     : (parentDir + QLatin1Char('/') + target);
+        const QString cleaned = QDir::cleanPath(combined);
+        if (cleaned == QLatin1String("..") || cleaned.startsWith(QStringLiteral("../"))
+            || cleaned.startsWith(QLatin1Char('/'))) {
+            if (error)
+                *error = QStringLiteral("压缩包存在越界符号链接（路径逃逸拦截）：%1 -> %2").arg(linkPath, target);
+            return false;
+        }
+        return true;
+    };
+
+    if (isZipArchive(archivePath)) {
+        QByteArray ziOut, ziErr;
+        bool ziCanceled = false;
+        if (runProcessWithCancel(QStringLiteral("unzip"), {QStringLiteral("-Z"), archivePath},
+                                 isCanceled, &ziOut, &ziErr, &ziCanceled, nullptr)) {
+            const QStringList ziLines = QString::fromLocal8Bit(ziOut).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+            for (const QString &ziLine : ziLines) {
+                if (!ziLine.startsWith(QLatin1Char('l')))
+                    continue;
+                // Info-ZIP `unzip -Z` 固定前 8 列为元数据，第 9 列起为条目路径（支持路径中含空格）
+                int col = 0;
+                int pos = 0;
+                const int n = ziLine.size();
+                while (pos < n && col < 8) {
+                    while (pos < n && ziLine.at(pos).isSpace())
+                        ++pos;
+                    while (pos < n && !ziLine.at(pos).isSpace())
+                        ++pos;
+                    ++col;
+                }
+                while (pos < n && ziLine.at(pos).isSpace())
+                    ++pos;
+                const QString linkPath = ziLine.mid(pos).trimmed();
+                if (linkPath.isEmpty())
+                    continue;
+                QByteArray targetBytes, targetErr;
+                bool targetCanceled = false;
+                if (!runProcessWithCancel(QStringLiteral("unzip"),
+                                          {QStringLiteral("-p"), archivePath, linkPath},
+                                          isCanceled, &targetBytes, &targetErr, &targetCanceled, nullptr)) {
+                    if (error)
+                        *error = QStringLiteral("无法校验 ZIP 符号链接目标，已拒绝解压：%1").arg(linkPath);
+                    return false;
+                }
+                const QString target = QString::fromLocal8Bit(targetBytes).trimmed();
+                if (!checkSymlinkSafe(linkPath, target))
+                    return false;
+            }
+        }
+    } else {
         QByteArray tvOut, tvErr;
         bool tvCanceled = false;
         if (runProcessWithCancel(QStringLiteral("tar"), {QStringLiteral("-tvf"), archivePath},
@@ -3967,25 +4034,9 @@ bool listArchiveEntries(const QString &archivePath, QStringList *entries, QStrin
                 const QString target = tvLine.mid(arrow + 4).trimmed();
                 const QString leftPart = tvLine.left(arrow).trimmed();
                 const int lastSp = leftPart.lastIndexOf(QLatin1Char(' '));
-                QString linkPath = lastSp >= 0 ? leftPart.mid(lastSp + 1) : leftPart;
-                while (linkPath.startsWith(QStringLiteral("./")))
-                    linkPath.remove(0, 2);
-                if (target.startsWith(QLatin1Char('/')) || target.startsWith(QLatin1Char('\\'))) {
-                    if (error)
-                        *error = QStringLiteral("压缩包存在指向绝对路径的不安全符号链接：%1 -> %2").arg(linkPath, target);
+                const QString linkPath = lastSp >= 0 ? leftPart.mid(lastSp + 1) : leftPart;
+                if (!checkSymlinkSafe(linkPath, target))
                     return false;
-                }
-                const QString parentDir = QFileInfo(linkPath).path();
-                const QString combined = (parentDir.isEmpty() || parentDir == QLatin1String("."))
-                                             ? target
-                                             : (parentDir + QLatin1Char('/') + target);
-                const QString cleaned = QDir::cleanPath(combined);
-                if (cleaned == QLatin1String("..") || cleaned.startsWith(QStringLiteral("../"))
-                    || cleaned.startsWith(QLatin1Char('/'))) {
-                    if (error)
-                        *error = QStringLiteral("压缩包存在越界符号链接（路径逃逸拦截）：%1 -> %2").arg(linkPath, target);
-                    return false;
-                }
             }
         }
     }

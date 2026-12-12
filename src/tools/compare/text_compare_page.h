@@ -45,6 +45,7 @@ public:
     cmp::TextEncoding detectedRightEncoding() const { return m_rightDetectedEnc; }
 
     void recompare();
+    void refreshTheme();
     void jumpToHunk(int hunkIndex);
     void prevHunk();
     void nextHunk();
@@ -65,6 +66,7 @@ public:
     int leftVerticalScrollValue() const;
     int rightVerticalScrollValue() const;
     void scrollBothToRow(int rowIdx0Based);
+    QString aiContextSummary() const;
 
 protected:
     void dragEnterEvent(QDragEnterEvent *event) override;

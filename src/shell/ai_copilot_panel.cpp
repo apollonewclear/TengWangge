@@ -696,10 +696,14 @@ QString AiCopilotPanel::buildOfflineExpertMarkdown(const QString &prompt) const
 
     if (!liveCtx.isEmpty()
         && (prompt.contains(QStringLiteral("报错")) || prompt.contains(QStringLiteral("修复"))
-            || prompt.contains(QStringLiteral("失败")) || lower.contains(QLatin1String("stderr"))
+            || prompt.contains(QStringLiteral("失败")) || prompt.contains(QStringLiteral("诊断"))
+            || prompt.contains(QStringLiteral("当前")) || prompt.contains(QStringLiteral("冲突"))
+            || prompt.contains(QStringLiteral("差异")) || prompt.contains(QStringLiteral("崩溃"))
+            || prompt.contains(QStringLiteral("上下文"))
+            || lower.contains(QLatin1String("stderr"))
             || lower.contains(QLatin1String("exit")))) {
         return QStringLiteral(
-            "### ✦ 当前模块报错上下文诊断（%1）\n"
+            "### ✦ 当前模块实时上下文诊断（%1）\n"
             "已采集到当前工作区实时上下文摘要：\n\n"
             "```text\n%2\n```\n\n"
             "| 排查重点 | 建议动作 |\n"

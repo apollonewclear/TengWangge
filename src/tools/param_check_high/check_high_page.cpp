@@ -1430,4 +1430,77 @@ void HighCheckPage::revertSample()
     m_services.showStatus(StatusState::Info, QStringLiteral("已回退参数检查示例"));
 }
 
+QString HighCheckPage::aiContextSummary() const
+{
+    const QString src = sourceText();
+    if (m_path.isEmpty() && src.trimmed().isEmpty() && m_error.isEmpty())
+        return {};
+
+    auto redactSensitiveLine = [](const QString &line) -> QString {
+        const QString lower = line.toLower();
+        if (lower.contains(QLatin1String("password"))
+            || lower.contains(QLatin1String("passwd"))
+            || lower.contains(QLatin1String("secret"))
+            || lower.contains(QLatin1String("api_key"))
+            || lower.contains(QLatin1String("apikey"))
+            || lower.contains(QLatin1String("token"))) {
+            const int sepEq = line.indexOf(QLatin1Char('='));
+            const int sepCol = line.indexOf(QLatin1Char(':'));
+            int sep = -1;
+            if (sepEq >= 0 && sepCol >= 0)
+                sep = qMin(sepEq, sepCol);
+            else
+                sep = qMax(sepEq, sepCol);
+            if (sep >= 0)
+                return line.left(sep + 1) + QStringLiteral(" <REDACTED>");
+        }
+        return line;
+    };
+
+    QStringList lines;
+    lines << QStringLiteral("当前参数文件：%1")
+                 .arg(m_path.isEmpty() ? QStringLiteral("(未保存缓冲)") : m_path);
+    lines << QStringLiteral("格式与状态：%1 | 结构树同步=%2 | 未保存修改=%3")
+                 .arg(notationCaption(m_active),
+                      m_treeInSync ? QStringLiteral("正常") : QStringLiteral("未同步"),
+                      m_dirty ? QStringLiteral("是") : QStringLiteral("否"));
+    if (!m_error.isEmpty()) {
+        lines << QStringLiteral("解析错误（第 %1 行第 %2 列）：%3")
+                     .arg(m_errorLine)
+                     .arg(m_errorColumn)
+                     .arg(m_error);
+    }
+    if (m_problems && m_problems->count() > 0) {
+        lines << QStringLiteral("问题清单（共 %1 条）：").arg(m_problems->count());
+        const int cap = qMin(5, m_problems->count());
+        for (int i = 0; i < cap; ++i) {
+            if (const QListWidgetItem *it = m_problems->item(i))
+                lines << QStringLiteral("  - %1").arg(it->text().left(160));
+        }
+    }
+
+    if (!src.trimmed().isEmpty()) {
+        const QStringList rawLines = src.split(QLatin1Char('\n'));
+        int startIdx = 0;
+        int endIdx = qMin(rawLines.size(), 16);
+        if (!m_error.isEmpty() && m_errorLine > 0) {
+            startIdx = qMax(0, m_errorLine - 6);
+            endIdx = qMin(rawLines.size(), m_errorLine + 5);
+        }
+        QStringList snippet;
+        for (int i = startIdx; i < endIdx; ++i) {
+            snippet << QStringLiteral("%1: %2").arg(i + 1).arg(redactSensitiveLine(rawLines.at(i)));
+        }
+        QString snippetText = snippet.join(QLatin1Char('\n'));
+        if (snippetText.size() > 560)
+            snippetText = snippetText.left(557) + QStringLiteral("...");
+        lines << QStringLiteral("原文片段：\n%1").arg(snippetText);
+    }
+
+    QString out = lines.join(QLatin1Char('\n'));
+    if (out.size() > 1450)
+        out = out.left(1447) + QStringLiteral("...");
+    return out;
+}
+
 } // namespace tw

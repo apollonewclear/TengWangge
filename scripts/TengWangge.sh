@@ -18,7 +18,9 @@ fi
 #    绝不可混入宿主机 /usr/lib64/qt5/plugins 或 pluginsks（不同 ABI 的 libQt5Core/CoreKS 混载会导致 QThread/no screens 崩溃）。
 if [ -d "${APP_DIR}/lib" ]; then
     USE_BUNDLED=1
-    if [ "$(uname -m)" = "x86_64" ] && [ "${TENGWANGGE_USE_BUNDLED_QT:-0}" != "1" ] && [ -e /usr/lib64/libQt5WidgetsKS.so.5 ]; then
+    if [ "$(uname -m)" = "x86_64" ] && [ "${TENGWANGGE_USE_BUNDLED_QT:-0}" != "1" ] \
+       && [ -e /usr/lib64/libQt5WidgetsKS.so.5 ] && [ -e /usr/lib64/libQt5NetworkKS.so.5 ] \
+       && ! ldd "${APP_DIR}/bin/TengWangge" 2>/dev/null | grep -q "not found"; then
         USE_BUNDLED=0
     fi
     if [ "${USE_BUNDLED}" = "1" ]; then

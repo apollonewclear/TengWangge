@@ -17,6 +17,7 @@ public:
     bool initialize(const ToolContext &context, QString *error) override;
     QVector<ToolPage> createPages() override;
     void activated() override;
+    QString aiContextSummary() const override;
     void shutdown() override;
 
     HighCheckPage *page() const;

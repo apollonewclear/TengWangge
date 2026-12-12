@@ -50,6 +50,11 @@ void ParamCheckHighTool::activated()
         m_context.services.showStatus(StatusState::Error, m_page->parseError());
 }
 
+QString ParamCheckHighTool::aiContextSummary() const
+{
+    return m_page ? m_page->aiContextSummary() : QString();
+}
+
 void ParamCheckHighTool::shutdown()
 {
     if (m_page)

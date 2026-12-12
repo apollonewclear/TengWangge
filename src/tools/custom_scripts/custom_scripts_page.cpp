@@ -343,7 +343,9 @@ CustomScriptsPage::CustomScriptsPage(const ToolServices &services, const QString
 
     buildUi();
     loadFromDisk();
+    loadHistoryFromDisk();
     rebuildList();
+    refreshHistoryTable();
     if (!m_items.isEmpty())
         selectScriptById(m_items.first().id);
     else
@@ -732,7 +734,8 @@ void CustomScriptsPage::buildUi()
         }
         if (QListWidgetItem *it = m_scriptList->item(row)) {
             const int idx = indexById(it->data(Qt::UserRole).toString());
-            commitEditorToCurrent();
+            if (commitEditorToCurrent() && !m_sampleActive)
+                saveToDisk();
             loadEditorFromIndex(idx);
         }
     });
@@ -795,6 +798,80 @@ void CustomScriptsPage::buildUi()
 QString CustomScriptsPage::storageFilePath() const
 {
     return QDir(m_dataDir).filePath(QStringLiteral("scripts.json"));
+}
+
+QString CustomScriptsPage::historyFilePath() const
+{
+    return QDir(m_dataDir).filePath(QStringLiteral("history.json"));
+}
+
+void CustomScriptsPage::loadHistoryFromDisk()
+{
+    m_history.clear();
+    QFile f(historyFilePath());
+    if (!f.exists() || !f.open(QIODevice::ReadOnly))
+        return;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isObject())
+        return;
+    const QJsonArray arr = doc.object().value(QStringLiteral("records")).toArray();
+    for (const QJsonValue &v : arr) {
+        if (!v.isObject())
+            continue;
+        const QJsonObject o = v.toObject();
+        ScriptRunRecord r;
+        r.runTime = o.value(QStringLiteral("runTime")).toString();
+        r.scriptId = o.value(QStringLiteral("scriptId")).toString();
+        r.scriptName = o.value(QStringLiteral("scriptName")).toString();
+        r.status = o.value(QStringLiteral("status")).toString();
+        r.exitCode = o.value(QStringLiteral("exitCode")).toInt(0);
+        r.elapsedMs = static_cast<qint64>(o.value(QStringLiteral("elapsedMs")).toDouble(0));
+        r.fullLog = o.value(QStringLiteral("fullLog")).toString();
+        r.stdoutText = o.value(QStringLiteral("stdoutText")).toString();
+        r.stderrText = o.value(QStringLiteral("stderrText")).toString();
+        m_history.append(r);
+        if (m_history.size() >= 30)
+            break;
+    }
+}
+
+void CustomScriptsPage::saveHistoryToDisk() const
+{
+    if (m_dataDir.isEmpty())
+        return;
+    QDir().mkpath(m_dataDir);
+    constexpr int kMaxPersistedLogChars = 16 * 1024;
+    QJsonArray arr;
+    for (const ScriptRunRecord &r : m_history) {
+        QJsonObject o;
+        o.insert(QStringLiteral("runTime"), r.runTime);
+        o.insert(QStringLiteral("scriptId"), r.scriptId);
+        o.insert(QStringLiteral("scriptName"), r.scriptName);
+        o.insert(QStringLiteral("status"), r.status);
+        o.insert(QStringLiteral("exitCode"), r.exitCode);
+        o.insert(QStringLiteral("elapsedMs"), static_cast<double>(r.elapsedMs));
+        o.insert(QStringLiteral("fullLog"), r.fullLog.left(kMaxPersistedLogChars));
+        o.insert(QStringLiteral("stdoutText"), r.stdoutText.left(kMaxPersistedLogChars));
+        o.insert(QStringLiteral("stderrText"), r.stderrText.left(kMaxPersistedLogChars));
+        arr.append(o);
+    }
+    QJsonObject root;
+    root.insert(QStringLiteral("version"), 1);
+    root.insert(QStringLiteral("records"), arr);
+    QSaveFile sf(historyFilePath());
+    if (!sf.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return;
+    sf.write(QJsonDocument(root).toJson(QJsonDocument::Compact));
+    if (sf.commit())
+        QFile::setPermissions(historyFilePath(), QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+}
+
+void CustomScriptsPage::persistPendingEdits()
+{
+    if (m_sampleActive)
+        return;
+    if (commitEditorToCurrent())
+        saveToDisk();
 }
 
 void CustomScriptsPage::loadFromDisk()
@@ -1060,6 +1137,8 @@ bool CustomScriptsPage::selectScriptById(const QString &id)
     const int idx = indexById(id);
     if (idx < 0)
         return false;
+    if (idx != m_currentIndex)
+        persistPendingEdits();
     loadEditorFromIndex(idx);
     const QSignalBlocker blocker(m_scriptList);
     for (int r = 0; r < m_scriptList->count(); ++r) {
@@ -1652,6 +1731,7 @@ void CustomScriptsPage::finishExecution(const QString &status, int exitCode, con
     m_history.prepend(rec);
     while (m_history.size() > 30)
         m_history.removeLast();
+    saveHistoryToDisk();
     refreshHistoryTable();
 
     const bool ok = (status == QStringLiteral("成功"));

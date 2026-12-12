@@ -632,6 +632,8 @@ void CoreTests::shellConfigRoundTripsAndValidates()
     saved.logVisible = true;
     saved.logHeight = 175;
     saved.currentToolId = QStringLiteral("sysinfo");
+    saved.splitToolId = QStringLiteral("compare");
+    saved.aiCopilotVisible = true;
     saved.toolPages.insert(QStringLiteral("welcome"), QStringLiteral("keys"));
     saved.toolPages.insert(QStringLiteral("Bad Id"), QStringLiteral("p0"));
 
@@ -644,6 +646,8 @@ void CoreTests::shellConfigRoundTripsAndValidates()
     QCOMPARE(loaded.logVisible, true);
     QCOMPARE(loaded.logHeight, 175);
     QCOMPARE(loaded.currentToolId, QStringLiteral("sysinfo"));
+    QCOMPARE(loaded.splitToolId, QStringLiteral("compare"));
+    QCOMPARE(loaded.aiCopilotVisible, true);
     QCOMPARE(loaded.toolPages.value(QStringLiteral("welcome")), QStringLiteral("keys"));
     QVERIFY(!loaded.toolPages.contains(QStringLiteral("Bad Id")));
 }

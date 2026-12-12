@@ -431,13 +431,13 @@ QLabel[role="statTotal"] {
     padding: 1px 7px; font-size: 12px; font-weight: 600;
 }
 QLabel[role="statSame"] {
-    background: #eaf7ef; color: @statusSuccess@;
-    border: 1px solid #b7e4c7; border-radius: 3px;
+    background: @successSoft@; color: @statusSuccess@;
+    border: 1px solid @successBorder@; border-radius: 3px;
     padding: 1px 7px; font-size: 12px; font-weight: 600;
 }
 QLabel[role="statDiff"] {
     background: @dangerSoft@; color: @danger@;
-    border: 1px solid #f5c2c0; border-radius: 3px;
+    border: 1px solid @dangerBorder@; border-radius: 3px;
     padding: 1px 7px; font-size: 12px; font-weight: 600;
 }
 QLabel[role="statLeft"] {

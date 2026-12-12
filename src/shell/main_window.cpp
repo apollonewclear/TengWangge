@@ -1565,6 +1565,9 @@ SessionState MainWindow::captureSessionState() const
     const int cur = currentToolIndex();
     if (cur >= 0 && m_host->state(cur) == ToolHost::State::Ready)
         state.currentToolId = m_host->info(cur).id;
+    if (isSplitViewActive())
+        state.splitToolId = splitToolId();
+    state.aiCopilotVisible = isAiCopilotVisible();
 
     state.toolPages = m_savedToolPages;
     for (int i = 0; i < toolCount(); ++i) {
@@ -1606,6 +1609,10 @@ void MainWindow::applySessionState(const SessionState &state, bool restoreGeomet
 
     if (restoreTool && !state.currentToolId.isEmpty())
         selectToolById(state.currentToolId);
+
+    if (restoreTool && !state.splitToolId.isEmpty() && state.splitToolId != currentToolId())
+        openSplitToolById(state.splitToolId);
+    setAiCopilotVisible(state.aiCopilotVisible);
 
     if (currentView()) {
         const QString savedPage = m_savedToolPages.value(currentToolId());

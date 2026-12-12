@@ -40,6 +40,7 @@ public:
     void rollbackSelectedStep();
     void rollbackAllExecuted();
     void resetExecution();
+    void refreshTheme();
     void abort();
 
     // 测试与自动化截图辅助（同步执行全量流程 / 同步回退）。

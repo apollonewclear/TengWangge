@@ -82,6 +82,7 @@ public:
     ~CustomScriptsPage() override;
 
     void abort();
+    void persistPendingEdits();
     void loadSample();
     void revertSample();
     bool isSampleActive() const { return m_sampleActive; }
@@ -115,8 +116,11 @@ private:
 
     void buildUi();
     QString storageFilePath() const;
+    QString historyFilePath() const;
     void loadFromDisk();
     bool saveToDisk(QString *error = nullptr) const;
+    void loadHistoryFromDisk();
+    void saveHistoryToDisk() const;
     void syncCategoryFilterOptions();
     void rebuildList();
     void loadEditorFromIndex(int index);

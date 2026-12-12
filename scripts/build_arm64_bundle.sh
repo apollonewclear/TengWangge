@@ -35,9 +35,16 @@ if [ -d resources/showcase ]; then
 fi
 
 QT_PLUGINS=$(qmake-qt5 -query QT_INSTALL_PLUGINS 2>/dev/null || echo /usr/lib64/qt5/plugins)
-for sub in platforms imageformats iconengines xcbglintegrations platforminputcontexts; do
-  [ -d "$QT_PLUGINS/$sub" ] && cp -a "$QT_PLUGINS/$sub"/*.so "$STAGE/plugins/$sub/" 2>/dev/null || true
-done
+copy_plugin() {
+  local sub="$1" name="$2"
+  [ -f "$QT_PLUGINS/$sub/$name" ] && cp -a "$QT_PLUGINS/$sub/$name" "$STAGE/plugins/$sub/" || true
+}
+# 仅按需白名单拷贝实际使用的 Qt5 插件，防止误带虚拟键盘/Wayland 拖入无用 QML/Quick 运行时
+for p in libqxcb.so libqoffscreen.so libqminimal.so; do copy_plugin platforms "$p"; done
+for p in libfcitxplatforminputcontextplugin.so libfcitx5platforminputcontextplugin.so libibusplatforminputcontextplugin.so libcomposeplatforminputcontextplugin.so; do copy_plugin platforminputcontexts "$p"; done
+for p in libqsvg.so libqjpeg.so libqgif.so libqico.so; do copy_plugin imageformats "$p"; done
+for p in libqsvgicon.so; do copy_plugin iconengines "$p"; done
+for p in libqxcb-glx-integration.so; do copy_plugin xcbglintegrations "$p"; done
 
 # 强制校验 fcitx 中文输入法插件必须存在，防止后续打包遗漏
 test -f "$STAGE/plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so"

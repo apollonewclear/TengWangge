@@ -914,4 +914,42 @@ void FolderComparePage::setFilterMode(FilterMode mode)
     rebuildViews();
 }
 
+QString FolderComparePage::aiContextSummary() const
+{
+    if (m_result.entries.isEmpty())
+        return {};
+    QStringList lines;
+    lines << QStringLiteral("当前视图：文件夹比较");
+    lines << QStringLiteral("左侧目录：%1 | 右侧目录：%2").arg(m_leftDir->text(), m_rightDir->text());
+    lines << QStringLiteral("对比统计：相同 %1 | 差异 %2 | 仅左侧 %3 | 仅右侧 %4")
+                 .arg(m_result.sameCount)
+                 .arg(m_result.diffCount)
+                 .arg(m_result.leftOnlyCount)
+                 .arg(m_result.rightOnlyCount);
+    int shown = 0;
+    for (const cmp::FolderEntry &e : m_result.entries) {
+        if (e.status == cmp::FolderEntryStatus::Same)
+            continue;
+        if (shown == 0)
+            lines << QStringLiteral("异常/差异条目摘录：");
+        if (shown >= 8)
+            break;
+        ++shown;
+        QString st = QStringLiteral("差异");
+        if (e.status == cmp::FolderEntryStatus::LeftOnly)
+            st = QStringLiteral("仅左侧");
+        else if (e.status == cmp::FolderEntryStatus::RightOnly)
+            st = QStringLiteral("仅右侧");
+        else if (e.status == cmp::FolderEntryStatus::LeftNewer)
+            st = QStringLiteral("左较新");
+        else if (e.status == cmp::FolderEntryStatus::RightNewer)
+            st = QStringLiteral("右较新");
+        lines << QStringLiteral("  - [%1] %2").arg(st, e.relPath);
+    }
+    QString out = lines.join(QLatin1Char('\n'));
+    if (out.size() > 1450)
+        out = out.left(1447) + QStringLiteral("...");
+    return out;
+}
+
 } // namespace tw

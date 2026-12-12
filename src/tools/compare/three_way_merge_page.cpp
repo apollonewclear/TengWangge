@@ -518,15 +518,23 @@ void ThreeWayMergePage::highlightChunkInSources(int chunkIndex)
         }
     };
 
-    const QColor conflictBg(0xfd, 0xd8, 0xd8);
-    const QColor leftBg(0xdc, 0xec, 0xfd);
-    const QColor rightBg(0xff, 0xe8, 0xc2);
-    const QColor baseBg(0xee, 0xf1, 0xf5);
+    const bool dark = (Theme::activeMode() == ThemeMode::Dark);
+    const QColor conflictBg = dark ? QColor(0x52, 0x1c, 0x24) : QColor(0xfd, 0xd8, 0xd8);
+    const QColor leftBg = dark ? QColor(0x17, 0x2a, 0x45) : QColor(0xdc, 0xec, 0xfd);
+    const QColor rightBg = dark ? QColor(0x3b, 0x2a, 0x14) : QColor(0xff, 0xe8, 0xc2);
+    const QColor baseBg = dark ? QColor(0x1a, 0x22, 0x34) : QColor(0xee, 0xf1, 0xf5);
 
     const bool isConflict = (c.kind == cmp::MergeChunkKind::Conflict);
     mark(m_leftView, c.leftStartLine, c.leftLines.size(), isConflict ? conflictBg : leftBg);
     mark(m_baseView, c.baseStartLine, c.baseLines.size(), baseBg);
     mark(m_rightView, c.rightStartLine, c.rightLines.size(), isConflict ? conflictBg : rightBg);
+}
+
+void ThreeWayMergePage::refreshTheme()
+{
+    const int idx = selectedChunkIndex();
+    if (idx >= 0)
+        highlightChunkInSources(idx);
 }
 
 int ThreeWayMergePage::selectedChunkIndex() const
@@ -661,6 +669,42 @@ void ThreeWayMergePage::browseFile(QLineEdit *target, const QString &title, bool
         else if (target == m_rightPath)
             m_rightView->setPlainText(content);
     }
+}
+
+QString ThreeWayMergePage::aiContextSummary() const
+{
+    if (m_result.chunks.isEmpty())
+        return {};
+
+    QStringList lines;
+    lines << QStringLiteral("当前视图：三方合并");
+    lines << QStringLiteral("基线：%1 | 左侧：%2 | 右侧：%3")
+                 .arg(m_basePath && !m_basePath->text().isEmpty() ? m_basePath->text() : QStringLiteral("(基线)"),
+                      m_leftPath && !m_leftPath->text().isEmpty() ? m_leftPath->text() : QStringLiteral("(左侧)"),
+                      m_rightPath && !m_rightPath->text().isEmpty() ? m_rightPath->text() : QStringLiteral("(右侧)"));
+    lines << QStringLiteral("合并统计：自动合并 %1 块 | 总冲突 %2 处 | 未解决冲突 %3 处")
+                 .arg(m_result.autoMergedCount)
+                 .arg(m_result.conflictCount)
+                 .arg(m_result.unresolvedConflictCount());
+
+    int shown = 0;
+    for (const cmp::MergeChunk &c : m_result.chunks) {
+        if (c.kind != cmp::MergeChunkKind::Conflict)
+            continue;
+        if (shown >= 2)
+            break;
+        ++shown;
+        lines << QStringLiteral("  [冲突 #%1] %2")
+                     .arg(c.index + 1)
+                     .arg(c.isConflictUnresolved() ? QStringLiteral("未解决") : QStringLiteral("已选择决议"));
+        lines << QStringLiteral("    Left : %1").arg(c.leftLines.join(QStringLiteral(" | ")).left(140));
+        lines << QStringLiteral("    Right: %1").arg(c.rightLines.join(QStringLiteral(" | ")).left(140));
+    }
+
+    QString out = lines.join(QLatin1Char('\n'));
+    if (out.size() > 1450)
+        out = out.left(1447) + QStringLiteral("...");
+    return out;
 }
 
 } // namespace tw

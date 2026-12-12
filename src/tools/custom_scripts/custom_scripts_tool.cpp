@@ -78,8 +78,10 @@ bool CustomScriptsTool::handleIntent(const ToolIntent &intent)
 
 void CustomScriptsTool::shutdown()
 {
-    if (m_page)
+    if (m_page) {
+        m_page->persistPendingEdits();
         m_page->abort();
+    }
 }
 
 CustomScriptsPage *CustomScriptsTool::page() const
