@@ -4,6 +4,43 @@
 
 ---
 
+## 2026-12-09 · 分支 `feat/ai-nextgen-ui`（`v2.0.0` AI 次世代科技感 UI + 外部开源生态融合）
+
+**主题**：在独立分支 `feat/ai-nextgen-ui` 上解除传统纯内部依赖束缚，融合三大 MIT 开源引擎与官方 `Qt5::Network` / `Qt5::Svg` 模块，打造面向 AI 时代的深空极光态势中枢与双引擎智能运维副驾
+
+### 主要改动
+1. **引入三大外部开源组件（`third_party/`，MIT 协议）与 `Qt5::Network` / `Qt5::Svg`**
+   - **`MD4C`**（`third_party/md4c`）：CommonMark + GFM 高速 C99 Markdown 解析器，驱动 AI 副驾结构化表格、代码块与引用块渲染；
+   - **`QSourceHighliter`**（`third_party/qsourcehighliter`）：零正则多语言高速语法高亮引擎，新增 `AiCyberDark` / `AiDaylight` 双套 AI 霓虹配色并接入「自定义脚本」代码编辑器（自动按 Bash / Python3 切换语法高亮）；
+   - **`QtWaitingSpinner`**（`third_party/qtwaitingspinner`）：平滑旋转矢量微加载器，驱动 AI 推理状态动效。
+2. **次世代深空极光 / 极昼科技双主题与发光导航外壳**（`src/shell/theme.cpp`、`src/shell/resources/theme.qss`、`src/shell/tool_rail.cpp`）
+   - 默认启用 **Obsidian Aurora AI（深空黑曜石 `#0b0f19` + 霓虹天青 `#38bdf8` + 极光紫 `#a855f7`）**，一键切换 **Frosted Daylight AI（极昼冷白科技风）**；
+   - 窗口顶边新增 `2px` 极光渐变能量灯带，主按钮与进度条升级为蓝-靛-紫三色线性渐变，左侧栏选中项升级为水平渐变光晕胶囊 + 左侧发光霓虹指示条。
+3. **AI 智能运维态势中枢首页（Bento Mission Control）**（`src/tools/welcome/welcome_tool.cpp`）
+   - 顶部 **`AuroraHeroBanner`**：自定义 `QPainter` 渲染点阵科技网格与动态双正弦极光能量波，内嵌自然语言 AI 指令输入栏与 4 枚快捷意图胶囊；
+   - 中部三联 **`SparklineBentoCard`**：实时采样 CPU / 物理内存 / 根分区并绘制 36 点平滑发光面积波形图与呼吸端点；
+   - 底部 3×3 **`BentoModuleCard`** 发光玻璃模块矩阵，单击直达任意模块。
+4. **双引擎 AI 智能运维副驾侧边栏（`Ctrl+J` / 顶栏 `✦ AI 副驾`）**（`src/shell/ai_copilot_panel.{h,cpp}`）
+   - **内置离线麒麟专家引擎**（内网零配置即用，结合本机实时指标与平台日志流式生成排障表格与可执行 Bash/Python 脚本）+ **在线 OpenAI 兼容流式引擎**（支持接入本地 Ollama / DeepSeek / Qwen SSE 流式接口，带无数据超时守卫、手动「■ 停止」中断与离线自动无感回退）；
+   - **跨工具闭环联动与安全加固**：AI 生成脚本后支持多代码块可执行脚本优先识别与 **「⚡ 一键写入自定义脚本」**；`MD4C` 强制开启 `MD_FLAG_NOHTML` 阻断原始 HTML 注入；引擎配置以 `0600` 权限持久化至 `ai_copilot.ini`（`API Key` 仅驻留内存或读取 `TENGWANGGE_AI_API_KEY`，绝不落盘）。
+5. **全链路健壮性、主题实时切换与小屏布局加固**
+   - 扩展 `ITool::themeChanged()`、`ToolHost::notifyThemeChanged()`、`LogPanel::refreshTheme()` 与顶栏/页签矢量图标重绘，消除深/浅色实时切换时的残留旧色；
+   - 「自定义脚本」支持 Unix 独立进程组（`setpgid`）整树终止回收、`512 KB` / `4000` 行超量输出防卡死限流、流式 `QTextDecoder` 防分包乱码、长标题省略防裁切、编辑器行号栏、JSON 清单批量导入、自定义环境变量与报错一键「✦ AI 诊断」闭环；
+   - AI 副驾接入可拖拽水平分割器，窄屏下与双栏分屏同开时自动折叠左侧栏并纳入 `F6` 焦点环；升级历史消息 HTML 增量缓存 + `65ms` 流式节流 + 智能滚动保持 + 滑动上下文窗口 + `ITool::aiContextSummary()` 实时业务上下文感知；
+   - 放行 `/root/.local/share/TengWangge` 解决麒麟 `root` 管理员启动拒载；新增 `cleanHostProcessEnvironment()` 并在 `TengWangge.sh` 中保存宿主机原始环境，杜绝便携包 `LD_LIBRARY_PATH` 污染外部 `gdb`/`tar`/`python3`/`disql` 子进程；全量移除界面彩色 Emoji（改用平台 SVG 矢量图标）消除麒麟 ARM64 `render glyph failed err=13` 警告；
+   - 极光首页改用真实 `/proc` 遥测起绘曲线，远程 SSH/X11 自动静态极光降耗，补齐 10 大模块配置清单与 12 项快捷键表并将 Bento 3×3 末位升级为「AI 运维副驾」直达入口；
+   - 平台部署批量配置模板 `mode=replace_keys` 支持 `section=<节名>`（及模板自带静态 `[Section]` 头）按节作用域替换；补齐 `scripts/build_x86_64_bundle.sh` 统一打包脚本、`THIRD_PARTY_NOTICES.md` 与 `packaging/github-actions-ci.yml`；
+   - **暗色主题全模块视觉修复与瘦身加固**：修复文件对比（行/字符差异高亮、三方合并冲突块、填充斜线）、平台部署（流程图节点/分组底色、配置 Diff 预览）及 `theme.qss` 中 `statSame`/`statDiff` 徽章在暗黑模式下的浅色残留并全量接入 `ITool::themeChanged()`；双架构打包脚本切换 Qt5 插件白名单，剔除冗余 `VirtualKeyboard`/`Wayland`/`QML`/`Quick`/`KF5` 依赖（`x86_64` 全量包由 `46 MB` 瘦身至 `38 MB`，`ARM64` 包瘦身至 `37 MB`），同时补齐 `TengWangge.sh` 对系统 `libQt5NetworkKS.so.5` 与 `ldd` 的防闪退校验；
+   - **防丢编辑、状态持久、安全与全工具 AI 上下文闭环**：自定义脚本切换列表项与窗口关闭自动保存未点保存的修改，持久化最近 30 条执行历史至 `history.json`（`0600`）；`ShellConfig` 新增分屏工具与 AI 副驾展开状态持久化；修复平台部署自定义 DB CLI 命令行模板明文密码暴露（改为环境变量 `"$DB_PASSWORD"` 展开 + 输出脱敏）并补齐 `.zip` 压缩包 `unzip -Z` / `unzip -p` 软链逃逸对称校验；为平台部署、崩溃分析、参数检查、文件对比与筛选去重补齐脱敏实时 `ITool::aiContextSummary()`（至此 7/7 核心业务与诊断工具 100% 接入），并为参数检查接入 `themeChanged()` 实时重绘行号栏与高亮；
+   - **架构模块化重构与全文档对齐**：将 `6,922` 行 `deploy_engine.cpp` 无损拆分为 6 个高内聚子模块（`deploy_shell_fs` / `deploy_sql_ops` / `deploy_config_ops` / `deploy_plan_io` / `deploy_verify` / `deploy_engine` + `deploy_engine_internal.h`），提升增量并发编译效率与职责隔离度；同步更新全部 5 份项目文档至 `v2.0.0` 最新实态。
+
+### `v2.0.0`（`feat/ai-nextgen-ui`）双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+- `TengWangge-2.0.0-kylin-x86_64.tar.gz`（`38 MB`，SHA-256: `fba00994da9626ac05afa782a75d8a129e6fe7a7d4d15b58a5d3513b2a505c4b`）
+- `TengWangge-2.0.0-kylin-x86_64-lite.tar.gz`（`1.3 MB`，SHA-256: `767ad089c47a872116c17b6898ec2954cac02c15a2eae37f51b47c71aac66302`）
+- `TengWangge-2.0.0-kylin-aarch64.tar.gz`（`37 MB`，SHA-256: `e2b88572d2ad325a8c78dfdead5eef96eb8411a2796cfed2523eb71074443dca`）
+
+---
+
 ## 2026-12-09 · 正式发布稳定版 `tengwangge_v1.1.2`（`v1.1.2` 全文档同步与版本冻结）
 
 **主题**：将包含 Wave 1 & Wave 2 视觉/架构突破、安全加固与「自定义脚本」扩展模块的稳定基线正式定版为 `v1.1.2`（Git Tag `tengwangge_v1.1.2`），并同步更新全套 5 份项目文档

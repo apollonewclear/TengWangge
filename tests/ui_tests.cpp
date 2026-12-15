@@ -6,9 +6,11 @@
 #include "core/platform_services.h"
 #include "core/shell_config.h"
 #include "shell/elided_label.h"
+#include "shell/ai_copilot_panel.h"
 #include "shell/icon_factory.h"
 #include "shell/log_panel.h"
 #include "shell/main_window.h"
+#include "shell/markdown_renderer.h"
 #include "shell/quick_launcher.h"
 #include "shell/status_strip.h"
 #include "shell/theme.h"
@@ -36,11 +38,14 @@
 #include "tools/deploy/deploy_flow_widget.h"
 #include "tools/deploy/deploy_tool.h"
 #include "tools/deploy/deploy_verify_page.h"
+#include "tools/param_check_high/check_high_page.h"
 #include "tools/task_demo/task_demo_tool.h"
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QFile>
+#include <QFileInfo>
 #include <QHeaderView>
 #include <QProcess>
 #include <QLabel>
@@ -50,12 +55,18 @@
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QStackedWidget>
+#include <QStandardPaths>
 #include <QTabBar>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextBlock>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#ifdef Q_OS_UNIX
+#include <csignal>
+#endif
 
 #include <memory>
 #include <stdexcept>
@@ -261,6 +272,9 @@ private slots:
     void wave2_splitViewAndIntentBus();
     void deploy_tarSymlinkEscapeRejectedAndRelativeAllowed();
     void customScripts_addPersistExecuteAndSample();
+    void aiNextGen_missionControlCopilotMarkdownAndScriptInjection();
+    void aiNextGen_hardeningThemeProcessGroupTimeoutAndLayout();
+    void v200_darkThemeSecurityPersistenceAndAiContext();
 
     // ---- 导航锁 ----
     void lock_blocksToolAndPageNavigation();
@@ -3039,7 +3053,7 @@ void UiTests::phase3_darkThemeDensityAndCommandPalette()
     const QString darkCompactQss = Theme::dark(UiDensity::Compact).styleSheet();
     QVERIFY(!darkCompactQss.isEmpty());
     QVERIFY(!darkCompactQss.contains(QLatin1Char('@')));
-    QVERIFY(darkCompactQss.contains(QStringLiteral("#16191f")));
+    QVERIFY(darkCompactQss.contains(QStringLiteral("#0b0f19")));
     QVERIFY(darkCompactQss.contains(QStringLiteral("height: 21px")));
 
     // 验证全局命令面板同时支持工具与命令检索
@@ -3060,31 +3074,31 @@ void UiTests::phase3_darkThemeDensityAndCommandPalette()
         QVERIFY(registerBuiltinTools(reg));
         auto platform = std::make_unique<PlatformServices>(paths);
         MainWindow w(std::move(platform), std::move(reg));
-        QCOMPARE(w.themeMode(), ThemeMode::Light);
+        QCOMPARE(w.themeMode(), ThemeMode::Dark);
         QCOMPARE(w.uiDensity(), UiDensity::Standard);
 
         QVERIFY(w.executeGlobalCommand(QStringLiteral("toggle-theme")));
         QVERIFY(w.executeGlobalCommand(QStringLiteral("toggle-density")));
-        QCOMPARE(w.themeMode(), ThemeMode::Dark);
+        QCOMPARE(w.themeMode(), ThemeMode::Light);
         QCOMPARE(w.uiDensity(), UiDensity::Compact);
-        QCOMPARE(Theme::activeMode(), ThemeMode::Dark);
+        QCOMPARE(Theme::activeMode(), ThemeMode::Light);
         QCOMPARE(Theme::activeDensity(), UiDensity::Compact);
         QVERIFY(w.saveSessionState());
     }
 
-    Theme::setActive(ThemeMode::Light, UiDensity::Standard);
+    Theme::setActive(ThemeMode::Dark, UiDensity::Standard);
     {
         ToolRegistry reg;
         QVERIFY(registerBuiltinTools(reg));
         auto platform = std::make_unique<PlatformServices>(paths);
         MainWindow w2(std::move(platform), std::move(reg));
         QVERIFY(w2.loadSessionState(false, false));
-        QCOMPARE(w2.themeMode(), ThemeMode::Dark);
+        QCOMPARE(w2.themeMode(), ThemeMode::Light);
         QCOMPARE(w2.uiDensity(), UiDensity::Compact);
     }
 
-    // 恢复默认浅色标准主题，避免影响后续测试
-    Theme::setActive(ThemeMode::Light, UiDensity::Standard);
+    // 恢复默认深空黑曜石标准主题
+    Theme::setActive(ThemeMode::Dark, UiDensity::Standard);
 }
 
 void UiTests::threeMergedTools_sampleAndRevertAlignment()
@@ -3186,6 +3200,26 @@ void UiTests::deploy_batchTemplateReplaceSameKeysInPlace()
     const dep::ConfigPreviewResult prev2 = dep::previewConfigModification(cfgPath, {rule}, {}, {});
     QVERIFY2(prev2.ok, qPrintable(prev2.error));
     QCOMPARE(prev2.afterText, QStringLiteral("id\t111\nname\tneo\nname\ttrinity\nport\t8080\n"));
+
+    // 3. 多 [Section] 文件按节限定替换：指定 section=workers（或模板首行带 [workers]）时绝不误伤 [global] 同名键
+    const QString iniPath = dir.filePath(QStringLiteral("scoped.ini"));
+    {
+        QFile f(iniPath);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("[global]\nname = master\nport = 9000\n\n[workers]\nname = old1\nname = old2\nrole = compute\n");
+    }
+    dep::ConfigModifyRule secRule;
+    secRule.format = dep::ConfigFileFormat::BatchTemplate;
+    secRule.action = dep::ConfigModifyAction::SetOrAdd;
+    secRule.section = QStringLiteral("mode=replace_keys;section=workers");
+    secRule.key = QStringLiteral("w1;w2;w3");
+    secRule.value = QStringLiteral("name = {ITEM}");
+    const dep::ConfigPreviewResult prev3 = dep::previewConfigModification(iniPath, {secRule}, {}, {});
+    QVERIFY2(prev3.ok, qPrintable(prev3.error));
+    QVERIFY(prev3.afterText.contains(QStringLiteral("[global]\nname = master\nport = 9000")));
+    QVERIFY(!prev3.afterText.contains(QStringLiteral("old1")));
+    QVERIFY(!prev3.afterText.contains(QStringLiteral("old2")));
+    QVERIFY(prev3.afterText.contains(QStringLiteral("[workers]\nname = w1\nname = w2\nname = w3\nrole = compute")));
 }
 
 void UiTests::wave2_splitViewAndIntentBus()
@@ -3349,6 +3383,558 @@ void UiTests::customScripts_addPersistExecuteAndSample()
         QCOMPARE(page->scriptCount(), 2);
         QVERIFY(page->selectScriptById(addedId));
     }
+}
+
+void UiTests::aiNextGen_missionControlCopilotMarkdownAndScriptInjection()
+{
+    // 1. 验证外部开源组件 MD4C (CommonMark + GFM) 表格与代码块 HTML 渲染
+    const QString md = QStringLiteral(
+        "### 巡检报告\n"
+        "| 指标 | 值 |\n"
+        "| --- | --- |\n"
+        "| CPU | `18%` |\n\n"
+        "```bash\n"
+        "echo ok\n"
+        "```\n");
+    const QString html = MarkdownRenderer::toBodyHtml(md);
+    QVERIFY(html.contains(QStringLiteral("<table>")));
+    QVERIFY(html.contains(QStringLiteral("<code>18%</code>")));
+    QVERIFY(html.contains(QStringLiteral("<pre><code")));
+
+    // 2. 启动 AI 次世代态势工作台并截屏（深空黑曜石 + 极昼科技双主题）
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    auto platform = std::make_unique<PlatformServices>(DataPaths(dir.filePath(QStringLiteral("data"))));
+    ToolRegistry registry;
+    QVERIFY(registerBuiltinTools(registry));
+    MainWindow w(std::move(platform), std::move(registry), nullptr, QStringLiteral("welcome"));
+    w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
+    w.resize(1380, 840);
+    w.show();
+    QTest::qWait(60);
+    shot(&w, QStringLiteral("ai-nextgen-home-dark"));
+
+    w.setAppearance(ThemeMode::Light, UiDensity::Standard);
+    QTest::qWait(30);
+    shot(&w, QStringLiteral("ai-nextgen-home-light"));
+    w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
+
+    // 3. 从首页极光 AI 指令栏直接发起自然语言脚本生成请求
+    QWidget *homePage = w.currentView()->pageWidget(0);
+    auto *promptEdit = homePage->findChild<QLineEdit *>(QStringLiteral("welcome.aiPromptEdit"));
+    auto *askBtn = homePage->findChild<QPushButton *>(QStringLiteral("welcome.aiAskBtn"));
+    QVERIFY(promptEdit && askBtn);
+    QVERIFY(!w.isAiCopilotVisible());
+
+    QSignalSpy aiDone(w.aiCopilotPanel(), &AiCopilotPanel::responseCompleted);
+    promptEdit->setText(QStringLiteral("请生成一段 Python3 日志错误聚合分析脚本"));
+    askBtn->click();
+    QVERIFY(w.isAiCopilotVisible());
+    QTRY_COMPARE_WITH_TIMEOUT(aiDone.count(), 1, 5000);
+    QCOMPARE(w.aiCopilotPanel()->latestExtractedCode().interpreter, QStringLiteral("python3"));
+    QVERIFY(!w.aiCopilotPanel()->latestExtractedCode().code.isEmpty());
+    shot(&w, QStringLiteral("ai-nextgen-copilot-dark"));
+
+    // 4. 一键将 AI 生成的 Python 脚本注入「自定义脚本」模块并开启 QSourceHighliter 语法高亮
+    QVERIFY(w.aiCopilotPanel()->injectLatestCodeToCustomScripts());
+    QCOMPARE(w.currentToolId(), QStringLiteral("custom-scripts"));
+    auto *csPage = qobject_cast<CustomScriptsPage *>(w.currentView()->pageWidget(0));
+    QVERIFY(csPage);
+    QCOMPARE(csPage->scriptCount(), 1);
+    shot(&w, QStringLiteral("ai-nextgen-script-highlight-dark"));
+}
+
+void UiTests::aiNextGen_hardeningThemeProcessGroupTimeoutAndLayout()
+{
+    // 1. MD4C MD_FLAG_NOHTML 安全转义验证：阻断原始 HTML 标签透传
+    const QString unsafeMd = QStringLiteral("报警日志：<script>alert(1)</script> 与 <img src=\"http://evil.local/x.png\"> 及泛型 `std::vector<int>`");
+    const QString safeHtml = MarkdownRenderer::toBodyHtml(unsafeMd);
+    QVERIFY(!safeHtml.contains(QStringLiteral("<script>"), Qt::CaseInsensitive));
+    QVERIFY(!safeHtml.contains(QStringLiteral("<img"), Qt::CaseInsensitive));
+
+    // 2. 多代码块智能提取：前有 JSON 数据示例、后有 Bash 脚本时应精准选中可执行 Bash 块
+    const QString multiMd = QStringLiteral(
+        "配置样例：\n```json\n{\"port\": 8080}\n```\n\n修复执行脚本：\n```bash\n#!/usr/bin/env bash\necho fix_applied\n```\n");
+    const AiCopilotPanel::ExtractedCode ex = AiCopilotPanel::extractCodeBlock(multiMd, QStringLiteral("修复端口配置"));
+    QCOMPARE(ex.interpreter, QStringLiteral("bash"));
+    QVERIFY(ex.code.contains(QStringLiteral("echo fix_applied")));
+    QVERIFY(!ex.code.contains(QStringLiteral("\"port\"")));
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const DataPaths paths(dir.filePath(QStringLiteral("data")));
+
+    // 3. AI 副驾配置 0600 持久化（绝不落盘 API Key）、手动中断与不可达超时无感降级
+    {
+        auto platform = std::make_unique<PlatformServices>(paths);
+        ToolRegistry registry;
+        QVERIFY(registerBuiltinTools(registry));
+        MainWindow w(std::move(platform), std::move(registry), nullptr, QStringLiteral("welcome"));
+        w.resize(1100, 720);
+        w.show();
+
+        // 3a. 切换暗黑 <-> 极昼主题时，LogPanel 既有日志前景色必须实时同步刷新（消除白底白字）
+        w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
+        QTextCursor darkCur(w.logPanel()->view()->document());
+        darkCur.movePosition(QTextCursor::Start);
+        darkCur.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, 1);
+        const QColor darkLogFg = darkCur.charFormat().foreground().color();
+
+        w.setAppearance(ThemeMode::Light, UiDensity::Standard);
+        QTextCursor lightCur(w.logPanel()->view()->document());
+        lightCur.movePosition(QTextCursor::Start);
+        lightCur.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, 1);
+        const QColor lightLogFg = lightCur.charFormat().foreground().color();
+        QVERIFY(darkLogFg != lightLogFg);
+        QCOMPARE(lightLogFg, Theme::workbench().logColor(LogLevel::Info));
+
+        // 3b. 窄窗口下「分屏 + AI 副驾」同时开启时自动折叠左侧栏保障工作区宽度，且 F6 焦点环可达
+        w.setSidebarCollapsed(false);
+        QVERIFY(!w.isSidebarCollapsed());
+        QVERIFY(w.openSplitToolById(QStringLiteral("compare")));
+        w.setAiCopilotVisible(true);
+        QVERIFY(w.isSidebarCollapsed());
+        for (int z = 0; z < 7; ++z)
+            w.cycleFocus();
+
+        // 3c. 引擎配置 0600 落盘且 API Key 零泄漏
+        AiCopilotPanel *ai = w.aiCopilotPanel();
+        ai->setEngineConfig(AiCopilotPanel::EngineMode::OnlineOpenAiCompatible,
+                            QStringLiteral("http://127.0.0.1:1/v1/chat/completions"),
+                            QStringLiteral("qwen2.5-coder:14b"),
+                            QStringLiteral("sk-SUPER-SECRET-NEVER-PERSIST-999"),
+                            true);
+        const QString iniFile = dir.filePath(QStringLiteral("data/config/ai_copilot.ini"));
+        QVERIFY(QFile::exists(iniFile));
+#ifdef Q_OS_UNIX
+        const QFileDevice::Permissions perms = QFileInfo(iniFile).permissions();
+        QVERIFY(!(perms & QFileDevice::ReadGroup));
+        QVERIFY(!(perms & QFileDevice::ReadOther));
+#endif
+        QFile rawIni(iniFile);
+        QVERIFY(rawIni.open(QIODevice::ReadOnly));
+        const QByteArray rawBytes = rawIni.readAll();
+        QVERIFY(rawBytes.contains("qwen2.5-coder:14b"));
+        QVERIFY(!rawBytes.contains("sk-SUPER-SECRET-NEVER-PERSIST-999"));
+
+        // 3d. 在线不可达 / 超时自动无感降级到内置离线专家引擎
+        ai->setNetworkTimeoutMs(200);
+        QSignalSpy doneSpy(ai, &AiCopilotPanel::responseCompleted);
+        ai->submitPrompt(QStringLiteral("巡检本机状态"));
+        QVERIFY(ai->isBusy());
+        QTRY_COMPARE_WITH_TIMEOUT(doneSpy.count(), 1, 5000);
+        QVERIFY(!ai->isBusy());
+        QVERIFY(!ai->latestExtractedCode().code.isEmpty());
+
+        // 3e. 离线流式打字机生成中途手动 stopGeneration()
+        ai->setEngineConfig(AiCopilotPanel::EngineMode::OfflineExpert,
+                            ai->apiEndpoint(), ai->apiModel(), QString(), false);
+        ai->submitPrompt(QStringLiteral("生成达梦数据库巡检脚本"));
+        QVERIFY(ai->isBusy());
+        ai->stopGeneration();
+        QVERIFY(!ai->isBusy());
+    }
+
+    // 4. 新窗口重启后自动恢复 AI 引擎非敏感配置，且验证自定义脚本进程组回收、输出限流与动态分类
+    {
+        auto platform = std::make_unique<PlatformServices>(paths);
+        ToolRegistry registry;
+        QVERIFY(registerBuiltinTools(registry));
+        MainWindow w(std::move(platform), std::move(registry), nullptr, QStringLiteral("custom-scripts"));
+        QCOMPARE(w.aiCopilotPanel()->apiModel(), QStringLiteral("qwen2.5-coder:14b"));
+
+        auto *csPage = qobject_cast<CustomScriptsPage *>(w.currentView()->pageWidget(0));
+        QVERIFY(csPage);
+
+        // 4a. 动态分类过滤自动收录「AI 生成」与自定义新分类
+        CustomScriptItem customCatItem;
+        customCatItem.name = QStringLiteral("超量输出限流验证");
+        customCatItem.category = QStringLiteral("专项压测");
+        customCatItem.interpreter = QStringLiteral("python3");
+        customCatItem.scriptContent = QStringLiteral("print('A' * 600000)\n");
+        csPage->addScript(customCatItem, true);
+
+        auto *catFilter = csPage->findChild<QComboBox *>(QStringLiteral("customScripts.catFilter"));
+        QVERIFY(catFilter);
+        QVERIFY(catFilter->findText(QStringLiteral("AI 生成")) >= 0);
+        QVERIFY(catFilter->findText(QStringLiteral("专项压测")) >= 0);
+
+        // 4b. > 512 KB 超量输出自动触发限流保护且不卡死进程结束
+        QSignalSpy finSpy(csPage, &CustomScriptsPage::scriptFinished);
+        QVERIFY(csPage->runCurrentScript());
+        QTRY_COMPARE_WITH_TIMEOUT(finSpy.count(), 1, 8000);
+        QCOMPARE(csPage->lastRunStatus(), QStringLiteral("成功"));
+        QVERIFY(csPage->currentOutputText().contains(QStringLiteral("[保护机制]")));
+
+#ifdef Q_OS_UNIX
+        // 4c. Unix 独立进程组整树回收验证：停止父脚本时派生的 sleep 子进程一并终止，无孤儿残留
+        const QString pidFile = dir.filePath(QStringLiteral("child_sleep.pid"));
+        CustomScriptItem treeItem;
+        treeItem.name = QStringLiteral("子进程树回收验证");
+        treeItem.interpreter = QStringLiteral("bash");
+        treeItem.scriptContent = QStringLiteral(
+            "sleep 30 &\n"
+            "CHILD=$!\n"
+            "echo \"${CHILD}\" > '%1'\n"
+            "echo \"spawned:${CHILD}\"\n"
+            "wait \"${CHILD}\"\n").arg(pidFile);
+        csPage->addScript(treeItem, true);
+
+        finSpy.clear();
+        QVERIFY(csPage->runCurrentScript());
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(pidFile).size() > 0, 4000);
+        QFile pf(pidFile);
+        QVERIFY(pf.open(QIODevice::ReadOnly));
+        const qint64 childPid = pf.readAll().trimmed().toLongLong();
+        QVERIFY(childPid > 1);
+
+        csPage->stopCurrentScript();
+        QTRY_COMPARE_WITH_TIMEOUT(finSpy.count(), 1, 5000);
+        QCOMPARE(csPage->lastRunStatus(), QStringLiteral("已取消"));
+        QTRY_VERIFY_WITH_TIMEOUT(::kill(static_cast<pid_t>(childPid), 0) != 0, 3000);
+#endif
+
+        // 4d. 自定义环境变量透传、敏感值脱敏、JSON 清单批量导入与报错一键 AI 上下文诊断闭环
+        CustomScriptItem envErrItem;
+        envErrItem.name = QStringLiteral("环境与AI诊断验证");
+        envErrItem.interpreter = QStringLiteral("bash");
+        envErrItem.envVars = QStringLiteral("TW_ENV_CHECK=kylin2026;API_SECRET=topsecret999");
+        envErrItem.scriptContent = QStringLiteral(
+            "echo \"env=$TW_ENV_CHECK\"\n"
+            "echo \"boom_stderr_marker_42\" >&2\n"
+            "exit 2\n");
+        csPage->addScript(envErrItem, true);
+
+        finSpy.clear();
+        QVERIFY(csPage->runCurrentScript());
+        QTRY_COMPARE_WITH_TIMEOUT(finSpy.count(), 1, 5000);
+        QCOMPARE(csPage->lastExitCode(), 2);
+        QVERIFY(csPage->currentOutputText().contains(QStringLiteral("env=kylin2026")));
+
+        const QString ctx = csPage->aiContextSummary();
+        QVERIFY(ctx.contains(QStringLiteral("TW_ENV_CHECK=kylin2026")));
+        QVERIFY(ctx.contains(QStringLiteral("API_SECRET=***")));
+        QVERIFY(!ctx.contains(QStringLiteral("topsecret999")));
+        QVERIFY(ctx.contains(QStringLiteral("boom_stderr_marker_42")));
+
+        // JSON 清单合并导入（不覆盖已有脚本，冲突 ID 自动重分配）
+        const QString jsonListPath = dir.filePath(QStringLiteral("team_scripts.json"));
+        {
+            QFile jf(jsonListPath);
+            QVERIFY(jf.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            jf.write(R"({"version":1,"scripts":[{"id":"dup-id","name":"团队巡检A","category":"团队共享","interpreter":"bash","scriptContent":"echo A\n"},{"id":"dup-id","name":"团队巡检B","category":"团队共享","interpreter":"python3","scriptContent":"print('B')\n"}]})");
+        }
+        const int beforeCount = csPage->scriptCount();
+        QString impErr;
+        QCOMPARE(csPage->importScriptsJsonFile(jsonListPath, &impErr), 2);
+        QCOMPARE(csPage->scriptCount(), beforeCount + 2);
+
+        // 报错后点击「✦ AI 诊断」，自动唤起 AI 副驾并携带实时上下文完成诊断
+        w.aiCopilotPanel()->setEngineConfig(AiCopilotPanel::EngineMode::OfflineExpert,
+                                            w.aiCopilotPanel()->apiEndpoint(),
+                                            w.aiCopilotPanel()->apiModel(), QString(), false);
+        QSignalSpy diagSpy(w.aiCopilotPanel(), &AiCopilotPanel::responseCompleted);
+        auto *diagBtn = csPage->findChild<QPushButton *>(QStringLiteral("customScripts.aiDiagnoseBtn"));
+        QVERIFY(diagBtn && diagBtn->isEnabled());
+        diagBtn->click();
+        QVERIFY(w.isAiCopilotVisible());
+        QTRY_COMPARE_WITH_TIMEOUT(diagSpy.count(), 1, 5000);
+        QVERIFY(!w.aiCopilotPanel()->latestExtractedCode().code.isEmpty());
+    }
+}
+
+void UiTests::v200_darkThemeSecurityPersistenceAndAiContext()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dataRoot = dir.filePath(QStringLiteral("data"));
+
+    // 1. 暗色主题下文件对比与平台部署配色动态联动 + 核心 4 工具 AI 上下文摘要 + 暗色实机截屏
+    {
+        auto platform = std::make_unique<PlatformServices>(DataPaths(dataRoot));
+        ToolRegistry registry;
+        QVERIFY(registerBuiltinTools(registry));
+        MainWindow w(std::move(platform), std::move(registry), nullptr, QStringLiteral("compare"));
+        w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
+        w.resize(1380, 840);
+        w.show();
+        QTest::qWait(40);
+
+        // 1a. 文本对比暗色/浅色高亮底色亮度断言 + 截屏
+        QVERIFY(w.selectPageById(QStringLiteral("text")));
+        auto *textPage = qobject_cast<TextComparePage *>(
+            w.currentView()->pageWidget(w.currentView()->indexOfPage(QStringLiteral("text"))));
+        QVERIFY(textPage);
+        textPage->loadSample();
+        QTest::qWait(30);
+
+        auto hasHighlightInLightnessRange = [](QWidget *parent, int minL, int maxL) {
+            const auto edits = parent->findChildren<QPlainTextEdit *>();
+            for (const QPlainTextEdit *ed : edits) {
+                for (const QTextEdit::ExtraSelection &sel : ed->extraSelections()) {
+                    const QColor bg = sel.format.background().color();
+                    if (bg.isValid() && bg.alpha() > 0 && bg.lightness() >= minL && bg.lightness() <= maxL)
+                        return true;
+                }
+            }
+            return false;
+        };
+        QVERIFY(hasHighlightInLightnessRange(textPage, 5, 115));
+        shot(&w, QStringLiteral("ai-nextgen-compare-dark"));
+
+        const QString compareCtx = w.toolHost()->toolContextSummary(w.currentToolIndex());
+        QVERIFY(compareCtx.contains(QStringLiteral("文本比较")));
+        QVERIFY(compareCtx.contains(QStringLiteral("差异统计")));
+
+        // 动态切浅色再切回暗色，验证 CompareTool::themeChanged() 实时重绘高亮
+        w.setAppearance(ThemeMode::Light, UiDensity::Standard);
+        QTest::qWait(20);
+        QVERIFY(hasHighlightInLightnessRange(textPage, 175, 252));
+        w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
+        QTest::qWait(20);
+        QVERIFY(hasHighlightInLightnessRange(textPage, 5, 115));
+
+        // 1b. 三方合并暗色冲突高亮 + AI 上下文感知
+        QVERIFY(w.selectPageById(QStringLiteral("merge")));
+        auto *mergePage = qobject_cast<ThreeWayMergePage *>(
+            w.currentView()->pageWidget(w.currentView()->indexOfPage(QStringLiteral("merge"))));
+        QVERIFY(mergePage);
+        mergePage->loadSample();
+        QTest::qWait(20);
+        QVERIFY(hasHighlightInLightnessRange(mergePage, 5, 115));
+        const QString mergeCtx = w.toolHost()->toolContextSummary(w.currentToolIndex());
+        QVERIFY(mergeCtx.contains(QStringLiteral("三方合并")));
+        QVERIFY(mergeCtx.contains(QStringLiteral("冲突")));
+
+        // 1c. 平台部署暗色主题流程图 + 执行后 AI 上下文感知 + 暗色实机截屏
+        QVERIFY(w.selectToolById(QStringLiteral("deploy")));
+        auto *cfgPage = qobject_cast<DeployConfigPage *>(w.currentView()->pageWidget(0));
+        auto *execPage = qobject_cast<DeployExecutePage *>(w.currentView()->pageWidget(1));
+        QVERIFY(cfgPage && execPage);
+        QVERIFY(cfgPage->loadSamplePlan());
+        QVERIFY(w.selectPageById(QStringLiteral("execute")));
+        execPage->executeFullSyncForTest();
+        QTest::qWait(40);
+        shot(&w, QStringLiteral("ai-nextgen-deploy-dark"));
+
+        const QString deployCtx = w.toolHost()->toolContextSummary(w.currentToolIndex());
+        QVERIFY(deployCtx.contains(QStringLiteral("当前部署方案")));
+        QVERIFY(deployCtx.contains(QStringLiteral("执行状态")));
+
+        // 1d. 崩溃分析示例加载 + AI 上下文感知
+        QVERIFY(w.selectToolById(QStringLiteral("core-analyze-high")));
+        QWidget *corePage = w.currentView()->pageWidget(0);
+        auto *coreSampleBtn = corePage->findChild<QPushButton *>(QStringLiteral("sampleButton"));
+        QVERIFY(coreSampleBtn);
+        coreSampleBtn->click();
+        const QString coreCtx = w.toolHost()->toolContextSummary(w.currentToolIndex());
+        QVERIFY(coreCtx.contains(QStringLiteral("SIGSEGV")));
+        QVERIFY(coreCtx.contains(QStringLiteral("TelemetryRouter::dispatchFrame")));
+
+        // 1e. 参数检查示例 + 敏感密码字段脱敏 AI 上下文感知
+        QVERIFY(w.selectToolById(QStringLiteral("param-check-high")));
+        auto *paramPage = qobject_cast<HighCheckPage *>(w.currentView()->pageWidget(0));
+        QVERIFY(paramPage);
+        paramPage->editSourceText(QStringLiteral(
+            "{\n"
+            "  \"service\": \"nusp-gw\",\n"
+            "  \"db_password\": \"SuperSecret_PW_999\",\n"
+            "  \"port\": 15000\n"
+            "}\n"));
+        const QString paramCtx = w.toolHost()->toolContextSummary(w.currentToolIndex());
+        QVERIFY(paramCtx.contains(QStringLiteral("JSON")));
+        QVERIFY(paramCtx.contains(QStringLiteral("<REDACTED>")));
+        QVERIFY(!paramCtx.contains(QStringLiteral("SuperSecret_PW_999")));
+
+        // 触发语法错误定位高亮后动态切换浅色/暗色，验证 ParamCheckHighTool::themeChanged() 实时重绘
+        paramPage->editSourceText(QStringLiteral("{\n  \"broken\": [1, 2,\n}\n"));
+        QVERIFY(!paramPage->parseError().isEmpty());
+        w.setAppearance(ThemeMode::Light, UiDensity::Standard);
+        w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
+
+        // 1f. 筛选去重示例加载 + AI 上下文感知（至此 7/7 核心业务工具 100% 接入）
+        QVERIFY(w.selectToolById(QStringLiteral("filter-unique-high")));
+        QWidget *filterPage = w.currentView()->pageWidget(0);
+        auto *filterSampleBtn = filterPage->findChild<QPushButton *>(QStringLiteral("highFilter.sample"));
+        QVERIFY(filterSampleBtn);
+        filterSampleBtn->click();
+        const QString filterCtx = w.toolHost()->toolContextSummary(w.currentToolIndex());
+        QVERIFY(filterCtx.contains(QStringLiteral("当前筛选目录")));
+        QVERIFY(filterCtx.contains(QStringLiteral("扫描统计")));
+        QVERIFY(filterCtx.contains(QStringLiteral("命中文件摘录")));
+    }
+
+    // 2. 自定义脚本切行/退出自动落盘 + history.json(0600) 持久化 + MainWindow 分屏与 AI 副驾状态恢复
+    const QString persistRoot = dir.filePath(QStringLiteral("persist_data"));
+    QString id1;
+    QString id2;
+    {
+        auto platform = std::make_unique<PlatformServices>(DataPaths(persistRoot));
+        ToolRegistry registry;
+        QVERIFY(registerBuiltinTools(registry));
+        MainWindow w(std::move(platform), std::move(registry), nullptr, QStringLiteral("custom-scripts"));
+        w.resize(1380, 840);
+        w.show();
+
+        auto *csPage = qobject_cast<CustomScriptsPage *>(w.currentView()->pageWidget(0));
+        QVERIFY(csPage);
+        CustomScriptItem s1;
+        s1.name = QStringLiteral("脚本一");
+        s1.interpreter = QStringLiteral("sh");
+        s1.scriptContent = QStringLiteral("echo initial_1\n");
+        id1 = csPage->addScript(s1, true);
+
+        CustomScriptItem s2;
+        s2.name = QStringLiteral("脚本二");
+        s2.interpreter = QStringLiteral("sh");
+        s2.scriptContent = QStringLiteral("echo initial_2\n");
+        id2 = csPage->addScript(s2, true);
+
+        // 选中脚本一，直接编辑正文但不点保存，切到脚本二触发自动落盘
+        QVERIFY(csPage->selectScriptById(id1));
+        auto *editor = csPage->findChild<QPlainTextEdit *>(QStringLiteral("customScripts.scriptEditor"));
+        QVERIFY(editor);
+        editor->setPlainText(QStringLiteral("echo autosaved_on_switch\n"));
+        QVERIFY(csPage->selectScriptById(id2));
+
+        // 编辑脚本二但不点保存，直接跑一次脚本二留下历史记录，然后依赖关闭 shutdown() 自动落盘
+        editor->setPlainText(QStringLiteral("echo autosaved_on_shutdown\n"));
+        QSignalSpy finSpy(csPage, &CustomScriptsPage::scriptFinished);
+        QVERIFY(csPage->runCurrentScript());
+        QTRY_COMPARE_WITH_TIMEOUT(finSpy.count(), 1, 5000);
+        QCOMPARE(csPage->historyCount(), 1);
+
+        // 打开分屏与 AI 副驾并验证退出保存
+        QVERIFY(w.openSplitToolById(QStringLiteral("compare")));
+        w.setAiCopilotVisible(true);
+        QVERIFY(w.saveSessionState());
+    }
+
+    // 校验 history.json 权限为 0600（无 group/other 位）
+    const QString histFile = persistRoot + QStringLiteral("/tools/custom-scripts/history.json");
+    QVERIFY(QFileInfo::exists(histFile));
+#ifdef Q_OS_UNIX
+    constexpr QFileDevice::Permissions forbidden =
+        QFileDevice::ReadGroup | QFileDevice::WriteGroup | QFileDevice::ExeGroup
+        | QFileDevice::ReadOther | QFileDevice::WriteOther | QFileDevice::ExeOther;
+    QCOMPARE(QFileInfo(histFile).permissions() & forbidden, QFileDevice::Permissions());
+#endif
+
+    // 重建窗口恢复会话：验证分屏、AI 副驾、脚本未点击保存的修改与历史记录全部保留
+    {
+        auto platform = std::make_unique<PlatformServices>(DataPaths(persistRoot));
+        ToolRegistry registry;
+        QVERIFY(registerBuiltinTools(registry));
+        MainWindow w2(std::move(platform), std::move(registry));
+        w2.resize(1380, 840);
+        w2.show();
+        QVERIFY(w2.loadSessionState(false, true));
+
+        QCOMPARE(w2.currentToolId(), QStringLiteral("custom-scripts"));
+        QCOMPARE(w2.splitToolId(), QStringLiteral("compare"));
+        QVERIFY(w2.isAiCopilotVisible());
+
+        auto *csPage2 = qobject_cast<CustomScriptsPage *>(w2.currentView()->pageWidget(0));
+        QVERIFY(csPage2);
+        QCOMPARE(csPage2->historyCount(), 1);
+
+        auto *editor2 = csPage2->findChild<QPlainTextEdit *>(QStringLiteral("customScripts.scriptEditor"));
+        QVERIFY(editor2);
+        QVERIFY(csPage2->selectScriptById(id1));
+        QVERIFY(editor2->toPlainText().contains(QStringLiteral("autosaved_on_switch")));
+        QVERIFY(csPage2->selectScriptById(id2));
+        QVERIFY(editor2->toPlainText().contains(QStringLiteral("autosaved_on_shutdown")));
+    }
+
+#ifdef Q_OS_UNIX
+    // 3. 自定义 DB CLI 模板明文密码防泄露：/bin/sh -c 参数不出现明文密码，子进程通过 $DB_PASSWORD 获取且日志脱敏
+    {
+        const QString sqlScript = dir.filePath(QStringLiteral("probe.sql"));
+        {
+            QFile f(sqlScript);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("SELECT 1;\n");
+        }
+        const QString cmdCaptureFile = dir.filePath(QStringLiteral("sh_argv.txt"));
+        dep::DbConnectionProfile prof;
+        prof.id = QStringLiteral("custom1");
+        prof.name = QStringLiteral("自定义 CLI 安全验证");
+        prof.engine = dep::DbEngineType::CustomCli;
+        prof.password = QStringLiteral("S3cr3tPwd_9988");
+        prof.customCommandTemplate = QStringLiteral(
+            "ps -p $$ -o args= > '%1' && "
+            "test \"$DB_PASSWORD\" = 'S3cr3t''Pwd_9988' && "
+            "test '{password}' = 'S3cr3t''Pwd_9988' && "
+            "echo \"PRINT_SECRET:$DB_PASSWORD\" && cat {script}")
+            .arg(cmdCaptureFile);
+
+        dep::DeployStep sqlStep;
+        sqlStep.id = QStringLiteral("sql-sec");
+        sqlStep.name = QStringLiteral("自定义CLI密码保护");
+        sqlStep.type = dep::StepType::ExecuteSql;
+        sqlStep.dbProfileId = prof.id;
+        dep::SqlScriptItem item;
+        item.enabled = true;
+        item.path = sqlScript;
+        sqlStep.sqlScripts.append(item);
+
+        const dep::StepExecutionRecord rec = dep::executeStep(
+            sqlStep, 0, QString(), dir.filePath(QStringLiteral("bk")), {}, {},
+            QStringLiteral("1.1"), QStringLiteral("DB"), QStringLiteral("DB"),
+            true, {}, {prof});
+        QVERIFY2(rec.state == dep::StepRunState::Success, qPrintable(rec.errorMessage));
+        // 日志输出中明文密码必须被脱敏
+        const QString joinedLogs = rec.logs.join(QLatin1Char('\n'));
+        QVERIFY(!joinedLogs.contains(QStringLiteral("S3cr3tPwd_9988")));
+        QVERIFY(!rec.summary.contains(QStringLiteral("S3cr3tPwd_9988")));
+        // /bin/sh -c 命令行参数中也不允许包含明文密码
+        QFile cap(cmdCaptureFile);
+        if (cap.open(QIODevice::ReadOnly)) {
+            const QString argvLine = QString::fromUtf8(cap.readAll());
+            QVERIFY2(!argvLine.contains(QStringLiteral("S3cr3tPwd_9988")), qPrintable(argvLine));
+        }
+    }
+
+    // 4. .zip 压缩包符号链接 Zip-Slip 对称校验：包内合法相对软链放行，逃逸包外软链拦截
+    if (!QStandardPaths::findExecutable(QStringLiteral("zip")).isEmpty()
+        && !QStandardPaths::findExecutable(QStringLiteral("unzip")).isEmpty()) {
+        const QString okZipDir = dir.filePath(QStringLiteral("ok_zip_pkg"));
+        QVERIFY(QDir().mkpath(okZipDir + QStringLiteral("/lib")));
+        {
+            QFile f(okZipDir + QStringLiteral("/lib/liba.so.1"));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("elf");
+        }
+        QVERIFY(QFile::link(QStringLiteral("liba.so.1"), okZipDir + QStringLiteral("/lib/liba.so")));
+        const QString okZip = dir.filePath(QStringLiteral("ok.zip"));
+        {
+            QProcess zp;
+            zp.setWorkingDirectory(okZipDir);
+            zp.start(QStringLiteral("zip"), {QStringLiteral("-ryq"), okZip, QStringLiteral(".")});
+            QVERIFY(zp.waitForFinished(10000));
+            QCOMPARE(zp.exitCode(), 0);
+        }
+        QStringList okZipEntries;
+        QString zipErr;
+        QVERIFY2(dep::listArchiveEntries(okZip, &okZipEntries, &zipErr), qPrintable(zipErr));
+
+        const QString badZipDir = dir.filePath(QStringLiteral("bad_zip_pkg"));
+        QVERIFY(QDir().mkpath(badZipDir));
+        QVERIFY(QFile::link(QStringLiteral("../../etc/passwd"), badZipDir + QStringLiteral("/escape_link")));
+        const QString badZip = dir.filePath(QStringLiteral("bad.zip"));
+        {
+            QProcess zp;
+            zp.setWorkingDirectory(badZipDir);
+            zp.start(QStringLiteral("zip"), {QStringLiteral("-ryq"), badZip, QStringLiteral(".")});
+            QVERIFY(zp.waitForFinished(10000));
+            QCOMPARE(zp.exitCode(), 0);
+        }
+        QStringList badZipEntries;
+        zipErr.clear();
+        QVERIFY(!dep::listArchiveEntries(badZip, &badZipEntries, &zipErr));
+        QVERIFY2(zipErr.contains(QStringLiteral("符号链接")), qPrintable(zipErr));
+    }
+#endif
 }
 
 QTEST_MAIN(UiTests)

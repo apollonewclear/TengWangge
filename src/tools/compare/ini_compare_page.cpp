@@ -862,4 +862,49 @@ void IniComparePage::setFilterMode(FilterMode mode)
     rebuildEntryTable();
 }
 
+QString IniComparePage::aiContextSummary() const
+{
+    if (m_diff.entries.isEmpty())
+        return {};
+    auto isSensitiveKey = [](const QString &key) {
+        const QString k = key.toLower();
+        return k.contains(QLatin1String("password")) || k.contains(QLatin1String("passwd"))
+            || k.contains(QLatin1String("secret")) || k.contains(QLatin1String("token"))
+            || k.contains(QLatin1String("api_key"));
+    };
+
+    QStringList lines;
+    lines << QStringLiteral("当前视图：INI 配置比较");
+    lines << QStringLiteral("左侧：%1 | 右侧：%2")
+                 .arg(m_leftPath && !m_leftPath->text().isEmpty() ? m_leftPath->text() : QStringLiteral("(左侧 INI)"),
+                      m_rightPath && !m_rightPath->text().isEmpty() ? m_rightPath->text() : QStringLiteral("(右侧 INI)"));
+    lines << QStringLiteral("差异统计：节数 %1 | 相同 %2 | 值不同 %3 | 仅左侧 %4 | 仅右侧 %5")
+                 .arg(m_diff.sections.size())
+                 .arg(m_diff.equalCount)
+                 .arg(m_diff.changedCount)
+                 .arg(m_diff.leftOnlyCount)
+                 .arg(m_diff.rightOnlyCount);
+
+    int shown = 0;
+    for (const cmp::IniDiffEntry &e : m_diff.entries) {
+        if (e.kind == cmp::IniDiffKind::Equal)
+            continue;
+        if (shown == 0)
+            lines << QStringLiteral("配置差异摘录：");
+        if (shown >= 8)
+            break;
+        ++shown;
+        const bool redact = isSensitiveKey(e.key);
+        const QString lv = redact ? QStringLiteral("<REDACTED>") : e.leftValue.left(80);
+        const QString rv = redact ? QStringLiteral("<REDACTED>") : e.rightValue.left(80);
+        const QString sec = e.section.isEmpty() ? QStringLiteral("(全局)") : QStringLiteral("[%1]").arg(e.section);
+        lines << QStringLiteral("  - %1 %2 : 左=%3 | 右=%4").arg(sec, e.key, lv, rv);
+    }
+
+    QString out = lines.join(QLatin1Char('\n'));
+    if (out.size() > 1450)
+        out = out.left(1447) + QStringLiteral("...");
+    return out;
+}
+
 } // namespace tw

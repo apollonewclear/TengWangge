@@ -18,10 +18,16 @@ fi
 #    绝不可混入宿主机 /usr/lib64/qt5/plugins 或 pluginsks（不同 ABI 的 libQt5Core/CoreKS 混载会导致 QThread/no screens 崩溃）。
 if [ -d "${APP_DIR}/lib" ]; then
     USE_BUNDLED=1
-    if [ "$(uname -m)" = "x86_64" ] && [ "${TENGWANGGE_USE_BUNDLED_QT:-0}" != "1" ] && [ -e /usr/lib64/libQt5WidgetsKS.so.5 ]; then
+    if [ "$(uname -m)" = "x86_64" ] && [ "${TENGWANGGE_USE_BUNDLED_QT:-0}" != "1" ] \
+       && [ -e /usr/lib64/libQt5WidgetsKS.so.5 ] && [ -e /usr/lib64/libQt5NetworkKS.so.5 ] \
+       && ! ldd "${APP_DIR}/bin/TengWangge" 2>/dev/null | grep -q "not found"; then
         USE_BUNDLED=0
     fi
     if [ "${USE_BUNDLED}" = "1" ]; then
+        export TENGWANGGE_BUNDLED_APP_DIR="${APP_DIR}"
+        export TENGWANGGE_ORIG_LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"
+        export TENGWANGGE_ORIG_QT_PLUGIN_PATH="${QT_PLUGIN_PATH:-}"
+        export TENGWANGGE_ORIG_QT_QPA_PLATFORM_PLUGIN_PATH="${QT_QPA_PLATFORM_PLUGIN_PATH:-}"
         unset QT_QPA_PLATFORMTHEME QT_STYLE_OVERRIDE QT_QPA_GENERIC_PLUGINS QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH
         export LD_LIBRARY_PATH="${APP_DIR}/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
         export QT_PLUGIN_PATH="${APP_DIR}/plugins"

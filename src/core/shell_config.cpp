@@ -71,6 +71,11 @@ SessionState ShellConfig::load() const
     if (isValidIdentifier(toolId))
         state.currentToolId = toolId;
 
+    const QString splitId = settings.value(QStringLiteral("workspace/splitTool")).toString();
+    if (isValidIdentifier(splitId))
+        state.splitToolId = splitId;
+    state.aiCopilotVisible = settings.value(QStringLiteral("workspace/aiCopilotVisible"), false).toBool();
+
     settings.beginGroup(QStringLiteral("toolPages"));
     const QStringList keys = settings.childKeys();
     for (const QString &key : keys) {
@@ -110,6 +115,9 @@ bool ShellConfig::save(const SessionState &state, QString *error) const
         settings.setValue(QStringLiteral("appearance/density"), state.uiDensity);
     if (isValidIdentifier(state.currentToolId))
         settings.setValue(QStringLiteral("navigation/currentTool"), state.currentToolId);
+    if (isValidIdentifier(state.splitToolId))
+        settings.setValue(QStringLiteral("workspace/splitTool"), state.splitToolId);
+    settings.setValue(QStringLiteral("workspace/aiCopilotVisible"), state.aiCopilotVisible);
 
     settings.beginGroup(QStringLiteral("toolPages"));
     for (auto it = state.toolPages.constBegin(); it != state.toolPages.constEnd(); ++it) {

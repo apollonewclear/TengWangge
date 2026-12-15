@@ -22,6 +22,8 @@ struct SessionState
     QString themeMode; // "light" | "dark"
     QString uiDensity; // "standard" | "compact"
     QString currentToolId;
+    QString splitToolId;
+    bool aiCopilotVisible = false;
     QHash<QString, QString> toolPages; // toolId -> pageId
 };
 

@@ -56,6 +56,7 @@ public:
     bool isBusy() const { return m_busy; }
     void setPaceMs(int milliseconds) { m_paceMs = milliseconds < 0 ? 0 : milliseconds; }
     bool loadTermsFromFile(const QString &path, QString *error);
+    QString aiContextSummary() const;
 
 private:
     enum class Stage { Hidden, Review, Confirm };

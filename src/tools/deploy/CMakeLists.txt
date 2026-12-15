@@ -5,8 +5,14 @@ tw_add_tool(deploy SOURCES
     config_rules_dialog.h
     db_sql_dialog.cpp
     db_sql_dialog.h
+    deploy_config_ops.cpp
     deploy_engine.cpp
     deploy_engine.h
+    deploy_engine_internal.h
+    deploy_plan_io.cpp
+    deploy_shell_fs.cpp
+    deploy_sql_ops.cpp
+    deploy_verify.cpp
     deploy_flow_widget.cpp
     deploy_flow_widget.h
     deploy_config_page.cpp

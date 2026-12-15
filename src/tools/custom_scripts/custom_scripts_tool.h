@@ -17,6 +17,9 @@ public:
     bool initialize(const ToolContext &context, QString *error) override;
     QVector<ToolPage> createPages() override;
     void activated() override;
+    void themeChanged() override;
+    QString aiContextSummary() const override;
+    bool handleIntent(const ToolIntent &intent) override;
     void shutdown() override;
 
     CustomScriptsPage *page() const;

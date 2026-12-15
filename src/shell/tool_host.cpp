@@ -356,6 +356,47 @@ bool ToolHost::dispatchIntent(int index, const ToolIntent &intent)
     return false;
 }
 
+QString ToolHost::toolContextSummary(int index) const
+{
+    if (m_shutDown || !m_registry || index < 0 || index >= m_slots.size())
+        return {};
+    const Slot &slot = m_slots.at(index);
+    if (slot.state != State::Ready || !slot.pagesAttempted)
+        return {};
+    try {
+        QString summary = m_registry->at(index)->aiContextSummary().trimmed();
+        if (summary.size() > 3000)
+            summary = summary.left(3000) + QStringLiteral("\n...(上下文已截断)");
+        return summary;
+    } catch (...) {
+        return {};
+    }
+}
+
+void ToolHost::notifyThemeChanged()
+{
+    if (m_shutDown || !m_registry)
+        return;
+    for (int i = 0; i < m_slots.size(); ++i) {
+        Slot &slot = m_slots[i];
+        if (slot.view)
+            slot.view->refreshTheme();
+        if (slot.state == State::Ready && slot.pagesAttempted) {
+            const ToolInfo curInfo = m_registry->infoAt(i);
+            try {
+                m_registry->at(i)->themeChanged();
+            } catch (const std::exception &e) {
+                m_platform->servicesFor(QString()).logError(
+                    QStringLiteral("工具“%1”主题刷新回调异常：%2")
+                        .arg(curInfo.title, describeException(e)));
+            } catch (...) {
+                m_platform->servicesFor(QString()).logError(
+                    QStringLiteral("工具“%1”主题刷新回调发生未知异常").arg(curInfo.title));
+            }
+        }
+    }
+}
+
 void ToolHost::shutdown()
 {
     if (m_shutDown)

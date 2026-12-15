@@ -1,5 +1,7 @@
 #include "tools/core_analyze_high/launch.h"
 
+#include "core/process_env.h"
+
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QProcess>
@@ -67,8 +69,8 @@ ArgvResult SystemArgvHost::run(const ArgvTask &task)
     if (!task.directory.isEmpty())
         process.setWorkingDirectory(task.directory);
 
-    // 子进程用英文消息，关键字才稳定；路径字节仍由当前进程的本地编码传递。
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    // 子进程用英文消息，关键字才稳定；同时剥离便携包 LD_LIBRARY_PATH 避免污染宿主机 gdb/readelf。
+    QProcessEnvironment environment = cleanHostProcessEnvironment();
     environment.remove(QStringLiteral("LC_ALL"));
     environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
     environment.insert(QStringLiteral("LANG"), QStringLiteral("C"));

@@ -32,6 +32,7 @@ public:
     void revertSample();
 
     void runMerge();
+    void refreshTheme();
     void jumpToConflict(int chunkIndex);
     void prevConflict();
     void nextConflict();
@@ -41,6 +42,7 @@ public:
 
     const cmp::ThreeWayMergeResult &mergeResult() const { return m_result; }
     QString mergedText() const;
+    QString aiContextSummary() const;
 
 private:
     void browseFile(QLineEdit *target, const QString &title, bool saveMode = false);

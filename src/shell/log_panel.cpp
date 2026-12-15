@@ -236,6 +236,16 @@ bool LogPanel::exportToFile(const QString &filePath, QString *error) const
     return true;
 }
 
+void LogPanel::refreshTheme()
+{
+    const Theme &theme = Theme::workbench();
+    if (m_export) {
+        m_export->setIcon(IconFactory::icon(QStringLiteral("export"), theme.primary, theme.primary,
+                                            theme.disabledText, theme.accent));
+    }
+    reload();
+}
+
 void LogPanel::promptExport()
 {
     const QString defaultName = QDir::home().filePath(

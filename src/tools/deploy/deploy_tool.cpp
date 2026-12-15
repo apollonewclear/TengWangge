@@ -83,6 +83,115 @@ void DeployTool::pageActivated(const QString &pageId)
     }
 }
 
+void DeployTool::themeChanged()
+{
+    if (m_executePage)
+        m_executePage->refreshTheme();
+}
+
+QString DeployTool::aiContextSummary() const
+{
+    if (!m_configPage)
+        return {};
+    const auto &plans = m_configPage->plans();
+    const int idx = m_configPage->currentPlanIndex();
+    if (idx < 0 || idx >= plans.size())
+        return {};
+
+    const dep::DeployPlan &plan = plans.at(idx);
+    const auto flatSteps = dep::flattenPlanSteps(plan);
+    QStringList lines;
+    lines << QStringLiteral("当前部署方案：%1").arg(plan.name.isEmpty() ? QStringLiteral("(未命名方案)") : plan.name);
+    lines << QStringLiteral("方案概要：可执行步骤 %1 项 | 方案变量 %2 个 | 数据库配置 %3 个 | 遇错终止=%4 | 覆盖自动备份=%5")
+                 .arg(flatSteps.size())
+                 .arg(plan.variables.size())
+                 .arg(plan.dbProfiles.size())
+                 .arg(plan.stopOnError ? QStringLiteral("是") : QStringLiteral("否"),
+                      plan.autoBackup ? QStringLiteral("是") : QStringLiteral("否"));
+
+    if (m_executePage) {
+        const auto &records = m_executePage->records();
+        if (!records.isEmpty()) {
+            int okCnt = 0;
+            int failCnt = 0;
+            int pendCnt = 0;
+            int rbCnt = 0;
+            QStringList failureLines;
+            QStringList recentDoneLines;
+            for (const dep::StepExecutionRecord &r : records) {
+                switch (r.state) {
+                case dep::StepRunState::Success:
+                    ++okCnt;
+                    if (recentDoneLines.size() < 3) {
+                        recentDoneLines << QStringLiteral("  - [成功 %1] %2 (%3)：%4")
+                                               .arg(r.hierarchyNo, r.stepName, dep::stepTypeName(r.type),
+                                                    r.summary.left(120));
+                    }
+                    break;
+                case dep::StepRunState::Failed:
+                case dep::StepRunState::Canceled:
+                    ++failCnt;
+                    if (failureLines.size() < 4) {
+                        const QString err = !r.errorMessage.isEmpty() ? r.errorMessage : r.summary;
+                        failureLines << QStringLiteral("  - [%1 %2] %3 (%4)：%5")
+                                            .arg(dep::stepRunStateName(r.state), r.hierarchyNo, r.stepName,
+                                                 dep::stepTypeName(r.type), err.left(180));
+                    }
+                    break;
+                case dep::StepRunState::RolledBack:
+                    ++rbCnt;
+                    break;
+                case dep::StepRunState::Pending:
+                case dep::StepRunState::Running:
+                    ++pendCnt;
+                    break;
+                case dep::StepRunState::Skipped:
+                    break;
+                }
+            }
+            lines << QStringLiteral("执行状态：成功 %1 / 失败 %2 / 待执行 %3 / 已回退 %4（运行中=%5）")
+                         .arg(okCnt)
+                         .arg(failCnt)
+                         .arg(pendCnt)
+                         .arg(rbCnt)
+                         .arg(m_executePage->isRunning() ? QStringLiteral("是") : QStringLiteral("否"));
+            if (!failureLines.isEmpty()) {
+                lines << QStringLiteral("失败/异常步骤：");
+                lines.append(failureLines);
+            } else if (!recentDoneLines.isEmpty()) {
+                lines << QStringLiteral("近期已完成步骤：");
+                lines.append(recentDoneLines);
+            }
+        }
+    }
+
+    if (m_verifyPage) {
+        const dep::VerifyResult &vr = m_verifyPage->result();
+        if (!vr.items.isEmpty()) {
+            lines << QStringLiteral("最近 MD5 校验：通过 %1 / 不一致 %2 / 缺失 %3 / 错误 %4 / 已覆盖 %5")
+                         .arg(vr.passCount)
+                         .arg(vr.mismatchCount)
+                         .arg(vr.missingCount)
+                         .arg(vr.errorCount)
+                         .arg(vr.overriddenCount);
+            int abnormalShown = 0;
+            for (const dep::VerifyItem &it : vr.items) {
+                if (it.status == dep::VerifyItemStatus::Pass || it.status == dep::VerifyItemStatus::Overridden)
+                    continue;
+                if (abnormalShown >= 4)
+                    break;
+                lines << QStringLiteral("  - 校验异常：%1（%2）").arg(it.targetPath, it.detail.left(120));
+                ++abnormalShown;
+            }
+        }
+    }
+
+    QString out = lines.join(QLatin1Char('\n'));
+    if (out.size() > 1450)
+        out = out.left(1447) + QStringLiteral("...");
+    return out;
+}
+
 void DeployTool::shutdown()
 {
     if (m_configPage)

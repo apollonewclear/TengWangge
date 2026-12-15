@@ -232,6 +232,12 @@ void ToolHubView::focusSearch()
     m_searchEdit->selectAll();
 }
 
+void ToolHubView::refreshTheme()
+{
+    if (!m_entries.isEmpty())
+        rebuildCards();
+}
+
 int ToolHubView::categoryCount() const
 {
     return m_categories.size();

@@ -2,6 +2,7 @@
 
 #include "shell/frozen_views.h"
 #include "shell/page_chrome.h"
+#include "shell/theme.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -876,18 +877,19 @@ void ConfigRulesDialog::showDiffPreview(const QString &targetFilePath,
         : prev.changeDetails.join(QStringLiteral("；"));
     lay->addWidget(ui::makeLabel(QStringLiteral("变更摘要：%1").arg(summary), "hint"));
 
+    const Theme &theme = Theme::workbench();
     auto *split = new QSplitter(Qt::Horizontal);
     auto *leftBox = new QWidget;
     auto *lLay = new QVBoxLayout(leftBox);
     lLay->setContentsMargins(0, 0, 0, 0);
     lLay->addWidget(ui::makeLabel(QStringLiteral("修改前（原文件）"), "paneTitle"));
-    lLay->addWidget(makePreviewEditor(prev.beforeText, oldDiffLines, QColor(0xff, 0xeb, 0xee)), 1);
+    lLay->addWidget(makePreviewEditor(prev.beforeText, oldDiffLines, theme.dangerSoft), 1);
 
     auto *rightBox = new QWidget;
     auto *rLay = new QVBoxLayout(rightBox);
     rLay->setContentsMargins(0, 0, 0, 0);
     rLay->addWidget(ui::makeLabel(QStringLiteral("修改后（预计落盘）"), "paneTitle"));
-    rLay->addWidget(makePreviewEditor(prev.afterText, newDiffLines, QColor(0xe8, 0xf5, 0xe9)), 1);
+    rLay->addWidget(makePreviewEditor(prev.afterText, newDiffLines, theme.successSoft), 1);
 
     split->addWidget(leftBox);
     split->addWidget(rightBox);

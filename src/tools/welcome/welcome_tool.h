@@ -2,6 +2,9 @@
 
 #include "shell/i_tool.h"
 
+#include <functional>
+#include <vector>
+
 namespace tw {
 
 // 内置示例工具：平台概览与键盘操作说明。
@@ -14,9 +17,11 @@ public:
     QVector<ToolPage> createPages() override;
     void activated() override;
     void pageActivated(const QString &pageId) override;
+    void themeChanged() override;
 
 private:
     ToolContext m_context;
+    std::vector<std::function<void()>> m_themeCallbacks;
 };
 
 } // namespace tw

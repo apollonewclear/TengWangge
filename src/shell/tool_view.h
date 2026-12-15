@@ -40,6 +40,7 @@ public:
 
     // 导航被锁定时置灰页面条；页面内容本身不受影响。
     void setNavigationEnabled(bool enabled);
+    void refreshTheme();
 
 signals:
     void currentPageChanged(int index);

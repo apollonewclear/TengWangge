@@ -28,21 +28,23 @@ QColor stateAccentColor(dep::StepRunState st, const Theme &theme)
     case dep::StepRunState::Failed: return theme.danger;
     case dep::StepRunState::Skipped: return theme.disabledText;
     case dep::StepRunState::Canceled: return theme.accent;
-    case dep::StepRunState::RolledBack: return QColor(0x7c, 0x3a, 0xed);
+    case dep::StepRunState::RolledBack:
+        return Theme::activeMode() == ThemeMode::Dark ? QColor(0xa7, 0x8b, 0xfa) : QColor(0x7c, 0x3a, 0xed);
     }
     return theme.border;
 }
 
 QColor stateBgColor(dep::StepRunState st, const Theme &theme)
 {
+    const bool dark = (Theme::activeMode() == ThemeMode::Dark);
     switch (st) {
     case dep::StepRunState::Pending: return theme.panel;
     case dep::StepRunState::Running: return theme.selectionSoft;
-    case dep::StepRunState::Success: return QColor(0xee, 0xf9, 0xf2);
+    case dep::StepRunState::Success: return theme.successSoft;
     case dep::StepRunState::Failed: return theme.dangerSoft;
     case dep::StepRunState::Skipped: return theme.panelAlt;
     case dep::StepRunState::Canceled: return theme.lockBg;
-    case dep::StepRunState::RolledBack: return QColor(0xf4, 0xef, 0xff);
+    case dep::StepRunState::RolledBack: return dark ? QColor(0x2b, 0x1d, 0x42) : QColor(0xf4, 0xef, 0xff);
     }
     return theme.panel;
 }
@@ -292,7 +294,9 @@ void DeployFlowWidget::paintEvent(QPaintEvent *)
 
         QPainterPath boxPath;
         boxPath.addRoundedRect(g.boxRect, 6, 6);
-        p.fillPath(boxPath, QColor(0xff, 0xff, 0xff, 185));
+        QColor boxFill = theme.panelAlt;
+        boxFill.setAlpha(Theme::activeMode() == ThemeMode::Dark ? 210 : 185);
+        p.fillPath(boxPath, boxFill);
         p.setBrush(Qt::NoBrush);
         QPen borderPen(failCnt > 0 ? theme.danger : theme.chromeSelectedBorder, 1.0,
                        g.collapsed ? Qt::SolidLine : Qt::DashLine);

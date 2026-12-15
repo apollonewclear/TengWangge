@@ -160,4 +160,9 @@ void ToolView::setNavigationEnabled(bool enabled)
     refreshTabIcons();
 }
 
+void ToolView::refreshTheme()
+{
+    refreshTabIcons();
+}
+
 } // namespace tw

@@ -7,6 +7,7 @@ add_library(tengwangge_core STATIC
     log_file_sink.h
     navigation_gate.cpp
     platform_services.cpp
+    process_env.cpp
     shell_config.cpp
     shell_config.h
     status_board.cpp

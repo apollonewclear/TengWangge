@@ -45,7 +45,8 @@ QColor stateColor(dep::StepRunState st, const Theme &theme)
     case dep::StepRunState::Failed: return theme.danger;
     case dep::StepRunState::Running: return theme.primary;
     case dep::StepRunState::Canceled: return theme.accent;
-    case dep::StepRunState::RolledBack: return QColor(0x7c, 0x3a, 0xed);
+    case dep::StepRunState::RolledBack:
+        return Theme::activeMode() == ThemeMode::Dark ? QColor(0xa7, 0x8b, 0xfa) : QColor(0x7c, 0x3a, 0xed);
     case dep::StepRunState::Pending:
     case dep::StepRunState::Skipped:
         return theme.textMuted;
@@ -835,6 +836,13 @@ void DeployExecutePage::refreshUiFromRecords()
         m_backupLabel->setText(QStringLiteral("覆盖前备份：开启时自动归档至隔离目录"));
     }
     updateRunningUi();
+}
+
+void DeployExecutePage::refreshTheme()
+{
+    refreshUiFromRecords();
+    if (m_flowWidget)
+        m_flowWidget->update();
 }
 
 void DeployExecutePage::appendLogLine(const QString &line)

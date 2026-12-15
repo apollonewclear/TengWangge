@@ -54,6 +54,7 @@ public:
     QTreeWidget *treeWidget() const { return m_tree; }
     QTableWidget *tableWidget() const { return m_table; }
     bool isRunning() const;
+    QString aiContextSummary() const;
 
 signals:
     void openFileCompareRequested(const QString &leftPath, const QString &rightPath, bool isIni);

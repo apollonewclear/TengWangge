@@ -48,6 +48,7 @@ public:
     const cmp::IniDocument &rightDocument() const { return m_rightDoc; }
     QString leftMd5() const { return m_leftMd5; }
     QString rightMd5() const { return m_rightMd5; }
+    QString aiContextSummary() const;
 
 protected:
     void dragEnterEvent(QDragEnterEvent *event) override;

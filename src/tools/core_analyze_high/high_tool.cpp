@@ -1210,6 +1210,59 @@ void HighAnalyzePage::revertSample()
     m_services.showStatus(StatusState::Info, QStringLiteral("已回退崩溃分析示例"));
 }
 
+QString HighAnalyzePage::aiContextSummary() const
+{
+    const QString core = m_coreEdit ? m_coreEdit->text().trimmed() : QString();
+    const QString fault = m_fault ? m_fault->text().trimmed() : QString();
+    const bool hasConclusion = !fault.isEmpty() && fault != QStringLiteral("尚未分析");
+    const QString doc = m_command ? m_command->toPlainText().trimmed() : QString();
+    if (core.isEmpty() && !hasConclusion && doc.isEmpty())
+        return {};
+
+    QStringList lines;
+    if (!core.isEmpty())
+        lines << QStringLiteral("Core 文件：%1").arg(core);
+    if (m_programEdit && !m_programEdit->text().trimmed().isEmpty())
+        lines << QStringLiteral("主程序：%1").arg(m_programEdit->text().trimmed());
+    if (m_debugEdit && !m_debugEdit->text().trimmed().isEmpty())
+        lines << QStringLiteral("调试符号：%1").arg(m_debugEdit->text().trimmed());
+    if (!m_progressFull.isEmpty())
+        lines << QStringLiteral("分析状态：%1").arg(m_progressFull);
+    if (hasConclusion) {
+        lines << QStringLiteral("报错信息：%1").arg(fault.left(240));
+        if (m_place && !m_place->text().trimmed().isEmpty())
+            lines << QStringLiteral("所在步骤：%1").arg(m_place->text().trimmed().left(240));
+        if (m_likely && !m_likely->text().trimmed().isEmpty())
+            lines << QStringLiteral("可能原因：%1").arg(m_likely->text().trimmed().left(240));
+        if (m_advice && !m_advice->text().trimmed().isEmpty())
+            lines << QStringLiteral("建议解决方案：%1").arg(m_advice->text().trimmed().left(240));
+    }
+
+    int invokedCount = 0;
+    for (const TriageStep &st : m_shown) {
+        if (!st.invoked)
+            continue;
+        if (invokedCount == 0)
+            lines << QStringLiteral("关键分析步骤：");
+        ++invokedCount;
+        if (invokedCount > 4)
+            break;
+        QString row = QStringLiteral("  - %1：%2").arg(st.heading, st.situation);
+        if (!st.excerpt.trimmed().isEmpty())
+            row += QStringLiteral(" | %1").arg(st.excerpt.trimmed().left(180).replace(QLatin1Char('\n'), QStringLiteral(" / ")));
+        lines << row;
+    }
+
+    if (invokedCount == 0 && !doc.isEmpty()) {
+        lines << QStringLiteral("分析报告摘录：\n%1").arg(doc.left(500));
+    }
+
+    QString out = lines.join(QLatin1Char('\n'));
+    if (out.size() > 1450)
+        out = out.left(1447) + QStringLiteral("...");
+    return out;
+}
+
 ToolInfo HighAnalyzeTool::info() const
 {
     ToolInfo info;
@@ -1246,6 +1299,11 @@ QVector<ToolPage> HighAnalyzeTool::createPages()
                            QStringLiteral("查看 core 文件并导出说明"), QStringLiteral("status")},
                   page});
     return pages;
+}
+
+QString HighAnalyzeTool::aiContextSummary() const
+{
+    return m_page ? m_page->aiContextSummary() : QString();
 }
 
 void HighAnalyzeTool::shutdown()

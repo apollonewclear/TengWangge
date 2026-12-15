@@ -193,7 +193,8 @@ protected:
         // 在虚拟占位对齐行上绘制 Beyond Compare 风格斜纹填充，直观区分“真实空行”与“对齐占位行”
         QPainter p(viewport());
         p.setClipRect(event->rect());
-        QPen hatchPen(QColor(0xc2, 0xcc, 0xda, 130), 1);
+        const bool dark = (Theme::activeMode() == ThemeMode::Dark);
+        QPen hatchPen(dark ? QColor(0x33, 0x41, 0x55, 130) : QColor(0xc2, 0xcc, 0xda, 130), 1);
         p.setPen(hatchPen);
 
         QTextBlock block = firstVisibleBlock();
@@ -280,7 +281,9 @@ private:
                 }
 
                 if (isFiller) {
-                    p.fillRect(QRect(0, top, m_gutter->width() - 4, h), QColor(0xeb, 0xef, 0xf5, 160));
+                    const bool dark = (Theme::activeMode() == ThemeMode::Dark);
+                    p.fillRect(QRect(0, top, m_gutter->width() - 4, h),
+                               dark ? QColor(0x1e, 0x29, 0x3b, 160) : QColor(0xeb, 0xef, 0xf5, 160));
                 } else {
                     const int displayNo = (bd && bd->realLineNo > 0) ? bd->realLineNo : (blockNumber + 1);
                     p.setPen(theme.textMuted);
@@ -1143,20 +1146,33 @@ void TextComparePage::updateSummaryBar()
     }
 }
 
+void TextComparePage::refreshTheme()
+{
+    applyHighlights();
+    updateCurrentRowDetail(m_currentRow);
+    if (m_leftEditor)
+        m_leftEditor->viewport()->update();
+    if (m_rightEditor)
+        m_rightEditor->viewport()->update();
+    if (m_overviewBar)
+        m_overviewBar->update();
+}
+
 void TextComparePage::applyHighlights()
 {
     QList<QTextEdit::ExtraSelection> leftSel;
     QList<QTextEdit::ExtraSelection> rightSel;
 
-    const QColor changedBg(0xfd, 0xe8, 0xe8);
-    const QColor changedActiveBg(0xfb, 0xd1, 0xd1);
-    const QColor changedSpanBg(0xf6, 0x9c, 0x9c);
-    const QColor leftOnlyBg(0xe6, 0xf2, 0xff);
-    const QColor leftOnlyActiveBg(0xcf, 0xe5, 0xfd);
-    const QColor rightOnlyBg(0xff, 0xf3, 0xdc);
-    const QColor rightOnlyActiveBg(0xfd, 0xe2, 0xb4);
-    const QColor fillerBg(0xf1, 0xf3, 0xf7);
-    const QColor currentRowBg(0xe2, 0xec, 0xf8, 120);
+    const bool dark = (Theme::activeMode() == ThemeMode::Dark);
+    const QColor changedBg = dark ? QColor(0x4c, 0x1d, 0x24) : QColor(0xfd, 0xe8, 0xe8);
+    const QColor changedActiveBg = dark ? QColor(0x6b, 0x21, 0x2c) : QColor(0xfb, 0xd1, 0xd1);
+    const QColor changedSpanBg = dark ? QColor(0x9f, 0x12, 0x39) : QColor(0xf6, 0x9c, 0x9c);
+    const QColor leftOnlyBg = dark ? QColor(0x17, 0x2a, 0x45) : QColor(0xe6, 0xf2, 0xff);
+    const QColor leftOnlyActiveBg = dark ? QColor(0x1e, 0x3a, 0x5f) : QColor(0xcf, 0xe5, 0xfd);
+    const QColor rightOnlyBg = dark ? QColor(0x3b, 0x2a, 0x14) : QColor(0xff, 0xf3, 0xdc);
+    const QColor rightOnlyActiveBg = dark ? QColor(0x52, 0x3a, 0x18) : QColor(0xfd, 0xe2, 0xb4);
+    const QColor fillerBg = dark ? QColor(0x14, 0x1b, 0x2b) : QColor(0xf1, 0xf3, 0xf7);
+    const QColor currentRowBg = dark ? QColor(0x1e, 0x29, 0x3b, 170) : QColor(0xe2, 0xec, 0xf8, 120);
 
     auto addBlockBg = [](QPlainTextEdit *ed, QList<QTextEdit::ExtraSelection> &list,
                          int blockIdx0Based, const QColor &bg) {
@@ -1251,7 +1267,9 @@ void TextComparePage::updateCurrentRowDetail(int alignedRow)
     m_detailRight->setPlainText(r.rightLineNo > 0 ? r.rightText : QStringLiteral("（对齐占位空行）"));
 
     QList<QTextEdit::ExtraSelection> lSel, rSel;
-    const QColor spanBg(0xf6, 0x9c, 0x9c);
+    const QColor spanBg = (Theme::activeMode() == ThemeMode::Dark)
+                              ? QColor(0x9f, 0x12, 0x39)
+                              : QColor(0xf6, 0x9c, 0x9c);
     auto fillSpans = [&spanBg](QPlainTextEdit *ed, QList<QTextEdit::ExtraSelection> &list,
                                const QVector<cmp::CharSpan> &spans) {
         const QTextBlock blk = ed->document()->begin();
@@ -1608,6 +1626,72 @@ void TextComparePage::updateDirtyLabels()
     m_rightTitle->setText(m_rightDirty
                               ? QStringLiteral("%1 [%2] *（未保存）").arg(rName, rEnc)
                               : QStringLiteral("%1 [%2]").arg(rName, rEnc));
+}
+
+QString TextComparePage::aiContextSummary() const
+{
+    if (m_diff.rows.isEmpty())
+        return {};
+    auto redactLine = [](const QString &line) -> QString {
+        const QString lower = line.toLower();
+        if (lower.contains(QLatin1String("password"))
+            || lower.contains(QLatin1String("passwd"))
+            || lower.contains(QLatin1String("secret"))
+            || lower.contains(QLatin1String("api_key"))
+            || lower.contains(QLatin1String("token"))) {
+            const int eq = line.indexOf(QLatin1Char('='));
+            const int col = line.indexOf(QLatin1Char(':'));
+            const int sep = (eq >= 0 && col >= 0) ? qMin(eq, col) : qMax(eq, col);
+            if (sep >= 0)
+                return line.left(sep + 1) + QStringLiteral(" <REDACTED>");
+        }
+        return line;
+    };
+
+    const QString lName = m_leftPath && !m_leftPath->text().trimmed().isEmpty()
+        ? m_leftPath->text().trimmed()
+        : QStringLiteral("(左侧文本)");
+    const QString rName = m_rightPath && !m_rightPath->text().trimmed().isEmpty()
+        ? m_rightPath->text().trimmed()
+        : QStringLiteral("(右侧文本)");
+
+    QStringList lines;
+    lines << QStringLiteral("当前视图：文本比较");
+    lines << QStringLiteral("左侧：%1 | 右侧：%2").arg(lName, rName);
+    lines << QStringLiteral("差异统计：差异块 %1 处 | 相同 %2 行 | 修改 %3 行 | 仅左侧 %4 行 | 仅右侧 %5 行")
+                 .arg(m_diff.hunks.size())
+                 .arg(m_diff.equalCount)
+                 .arg(m_diff.changedCount)
+                 .arg(m_diff.leftOnlyCount)
+                 .arg(m_diff.rightOnlyCount);
+
+    if (!m_diff.hunks.isEmpty()) {
+        const int focusHunk = (m_currentHunk >= 0 && m_currentHunk < m_diff.hunks.size()) ? m_currentHunk : 0;
+        const int endHunk = qMin(m_diff.hunks.size(), focusHunk + 2);
+        lines << QStringLiteral("差异块摘录：");
+        int shownRows = 0;
+        for (int hi = focusHunk; hi < endHunk && shownRows < 10; ++hi) {
+            const cmp::DiffHunk &h = m_diff.hunks.at(hi);
+            lines << QStringLiteral("  [差异块 #%1]").arg(hi + 1);
+            for (int r = h.startRow; r <= h.endRow && r < m_diff.rows.size() && shownRows < 10; ++r) {
+                const cmp::DiffRow &row = m_diff.rows.at(r);
+                if (row.kind == cmp::DiffRowKind::Changed) {
+                    lines << QStringLiteral("    - L%1: %2").arg(row.leftLineNo).arg(redactLine(row.leftText).left(120));
+                    lines << QStringLiteral("    + R%1: %2").arg(row.rightLineNo).arg(redactLine(row.rightText).left(120));
+                } else if (row.kind == cmp::DiffRowKind::LeftOnly) {
+                    lines << QStringLiteral("    - L%1: %2").arg(row.leftLineNo).arg(redactLine(row.leftText).left(120));
+                } else if (row.kind == cmp::DiffRowKind::RightOnly) {
+                    lines << QStringLiteral("    + R%1: %2").arg(row.rightLineNo).arg(redactLine(row.rightText).left(120));
+                }
+                ++shownRows;
+            }
+        }
+    }
+
+    QString out = lines.join(QLatin1Char('\n'));
+    if (out.size() > 1450)
+        out = out.left(1447) + QStringLiteral("...");
+    return out;
 }
 
 } // namespace tw

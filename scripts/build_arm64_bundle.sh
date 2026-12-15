@@ -3,6 +3,7 @@
 set -euo pipefail
 
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY all_proxy
+sed -i 's|http://repo.openeuler.org|https://mirrors.tuna.tsinghua.edu.cn/openeuler|g' /etc/yum.repos.d/*.repo 2>/dev/null || true
 dnf install -y -q gcc-c++ cmake make qt5-qtbase-devel qt5-qtsvg-devel fcitx-qt5 binutils tar gzip procps-ng
 
 rm -rf /tmp/tw_src && cp -a /src /tmp/tw_src
@@ -10,7 +11,7 @@ cd /tmp/tw_src
 cmake -S . -B build_arm64 -DCMAKE_BUILD_TYPE=Release -DTENGWANGGE_BUILD_TESTS=OFF -DTENGWANGGE_WARNINGS_AS_ERRORS=ON
 cmake --build build_arm64 -j"$(nproc)"
 
-STAGE=/tmp/TengWangge-1.1.2-kylin-aarch64
+STAGE=/tmp/TengWangge-2.0.0-kylin-aarch64
 rm -rf "$STAGE"
 mkdir -p "$STAGE/bin" "$STAGE/lib" \
   "$STAGE/plugins/platforms" \
@@ -34,9 +35,16 @@ if [ -d resources/showcase ]; then
 fi
 
 QT_PLUGINS=$(qmake-qt5 -query QT_INSTALL_PLUGINS 2>/dev/null || echo /usr/lib64/qt5/plugins)
-for sub in platforms imageformats iconengines xcbglintegrations platforminputcontexts; do
-  [ -d "$QT_PLUGINS/$sub" ] && cp -a "$QT_PLUGINS/$sub"/*.so "$STAGE/plugins/$sub/" 2>/dev/null || true
-done
+copy_plugin() {
+  local sub="$1" name="$2"
+  [ -f "$QT_PLUGINS/$sub/$name" ] && cp -a "$QT_PLUGINS/$sub/$name" "$STAGE/plugins/$sub/" || true
+}
+# 仅按需白名单拷贝实际使用的 Qt5 插件，防止误带虚拟键盘/Wayland 拖入无用 QML/Quick 运行时
+for p in libqxcb.so libqoffscreen.so libqminimal.so; do copy_plugin platforms "$p"; done
+for p in libfcitxplatforminputcontextplugin.so libfcitx5platforminputcontextplugin.so libibusplatforminputcontextplugin.so libcomposeplatforminputcontextplugin.so; do copy_plugin platforminputcontexts "$p"; done
+for p in libqsvg.so libqjpeg.so libqgif.so libqico.so; do copy_plugin imageformats "$p"; done
+for p in libqsvgicon.so; do copy_plugin iconengines "$p"; done
+for p in libqxcb-glx-integration.so; do copy_plugin xcbglintegrations "$p"; done
 
 # 强制校验 fcitx 中文输入法插件必须存在，防止后续打包遗漏
 test -f "$STAGE/plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so"
@@ -77,7 +85,7 @@ HOME=/tmp/tw_home XDG_DATA_HOME=/tmp/tw_home/.local/share QT_QPA_PLATFORM=offscr
 test -s /tmp/arm64_deploy.png
 
 cd /tmp
-tar -czf /out/TengWangge-1.1.2-kylin-aarch64.tar.gz TengWangge-1.1.2-kylin-aarch64
-(cd /out && sha256sum TengWangge-1.1.2-kylin-aarch64.tar.gz > TengWangge-1.1.2-kylin-aarch64.tar.gz.sha256)
+tar -czf /out/TengWangge-2.0.0-kylin-aarch64.tar.gz TengWangge-2.0.0-kylin-aarch64
+(cd /out && sha256sum TengWangge-2.0.0-kylin-aarch64.tar.gz > TengWangge-2.0.0-kylin-aarch64.tar.gz.sha256)
 ls -la "$STAGE/plugins/platforminputcontexts/"
-cat /out/TengWangge-1.1.2-kylin-aarch64.tar.gz.sha256
+cat /out/TengWangge-2.0.0-kylin-aarch64.tar.gz.sha256
