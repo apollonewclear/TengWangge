@@ -1,9 +1,9 @@
 # 滕王阁 TengWangge
 
-面向麒麟桌面的 AI 次世代可扩展工具箱平台（分支 `feat/ai-nextgen-ui` · `v2.0.0`，稳定基线见 `main` 分支 `tengwangge_v1.1.2`）：采用 **深空黑曜石极光（Obsidian Aurora AI）/ 极昼科技（Frosted Daylight AI）双主题 + 顶部 2px 极光霓虹灯带 + AI 极光态势中枢（动态双正弦极光波、三联实时算力面积波形 Bento 卡片、发光模块矩阵）+ 双引擎 AI 智能运维副驾侧边栏（`Ctrl+J`，支持离线内置麒麟专家引擎与在线 Ollama/DeepSeek/Qwen SSE 流式接入）**，并原生融合三大外部开源组件（**`MD4C` CommonMark/GFM 高速 Markdown 引擎**、**`QSourceHighliter` 多语言零正则语法高亮引擎**、**`QtWaitingSpinner` 矢量微加载动画**）及 `Qt5::Network` / `Qt5::Svg`。
+面向麒麟桌面的 AI 次世代可扩展工具箱平台（`v2.0.0` 正式版 · Git Tag `tengwangge_v2.0.0`，上一代经典稳定版见标签 `tengwangge_v1.1.2`）：采用 **深空黑曜石极光（Obsidian Aurora AI）/ 极昼科技（Frosted Daylight AI）双主题 + 顶部 2px 极光霓虹灯带 + AI 极光态势中枢（动态双正弦极光波、三联实时算力面积波形 Bento 卡片、发光模块矩阵）+ 双引擎 AI 智能运维副驾侧边栏（`Ctrl+J`，支持离线内置麒麟专家引擎与在线 Ollama/DeepSeek/Qwen SSE 流式接入）**，并原生融合三大外部开源组件（**`MD4C` CommonMark/GFM 高速 Markdown 引擎**、**`QSourceHighliter` 多语言零正则语法高亮引擎**、**`QtWaitingSpinner` 矢量微加载动画**）及 `Qt5::Network` / `Qt5::Svg`。
 
 当前已内置 **10 个核心模块**：
-1. **概览（`welcome`）**：平台配置总览、模块快速跳转与键盘操作规范；
+1. **概览（`welcome`）**：AI 态势中枢（Bento Mission Control：动态极光横幅 + 自然语言指令栏 + 实时 CPU/内存/磁盘波形卡 + 发光模块矩阵）、全模块配置总览与 12 项快捷键速查；
 2. **功能导览（`showcase`）**：7 大章节预生成中文语音解说 + 麒麟实机截图导览 + 一键直达对应工具，同时提供独立离线 HTML5 交互语音演示页（`resources/showcase/index.html`）；
 3. **文件对比（`compare`）**：参考 Beyond Compare，提供**文本并排对比（虚拟占位行 1:1 严格对齐滚动、中央缩略条视口滑块、当前行同步高亮、底部双行字符级细节对比栏、单块复制与多编码自动识别）**、**三方合并与冲突裁决**、**INI 配置按节/键语义对比（保留注释）** 及 **目录递归与 MD5 核验**；
 4. **平台部署（`deploy`）**：面向国产麒麟现场的可配置化部署工作台，包含：
@@ -62,7 +62,7 @@ sudo dnf install gcc-c++ cmake make qt5-qtbase-devel
 sudo apt install build-essential cmake qtbase5-dev
 ```
 
-`qt5-qtbase-devel` / `qtbase5-dev` 已包含 Core、Gui、Widgets 和 Test 的头文件与库。
+`qt5-qtbase-devel` / `qtbase5-dev` 已包含 Core、Gui、Widgets、Network 和 Test 的头文件与库（如需可选 SVG 渲染扩展，可额外安装 `qt5-qtsvg-devel` / `libqt5svg5-dev`）。
 
 ## 编译
 

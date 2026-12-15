@@ -4,9 +4,9 @@
 
 ---
 
-## 2026-12-09 · 分支 `feat/ai-nextgen-ui`（`v2.0.0` AI 次世代科技感 UI + 外部开源生态融合）
+## 2026-12-15 · 正式发布 `tengwangge_v2.0.0`（`main` 主干 · AI 次世代科技感 UI + 外部开源生态融合）
 
-**主题**：在独立分支 `feat/ai-nextgen-ui` 上解除传统纯内部依赖束缚，融合三大 MIT 开源引擎与官方 `Qt5::Network` / `Qt5::Svg` 模块，打造面向 AI 时代的深空极光态势中枢与双引擎智能运维副驾
+**主题**：合并 `feat/ai-nextgen-ui` 至 `main` 并正式打标 `tengwangge_v2.0.0`，解除传统纯内部依赖束缚，融合三大 MIT 开源引擎与官方 `Qt5::Network` / `Qt5::Svg` 模块，打造面向 AI 时代的深空极光态势中枢、双引擎智能运维副驾与模块化部署引擎
 
 ### 主要改动
 1. **引入三大外部开源组件（`third_party/`，MIT 协议）与 `Qt5::Network` / `Qt5::Svg`**
@@ -34,7 +34,7 @@
    - **防丢编辑、状态持久、安全与全工具 AI 上下文闭环**：自定义脚本切换列表项与窗口关闭自动保存未点保存的修改，持久化最近 30 条执行历史至 `history.json`（`0600`）；`ShellConfig` 新增分屏工具与 AI 副驾展开状态持久化；修复平台部署自定义 DB CLI 命令行模板明文密码暴露（改为环境变量 `"$DB_PASSWORD"` 展开 + 输出脱敏）并补齐 `.zip` 压缩包 `unzip -Z` / `unzip -p` 软链逃逸对称校验；为平台部署、崩溃分析、参数检查、文件对比与筛选去重补齐脱敏实时 `ITool::aiContextSummary()`（至此 7/7 核心业务与诊断工具 100% 接入），并为参数检查接入 `themeChanged()` 实时重绘行号栏与高亮；
    - **架构模块化重构与全文档对齐**：将 `6,922` 行 `deploy_engine.cpp` 无损拆分为 6 个高内聚子模块（`deploy_shell_fs` / `deploy_sql_ops` / `deploy_config_ops` / `deploy_plan_io` / `deploy_verify` / `deploy_engine` + `deploy_engine_internal.h`），提升增量并发编译效率与职责隔离度；同步更新全部 5 份项目文档至 `v2.0.0` 最新实态。
 
-### `v2.0.0`（`feat/ai-nextgen-ui`）双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
+### `v2.0.0`（`tengwangge_v2.0.0`）双架构免源码部署包（全量 6/6 CTest + `fcitx-qt5` + SHA-256 校验通过）
 - `TengWangge-2.0.0-kylin-x86_64.tar.gz`（`38 MB`，SHA-256: `fba00994da9626ac05afa782a75d8a129e6fe7a7d4d15b58a5d3513b2a505c4b`）
 - `TengWangge-2.0.0-kylin-x86_64-lite.tar.gz`（`1.3 MB`，SHA-256: `767ad089c47a872116c17b6898ec2954cac02c15a2eae37f51b47c71aac66302`）
 - `TengWangge-2.0.0-kylin-aarch64.tar.gz`（`37 MB`，SHA-256: `e2b88572d2ad325a8c78dfdead5eef96eb8411a2796cfed2523eb71074443dca`）
@@ -458,8 +458,8 @@
 **主题**：修复 INI/CONF 与 Key=Value 规则在新增配置项时等号两侧多出空格（`key = value`）的问题
 
 ### 主要改动
-- 修复 [deploy_engine.cpp](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/src/tools/deploy/deploy_engine.cpp)：`SetOrAdd` 新增 INI/CONF 配置行时默认输出无空格紧密格式 `key=value`（已有配置行修改仍原样保留原等号空格样式）；
-- 同步更新 [config_rules_dialog.cpp](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/src/tools/deploy/config_rules_dialog.cpp) 落盘预览文案及 [ui_tests.cpp](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/tests/ui_tests.cpp) 单测断言。
+- 修复 [deploy_engine.cpp](../src/tools/deploy/deploy_engine.cpp)：`SetOrAdd` 新增 INI/CONF 配置行时默认输出无空格紧密格式 `key=value`（已有配置行修改仍原样保留原等号空格样式）；
+- 同步更新 [config_rules_dialog.cpp](../src/tools/deploy/config_rules_dialog.cpp) 落盘预览文案及 [ui_tests.cpp](../tests/ui_tests.cpp) 单测断言。
 
 ### 双架构免源码部署包（全量 CTest + `fcitx-qt5` + SHA-256 校验通过）
 - `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `b4c1906e77b14f7f20d916ad6fa1b73172f365ae0093baccada4c9468b7309ba`）
@@ -505,8 +505,8 @@
 **主题**：修复 `FrozenColumnTableWidget` 冻结列浮层禁止编辑导致环境变量弹窗第 1 列（变量名）无法修改的问题
 
 ### 主要改动
-- 修复 [frozen_views.cpp](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/src/shell/frozen_views.cpp)：`FrozenColumnTableWidget::syncFrozenColumns()` 同步主表的 `editTriggers()` 与焦点策略至冻结列浮层，并新增 `editCell(row, col)` 辅助方法；
-- 优化 [config_rules_dialog.cpp](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/src/tools/deploy/config_rules_dialog.cpp)：点击「新增变量」后自动选中新行并立即进入第 1 列（变量名）编辑态，无需额外双击。
+- 修复 [frozen_views.cpp](../src/shell/frozen_views.cpp)：`FrozenColumnTableWidget::syncFrozenColumns()` 同步主表的 `editTriggers()` 与焦点策略至冻结列浮层，并新增 `editCell(row, col)` 辅助方法；
+- 优化 [config_rules_dialog.cpp](../src/tools/deploy/config_rules_dialog.cpp)：点击「新增变量」后自动选中新行并立即进入第 1 列（变量名）编辑态，无需额外双击。
 
 ### 双架构免源码部署包（全量 CTest + `fcitx-qt5` + SHA-256 校验通过）
 - `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `ecdaa75ada4a3ea432000a58c15580f835154c4990cf57c606106252eb596f3c`）
@@ -589,8 +589,8 @@
 **主题**：修复 `ARM64` 便携包缺失 `libfcitxplatforminputcontextplugin.so` 导致麒麟桌面无法输入中文的问题，并将打包流程固化为带强制断言的脚本
 
 ### 主要改动
-- 新增版本受控打包脚本 [build_arm64_bundle.sh](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/scripts/build_arm64_bundle.sh)：在 openEuler 22.03 ARM64 构建时固定安装 `fcitx-qt5`，打包进 `plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so` 及全部依赖库，并对插件存在性与 `0 missing libs` 做强制断言，杜绝后续迭代遗漏。
-- 加固 [TengWangge.sh](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/scripts/TengWangge.sh)：当 `QT_IM_MODULE` 为空或为 `xim` 且检测到 `fcitx`/`fcitx5` 进程时自动切换为原生 `fcitx`/`fcitx5` 模块。
+- 新增版本受控打包脚本 [build_arm64_bundle.sh](../scripts/build_arm64_bundle.sh)：在 openEuler 22.03 ARM64 构建时固定安装 `fcitx-qt5`，打包进 `plugins/platforminputcontexts/libfcitxplatforminputcontextplugin.so` 及全部依赖库，并对插件存在性与 `0 missing libs` 做强制断言，杜绝后续迭代遗漏。
+- 加固 [TengWangge.sh](../scripts/TengWangge.sh)：当 `QT_IM_MODULE` 为空或为 `xim` 且检测到 `fcitx`/`fcitx5` 进程时自动切换为原生 `fcitx`/`fcitx5` 模块。
 
 ### 双架构免源码部署包（SHA-256 校验通过）
 - `TengWangge-0.1.0-kylin-x86_64.tar.gz`（SHA-256: `7990ce465529fbc53e17440d3a9d638ca7fdff5d2135bd520bfe4ec12ede6ef0`）
@@ -661,7 +661,7 @@
 - **本地 Git 备份分支**：`backup/pre-mkdir-2bdcfdd`
 
 ### 主要改动
-- 新增 `StepType::CreateDirectory`（`新建目录 (mkdir)`，[deploy_engine.h](file:///Users/Apple/Desktop/work/code/gemini/tengwangge/src/tools/deploy/deploy_engine.h) / `deploy_engine.cpp` / `deploy_config_page.cpp`）：
+- 新增 `StepType::CreateDirectory`（`新建目录 (mkdir)`，[deploy_engine.h](../src/tools/deploy/deploy_engine.h) / `deploy_engine.cpp` / `deploy_config_page.cpp`）：
   - 支持多级目录递归创建（`mkdir -p`），目录已存在时幂等成功不报错；
   - 支持指定执行用户（如 `root`）与密码 `*` 防窥（用于 `/opt`、`/var`、`/etc` 等系统目录），支持 `${EXTRACT_DIR}` 变量与单步遇错策略；
   - **精准安全回退**：执行前仅记录本次实际新建的目录层级，回退时自深向浅仅用 `rmdir` 移除本次新建的空目录，绝不误删原有父目录或非空目录；

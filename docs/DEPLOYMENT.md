@@ -24,17 +24,17 @@
 
 ```text
 TengWangge-<ver>-kylin-<arch>/
-├── TengWangge.sh                  # 启动脚本（自动配置 LD_LIBRARY_PATH 与 QT_PLUGIN_PATH）
-├── install_desktop.sh             # 用户级桌面与应用菜单快捷方式安装器（无需 root）
-├── DEPLOY.md                      # 现场快速部署说明
+├── TengWangge.sh                  # 启动脚本（自动探测系统 Qt5/Network 并隔离宿主机子进程环境）
 ├── bin/
 │   ├── TengWangge                 # strip 后的 Release 可执行程序
 │   └── qt.conf                    # 锁定包内 lib 与 plugins 路径，彻底隔离宿主机 Qt 插件（全量版）
 ├── lib/                           # Qt 5.15 核心运行库与非系统辅助库（轻量版不含）
-├── plugins/                       # platforms(libqxcb/libqoffscreen)、platforminputcontexts(fcitx)、imageformats 等（轻量版不含）
+├── plugins/                       # 白名单 Qt5 插件：platforms(libqxcb/libqoffscreen/libqminimal)、platforminputcontexts(fcitx)、imageformats 等（轻量版不含）
+├── doc/
+│   └── DEPLOYMENT.md              # 现场部署说明（全量版；轻量版位于根目录 DEPLOY.md）
 └── share/
-    ├── applications/TengWangge.desktop
-    ├── icons/hicolor/scalable/apps/tengwangge.svg
+    ├── applications/TengWangge.desktop              # 桌面入口定义（轻量版附带）
+    ├── icons/hicolor/scalable/apps/tengwangge.svg   # 应用矢量图标（轻量版附带）
     └── showcase/                  # 独立离线 HTML5 交互语音演示页 + 7 章中文配音 (.wav) + 实机截图（全量版）
 ```
 
@@ -55,9 +55,6 @@ cd TengWangge-2.0.0-kylin-<arch>
 
 # 或直接打开文件对比工具
 ./TengWangge.sh --tool compare
-
-# 4. 可选：创建开始菜单与桌面图标（写入 ~/.local/share/applications 与 ~/Desktop）
-./install_desktop.sh
 ```
 
 > - 运行日志、会话记忆与对比历史均保存在 `~/.local/share/TengWangge/`（权限 `0700`），亦可通过 `TENGWANGGE_DATA_DIR=/自定义路径 ./TengWangge.sh` 指定隔离目录。
@@ -85,7 +82,7 @@ cd TengWangge-2.0.0-kylin-<arch>
 
 ---
 
-## 5. 发布规范与当前发布记录（`feat/ai-nextgen-ui` 分支 · `v2.0.0` AI 次世代版）
+## 5. 发布规范与当前发布记录（`main` 主干 · `tengwangge_v2.0.0` 正式版）
 
 > **强制发布规范**：每次代码改动完成后，必须同步刷新并校验 **`x86_64`（全量 + 轻量）与 `ARM64`（全量）双架构免源码部署包**，同步更新本表 SHA-256 与 [docs/CHANGELOG.md](CHANGELOG.md)。
 

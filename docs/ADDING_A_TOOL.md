@@ -207,7 +207,7 @@ QPushButton *refreshBtn = ui::makeActionButton(QStringLiteral("刷新"), QString
 
 ## 6. 图标
 
-`iconKey` 取自 `IconFactory::knownKeys()`：`overview task status scan info environment log lock refresh add update delete help exit export compare folder merge save swap copy_right copy_left hub search deploy script play`。
+`iconKey` 取自 `IconFactory::knownKeys()`：`overview task status scan info environment log lock refresh add update delete help exit export compare folder merge save swap copy_right copy_left hub search deploy script ai play`。
 未知的 key 显示通用双色方块图标。新增图标：在 `src/shell/icon_factory.cpp` 的 `drawGlyph()`
 里加一个分支（`32×32` 归一化坐标系的精细双色/多色矢量图形），并把 key 加进 `knownKeys()`；
 `theme_iconsRenderForAllKnownKeys` 会校验每个 key 都画出了像素。
