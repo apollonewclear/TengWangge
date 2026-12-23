@@ -2,7 +2,7 @@
 
 新增工具需要三步：写一个 `ITool` 实现、让 CMake 编译它、在注册清单里加一行。不需要改外壳。
 下面以一个叫 `notes`（“便签”）的工具为例。内置的 `src/tools/welcome`（多页面）、
-`src/tools/task_demo`（长任务、状态栏、导航锁）、`src/tools/sysinfo`（单页面）可作为参考。
+`src/tools/custom_scripts`（异步子进程、实时输出与状态联动）、`src/tools/sysinfo`（单页面）可作为参考。
 
 ## 1. 建目录并写工具类
 

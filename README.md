@@ -59,7 +59,7 @@ sudo dnf install gcc-c++ cmake make qt5-qtbase-devel
 sudo apt install build-essential cmake qtbase5-dev
 ```
 
-`qt5-qtbase-devel` / `qtbase5-dev` 已包含 Core、Gui、Widgets、Network 和 Test 的头文件与库（如需可选 SVG 渲染扩展，可额外安装 `qt5-qtsvg-devel` / `libqt5svg5-dev`）。
+`qt5-qtbase-devel` / `qtbase5-dev` 已包含 Core、Gui、Widgets 和 Test 的头文件与库（如需可选 SVG 渲染扩展，可额外安装 `qt5-qtsvg-devel` / `libqt5svg5-dev`）。
 
 ## 编译
 
@@ -112,7 +112,7 @@ TENGWANGGE_DATA_DIR=/tmp/tengwangge-data ./build/src/app/TengWangge
 | 参数 | 说明 |
 | --- | --- |
 | `--version` | 打印版本 |
-| `--tool <id>` | 启动后选中某个工具，如 `task-demo` |
+| `--tool <id>` | 启动后选中某个工具，如 `compare` 或 `deploy` |
 | `--page <id>` | 启动后选中当前工具的某一页 |
 | `--show-log` | 启动时展开日志面板 |
 | `--window-size 宽x高` | 窗口大小，例如 `1280x800` |
@@ -128,7 +128,7 @@ TENGWANGGE_DATA_DIR=/tmp/tengwangge-data ./build/src/app/TengWangge
 | `Ctrl+0` | 打开「工具中心」分类卡片网格页 |
 | `Ctrl+B` | 展开 / 折叠左侧工具导航栏（`188px ↔ 52px` 平滑动画） |
 | `Ctrl+\` | 开启 / 关闭左右双栏分屏对照工作区 |
-| `Ctrl+Shift+T` | 实时切换 Obsidian Aurora AI 深空暗色 / Frosted Daylight AI 极昼浅色主题 |
+| `Ctrl+Shift+T` | 实时切换 Obsidian Aurora 深空暗色 / Frosted Daylight 极昼浅色主题 |
 | `Ctrl+K` | 打开 Raycast 风格悬浮命令面板，按名称/拼音直达工具或执行全局动作 |
 | `Ctrl+1 … Ctrl+9` | 切换到第 N 个工具 |
 | `Alt+↑ / Alt+↓` | 上一个 / 下一个工具 |
