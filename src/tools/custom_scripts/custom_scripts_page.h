@@ -99,8 +99,6 @@ public:
     QString currentOutputText() const;
     QString lastRunStatus() const { return m_lastRunStatus; }
     int lastExitCode() const { return m_lastExitCode; }
-    QString aiContextSummary() const;
-    void diagnoseWithAi();
     void refreshSyntaxTheme();
 
 signals:
@@ -237,7 +235,6 @@ private:
     QLabel *m_exitCodeLabel = nullptr;
     QLabel *m_elapsedLabel = nullptr;
     QComboBox *m_outputFilterCombo = nullptr;
-    QPushButton *m_aiDiagnoseBtn = nullptr;
     QPushButton *m_clearOutBtn = nullptr;
     QPushButton *m_copyOutBtn = nullptr;
     QPushButton *m_exportOutBtn = nullptr;

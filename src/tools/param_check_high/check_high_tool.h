@@ -18,7 +18,6 @@ public:
     QVector<ToolPage> createPages() override;
     void activated() override;
     void themeChanged() override;
-    QString aiContextSummary() const override;
     void shutdown() override;
 
     HighCheckPage *page() const;

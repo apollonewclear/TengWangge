@@ -671,40 +671,4 @@ void ThreeWayMergePage::browseFile(QLineEdit *target, const QString &title, bool
     }
 }
 
-QString ThreeWayMergePage::aiContextSummary() const
-{
-    if (m_result.chunks.isEmpty())
-        return {};
-
-    QStringList lines;
-    lines << QStringLiteral("当前视图：三方合并");
-    lines << QStringLiteral("基线：%1 | 左侧：%2 | 右侧：%3")
-                 .arg(m_basePath && !m_basePath->text().isEmpty() ? m_basePath->text() : QStringLiteral("(基线)"),
-                      m_leftPath && !m_leftPath->text().isEmpty() ? m_leftPath->text() : QStringLiteral("(左侧)"),
-                      m_rightPath && !m_rightPath->text().isEmpty() ? m_rightPath->text() : QStringLiteral("(右侧)"));
-    lines << QStringLiteral("合并统计：自动合并 %1 块 | 总冲突 %2 处 | 未解决冲突 %3 处")
-                 .arg(m_result.autoMergedCount)
-                 .arg(m_result.conflictCount)
-                 .arg(m_result.unresolvedConflictCount());
-
-    int shown = 0;
-    for (const cmp::MergeChunk &c : m_result.chunks) {
-        if (c.kind != cmp::MergeChunkKind::Conflict)
-            continue;
-        if (shown >= 2)
-            break;
-        ++shown;
-        lines << QStringLiteral("  [冲突 #%1] %2")
-                     .arg(c.index + 1)
-                     .arg(c.isConflictUnresolved() ? QStringLiteral("未解决") : QStringLiteral("已选择决议"));
-        lines << QStringLiteral("    Left : %1").arg(c.leftLines.join(QStringLiteral(" | ")).left(140));
-        lines << QStringLiteral("    Right: %1").arg(c.rightLines.join(QStringLiteral(" | ")).left(140));
-    }
-
-    QString out = lines.join(QLatin1Char('\n'));
-    if (out.size() > 1450)
-        out = out.left(1447) + QStringLiteral("...");
-    return out;
-}
-
 } // namespace tw

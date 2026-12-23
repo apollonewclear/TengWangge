@@ -51,7 +51,6 @@ public:
     void activateSecondary(int index);
     void deactivateSecondary(int index);
     bool dispatchIntent(int index, const ToolIntent &intent);
-    QString toolContextSummary(int index) const;
     void notifyThemeChanged();
 
     void shutdown();

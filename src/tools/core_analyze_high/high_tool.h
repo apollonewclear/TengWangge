@@ -67,7 +67,6 @@ public:
 
     // 把当前说明写成 UTF-8 文本（不带 BOM）。
     bool saveReport(const QString &path, QString *error = nullptr) const;
-    QString aiContextSummary() const;
 
 protected:
     void showEvent(QShowEvent *event) override;
@@ -161,7 +160,6 @@ public:
     ToolInfo info() const override;
     bool initialize(const ToolContext &context, QString *error) override;
     QVector<ToolPage> createPages() override;
-    QString aiContextSummary() const override;
     void shutdown() override;
 
     HighAnalyzePage *page() const { return m_page; }

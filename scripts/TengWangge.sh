@@ -19,7 +19,7 @@ fi
 if [ -d "${APP_DIR}/lib" ]; then
     USE_BUNDLED=1
     if [ "$(uname -m)" = "x86_64" ] && [ "${TENGWANGGE_USE_BUNDLED_QT:-0}" != "1" ] \
-       && [ -e /usr/lib64/libQt5WidgetsKS.so.5 ] && [ -e /usr/lib64/libQt5NetworkKS.so.5 ] \
+       && [ -e /usr/lib64/libQt5WidgetsKS.so.5 ] \
        && ! ldd "${APP_DIR}/bin/TengWangge" 2>/dev/null | grep -q "not found"; then
         USE_BUNDLED=0
     fi

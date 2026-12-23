@@ -10,17 +10,17 @@
 │ src/app            可执行文件 TengWangge：命令行、组装、启动      │
 ├────────────────────────────────────────────────────────────────┤
 │ src/tools          内置工具（每个工具一个静态库 tw_tool_<名字>） │
-│   welcome  showcase  compare  deploy  custom_scripts            │
+│   welcome  compare  deploy  custom_scripts                      │
 │   core_analyze_high  filter_unique_high  param_check_high       │
-│   task_demo  sysinfo  + builtin_tools.cpp                       │
+│   sysinfo  + builtin_tools.cpp                                  │
 ├────────────────────────────────────────────────────────────────┤
-│ src/shell          Qt Widgets/Network 外壳（tengwangge_shell）  │
+│ src/shell          Qt Widgets 外壳（tengwangge_shell）          │
 │   ITool  ToolRegistry  ToolHost  MainWindow  ToolRail  ToolView │
-│   AiCopilotPanel  MarkdownRenderer  StatusStrip  LogPanel       │
-│   Theme + theme.qss  IconFactory  QuickLauncher  ToolHubView    │
+│   StatusStrip  LogPanel  Theme + theme.qss  IconFactory         │
+│   QuickLauncher  ToolHubView  FrozenViews                       │
 ├────────────────────────────────────────────────────────────────┤
 │ third_party        外部 MIT 开源组件静态库（tw_third_party）     │
-│   md4c (GFM Markdown) · qsourcehighliter · qtwaitingspinner     │
+│   qsourcehighliter (零正则多语言语法高亮)                        │
 ├────────────────────────────────────────────────────────────────┤
 │ src/core           只依赖 Qt Core（静态库 tengwangge_core）      │
 │   AppInfo  ToolInfo/PageInfo  DataPaths  LogBuffer  LogFileSink  │
@@ -53,7 +53,6 @@ public:
     virtual void pageActivated(const QString &pageId) { (void)pageId; }
     virtual void deactivated() {}
     virtual void themeChanged() {}
-    virtual QString aiContextSummary() const { return {}; }
     virtual bool handleIntent(const ToolIntent &intent) { (void)intent; return false; }
     virtual void shutdown() {}
 };
@@ -67,7 +66,6 @@ public:
 | `activated()` | 每次被切换为当前工具 | 重复选择同一工具不会重复通知 |
 | `deactivated()` | 切换到别的工具时 | 与 `activated()` 成对 |
 | `themeChanged()` | 全局切换深/浅色主题或密度时 | 对已建页的就绪工具广播，用于刷新语法高亮、差异着色、自绘流程图与行号栏等 |
-| `aiContextSummary()` | AI 副驾发起诊断/流式问答时 | 返回当前工具脱敏后的实时业务上下文摘要（不超过 ~1500 字，严禁包含密码/密钥/Token） |
 | `shutdown()` | 窗口销毁前，每个就绪工具一次 | 停止计时器、自动保存挂起编辑、释放锁；`ToolHost::shutdown()` 幂等 |
 
 要点：
@@ -97,26 +95,25 @@ public:
 
 `ToolServices` 内部用 `QPointer` 指向平台：平台销毁后所有调用退化为空操作，不会崩溃。
 
-## 4. 两层导航、分屏对照与双引擎 AI 运维副驾
+## 4. 两层导航与双栏分屏工作区
 
 ```
-┌ 2px 极光能量顶带（#auroraTopStrip）                                                       ┐
-├ 顶部 44px 精简工作区栏（#topBar）                                                          ┤
-│ [☰] │ [已打开工具 Tab 1 ×][Tab 2 ×][»] [速搜 Ctrl+K][✦ AI 副驾][分屏][浅色][日志][帮助][退出]│
-├──────────────┬─────────────────────────────────────────────────────┬──────────────────────┤
-│ 左侧可折叠栏  │ [页面1] [页面2]  ← ToolView 页面条（单页自动隐藏）   │ ✦ AI 运维副驾 (Ctrl+J)│
-│ (#sidebar    ├──────────────────────────┬──────────────────────────┤ [离线专家 / 在线SSE]  │
-│  188px/52px) │ 主工具工作区（或工具中心）│ 右侧分屏对照窗格 (Ctrl+\) │ MD4C GFM 富文本对话流 │
-│ [全部|常用|最近]│ AI 态势中枢 / 业务工具   │ 任意第二工具并排协同     │ [⚡ 一键写入自定义脚本]│
-│ ▎🔷 概览  ★  ├──────────────────────────┴──────────────────────────┤ [输入运维意图/脚本...] │
-│  🚀 平台部署 ★│ [INFO][…] 平台启动完成 …   ← 底部消息日志框 (Ctrl+L) │ [发送] / [■ 停止]    │
-├──────────────┴─────────────────────────────────────────────────────┴──────────────────────┤
-│ ● 就绪  用户:nusp 启动时间:… 有效时长:00:05:12            [运行态锁徽章]        [消息日志] ┘
+┌ 2px 极光能量顶带（#auroraTopStrip）                                            ┐
+├ 顶部 44px 精简工作区栏（#topBar）                                              ┤
+│ [☰] │ [已打开工具 Tab 1 ×][Tab 2 ×][»] [速搜 Ctrl+K][分屏][浅色][日志][帮助][退出]│
+├──────────────┬────────────────────────────────────────────────────────────────┤
+│ 左侧可折叠栏  │ [页面1] [页面2]  ← ToolView 页面条（单页自动隐藏）              │
+│ (#sidebar    ├───────────────────────────────┬────────────────────────────────┤
+│  188px/52px) │ 主工具工作区（或工具中心）      │ 右侧分屏对照窗格 (Ctrl+\)       │
+│ [全部|常用|最近]│ 运维态势中枢 / 业务工具       │ 任意第二工具并排协同            │
+│ ▎ 概览   ★   ├───────────────────────────────┴────────────────────────────────┤
+│   平台部署 ★ │ [INFO][…] 平台启动完成 …   ← 底部消息日志框 (Ctrl+L)            │
+├──────────────┴────────────────────────────────────────────────────────────────┤
+│ ● 就绪  用户:nusp 启动时间:… 有效时长:00:05:12          [运行态锁徽章]   [日志] ┘
 ```
 
-- **第一层：左侧可折叠垂直导航栏（`ToolRail`）+ 顶部 `44px` 多标签工作区栏（`openToolTabs`）+ `Ctrl+K` 全局命令面板**。展开态（`188px`）支持「全部 / 常用 / 最近」三态筛选、完整中文名展示与右键置顶，折叠态（`52px`，`Ctrl+B`）切换为极窄图标栏；顶部多标签支持同时打开多个工具一键秒切；`Ctrl+K` 支持拼音首字母检索工具与执行全局动作（唤起 AI 副驾、切换主题、开启分屏、紧凑密度等）。
+- **第一层：左侧可折叠垂直导航栏（`ToolRail`）+ 顶部 `44px` 多标签工作区栏（`openToolTabs`）+ `Ctrl+K` 全局命令面板**。展开态（`188px`）支持「全部 / 常用 / 最近」三态筛选、完整中文名展示与右键置顶，折叠态（`52px`，`Ctrl+B`）切换为极窄图标栏；顶部多标签支持同时打开多个工具一键秒切；`Ctrl+K` 支持拼音首字母检索工具与执行全局动作（切换主题、开启分屏、紧凑密度等）。
 - **第二层：`ToolView`。** 页面条（`QTabBar`）+ 该工具的页面栈。单页面工具自动隐藏页面条；多页面工具保留各自独立的当前页记忆。
-- **右侧双引擎 AI 运维副驾（`AiCopilotPanel`，`Ctrl+J`）**：位于可拖拽水平分割器右侧（小屏三栏同开时自动折叠左侧栏保障视野）。内置零配置**离线麒麟专家引擎**（读取实时主机遥测与 `LogBuffer` 输出结构化 GFM 表格与脚本）与**在线 OpenAI 兼容 SSE 流式引擎**（基于 `Qt5::Network` 接入 Ollama / DeepSeek / Qwen，带无数据超时守卫、手动停止与离线自动降级），并可通过 `Intent` 总线将生成的脚本一键写入「自定义脚本」高亮编辑器。
 - **`ToolHost`** 管生命周期和视图创建，不认识 `MainWindow`，可以单独用假工具测试。
 - **`MainWindow`** 把 `ToolHost`、运行态锁、状态板、日志缓冲与左右双栏分屏工作区（`Ctrl+\`）粘在一起：切换工具时刷新窗口标题（`滕王阁@<主机名> — <工具> · <页面>`）、多标签条、最近使用列表、日志过滤与状态栏；某个工具持有运行态锁时，仅禁用该工具自身页面条并禁止关闭其标签，同时在左侧栏与顶部标签渲染琥珀色运行中徽章（`●`）并在状态栏提示原因，用户仍可自由切换至其他空闲工具或开启分屏对照。
 
@@ -146,14 +143,13 @@ public:
 | --- | --- |
 | `Ctrl+0` | 打开「工具中心」分类卡片网格页 |
 | `Ctrl+B` | 展开 / 折叠左侧工具导航栏（`188px ↔ 52px` 平滑动画） |
-| `Ctrl+J` | 展开 / 收起右侧双引擎 AI 智能运维副驾侧边栏（支持拖拽调宽） |
 | `Ctrl+\` | 开启 / 关闭左右双栏分屏对照工作区 |
 | `Ctrl+Shift+T` | 实时切换 Obsidian Aurora 极光暗色 / Frosted Daylight 极昼浅色主题 |
 | `Ctrl+K` | 打开 Raycast 风格悬浮命令面板，快速检索并跳转工具或执行全局命令 |
 | `Ctrl+1 … Ctrl+9` | 切换到第 N 个工具（悬停提示显示快捷键） |
 | `Alt+↑ / Alt+↓`（及模块栏内 `←/→/↑/↓`） | 上一个 / 下一个工具，到头不循环 |
 | `Ctrl+PageUp / PageDown` | 当前工具的上一页 / 下一页 |
-| `F6` | 在 侧边栏 → 页面条 → 主工具页面 → 分屏窗格（可见时） → AI 副驾（可见时） → 消息日志 → 日志开关 间循环焦点 |
+| `F6` | 在 侧边栏 → 页面条 → 主工具页面 → 分屏窗格（可见时） → 消息日志 → 日志开关 间循环焦点 |
 | `Ctrl+L` | 展开 / 收起底部常驻消息日志面板（日志框内右键可开启检索/级别筛选条或导出） |
 | `F1` | 键盘帮助 |
 
@@ -173,9 +169,8 @@ public:
 - 数据根目录：`$TENGWANGGE_DATA_DIR`，否则 `~/.local/share/TengWangge`（Qt 的
   `GenericDataLocation` + 产品目录名）。目录名只在 `AppInfo::dataDirName()` 定义一次。
 - 根目录拒绝为空、`/`、精确 `/root` 或 `/bin /boot /dev /etc /lib /lib32 /lib64 /proc /sbin /sys /usr` 及其子目录（放行 `/root/.local/share/TengWangge` 以支持麒麟 `root` 管理员直启）；启动时检查，失败则报错退出，不会回退到别处。
-- 新建的根目录权限为 `0700`；`shell.ini`（含分屏与 AI 副驾展开状态）、`scripts.json`、`history.json`、`ai_copilot.ini` 与滚动日志均为 `0600` 属主读写权限。
+- 新建的根目录权限为 `0700`；`shell.ini`（含分屏状态）、`scripts.json`、`history.json` 与滚动日志均为 `0600` 属主读写权限。
 - 宿主机子进程环境隔离：`TengWangge.sh` 在覆盖 `LD_LIBRARY_PATH` 前备份 `TW_ORIG_LD_LIBRARY_PATH` 等原始环境变量；所有工具拉起外部系统工具（`gdb`/`tar`/`unzip`/`python3`/`disql` 等）均通过 `tw::cleanHostProcessEnvironment()` 恢复宿主机环境，避免便携包 Qt5 运行库污染子进程。
-- AI 副驾仅将非敏感的引擎模式、API 地址与模型名称写入 `ai_copilot.ini`；**API Key 仅驻留内存会话或读取环境变量 `TENGWANGGE_AI_API_KEY`，绝不落盘到配置或日志**；`MarkdownRenderer` 强制开启 `MD_FLAG_NOHTML` 阻断原始 HTML 注入；所有 7 大业务/诊断工具的 `aiContextSummary()` 均自动脱敏密码/密钥/Token 字段。
 - 平台部署提权与归档安全：`runShellAsUser()` 使用认证哨兵彻底阻断 `su` 命令失败后回退 `sudo` 二次执行；自定义 DB CLI 通过 `$DB_PASSWORD` 环境变量透传密码并对输出脱敏（不出现在 `/bin/sh -c` 参数中）；`.tar` 与 `.zip` 解压前均执行对称符号链接 Zip-Slip 越界逃逸校验。
 - 自定义脚本子进程置于独立 Unix 进程组（`setpgid`），停止或超时按进程组整树回收，且单次流式捕获设有 `512 KB` / `4000` 行上限防止异常脚本拖垮 GUI。
 - 平台不读取、不写入任何其他产品（包括 platformToolNew）的路径；源码里没有密钥、令牌或

@@ -7,7 +7,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 OUT_DIR="${1:-${SRC_DIR}/dist}"
 VERSION="$(sed -n 's/^project(TengWangge VERSION \([^ ]*\).*/\1/p' "${SRC_DIR}/CMakeLists.txt" | head -n 1)"
-VERSION="${VERSION:-2.0.0}"
+VERSION="${VERSION:-2.1.0}"
 
 BUILD_DIR="${SRC_DIR}/build_x86_64_release"
 mkdir -p "${OUT_DIR}"
@@ -41,9 +41,6 @@ cp "${SRC_DIR}/scripts/TengWangge.sh" "${FULL_DIR}/TengWangge.sh"
 cp "${SRC_DIR}/scripts/qt.conf" "${FULL_DIR}/bin/qt.conf"
 chmod +x "${FULL_DIR}/bin/TengWangge" "${FULL_DIR}/TengWangge.sh"
 cp "${SRC_DIR}/docs/DEPLOYMENT.md" "${FULL_DIR}/doc/DEPLOYMENT.md" 2>/dev/null || true
-if [ -d "${SRC_DIR}/resources/showcase" ]; then
-  cp -a "${SRC_DIR}/resources/showcase" "${FULL_DIR}/share/"
-fi
 
 QT_PLUGINS="$(qmake-qt5 -query QT_INSTALL_PLUGINS 2>/dev/null || echo /usr/lib64/qt5/plugins)"
 copy_plugin() {

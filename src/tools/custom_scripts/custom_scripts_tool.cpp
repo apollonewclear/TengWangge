@@ -44,36 +44,13 @@ void CustomScriptsTool::activated()
     if (m_page)
         m_page->refreshSyntaxTheme();
     m_context.services.showStatus(StatusState::Info,
-                                  QStringLiteral("自定义脚本就绪：内置 QSourceHighliter 语法高亮，支持 AI 一键注入脚本"));
+                                  QStringLiteral("自定义脚本就绪：内置 QSourceHighliter 多语言语法高亮与异步流式输出"));
 }
 
 void CustomScriptsTool::themeChanged()
 {
     if (m_page)
         m_page->refreshSyntaxTheme();
-}
-
-QString CustomScriptsTool::aiContextSummary() const
-{
-    return m_page ? m_page->aiContextSummary() : QString();
-}
-
-bool CustomScriptsTool::handleIntent(const ToolIntent &intent)
-{
-    if (!m_page)
-        return false;
-    if (intent.action == QLatin1String("script.create_from_ai")) {
-        CustomScriptItem it;
-        it.name = intent.payload.value(QStringLiteral("name"), QStringLiteral("AI 生成脚本")).toString();
-        it.category = intent.payload.value(QStringLiteral("category"), QStringLiteral("AI 生成")).toString();
-        it.description = intent.payload.value(QStringLiteral("description"), QStringLiteral("由 AI 智能运维副驾生成")).toString();
-        it.interpreter = intent.payload.value(QStringLiteral("interpreter"), QStringLiteral("bash")).toString();
-        it.scriptContent = intent.payload.value(QStringLiteral("code")).toString();
-        it.defaultArgs = intent.payload.value(QStringLiteral("args")).toString();
-        m_page->addScript(it, true);
-        return true;
-    }
-    return false;
 }
 
 void CustomScriptsTool::shutdown()

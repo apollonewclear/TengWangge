@@ -22,7 +22,6 @@ public:
     void activated() override;
     void pageActivated(const QString &pageId) override;
     void themeChanged() override;
-    QString aiContextSummary() const override;
     bool handleIntent(const ToolIntent &intent) override;
     void shutdown() override;
 
@@ -37,7 +36,6 @@ private:
     QPointer<TextComparePage> m_textPage;
     QPointer<IniComparePage> m_iniPage;
     QPointer<ThreeWayMergePage> m_mergePage;
-    QString m_activePageId = QStringLiteral("folder");
 };
 
 } // namespace tw

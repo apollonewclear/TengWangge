@@ -114,14 +114,12 @@ add_subdirectory(notes)
 #include "tools/notes/notes_tool.h"
 // ...
     return registry.add(std::make_unique<WelcomeTool>(), error)
-        && registry.add(std::make_unique<ShowcaseTool>(), error)
         && registry.add(std::make_unique<CompareTool>(), error)
         && registry.add(std::make_unique<DeployTool>(), error)
         && registry.add(std::make_unique<CustomScriptsTool>(), error)
         && registry.add(std::make_unique<HighAnalyzeTool>(), error)
         && registry.add(std::make_unique<HighFilterTool>(), error)
         && registry.add(std::make_unique<ParamCheckHighTool>(), error)
-        && registry.add(std::make_unique<TaskDemoTool>(), error)
         && registry.add(std::make_unique<SysInfoTool>(), error)
         && registry.add(std::make_unique<NotesTool>(), error);
 ```
@@ -135,7 +133,6 @@ add_subdirectory(notes)
   每个页面 `id` 在本工具内唯一。
 - 需要在被切换进来/出去时做事（比如开始/暂停刷新），重写 `activated()` / `deactivated()`；需要在本工具内部切换页签时响应，重写 `pageActivated(const QString &pageId)`。
 - 若页面包含语法高亮器、自绘 `QPainter` 控件或 `QTextEdit::ExtraSelection` 差异/定位高亮，务必重写 `themeChanged()` 以便用户在 Obsidian Aurora 暗色与 Frosted Daylight 浅色间实时切换时同步重绘。
-- 若希望右侧 AI 智能运维副驾（`Ctrl+J`）在离线或在线模式下自动感知本工具当前运行状态、报错或数据摘要，重写 `aiContextSummary() const`（建议控制在 1500 字以内，**严禁输出密码、API Key、Token 等敏感凭据**）。
 - 耗时后台任务优先使用 `tw::TaskRunner`（自动管理工作线程、`NavigationLock`、可中断休眠 `sleepMs()`、异常捕获与进度回传）。
 - 需要引导用户跳往其他工具或页面时，调用 `services.requestNavigation(toolId, pageId)`，由外壳统一检查导航锁后执行跳转。
 - 有计时器、线程、锁或待保存的表单编辑，就在 `shutdown()` 里收尾与落盘。`shutdown()` 之后平台才会销毁。
@@ -176,7 +173,7 @@ const QString dir = services.dataDir(&error);   // <数据根>/tools/<工具id>/
 - 数据只写进 `dataDir()` 返回的目录，不要自己拼路径，更不要写系统目录。
 - 通过 `QProcess` 调用外部宿主机程序（如 `bash`/`python3`/`gdb`/`tar`/`unzip`）时，必须调用 `proc.setProcessEnvironment(tw::cleanHostProcessEnvironment())`，避免便携包自带的 `LD_LIBRARY_PATH` 污染外部命令导致符号冲突。
 - 严禁在界面按钮、标签或日志文案中使用彩色位图 Emoji（如 `⚡`/`🔍`），统一使用平台 SVG 矢量图标（`IconFactory`）或单色 Unicode 符号（如 `✦`/`▸`/`◆`），避免国产麒麟 ARM64 环境下 FreeType `render glyph failed err=13` 告警。
-- 不要在代码、日志或 `aiContextSummary()` 里放密钥、令牌或真实凭据。
+- 不要在代码或日志里放密钥、令牌或真实凭据。
 
 ## 5. 样式与页面脚手架：用 `page_chrome` 与 `role` 属性，不要写私有 QSS
 
@@ -207,7 +204,7 @@ QPushButton *refreshBtn = ui::makeActionButton(QStringLiteral("刷新"), QString
 
 ## 6. 图标
 
-`iconKey` 取自 `IconFactory::knownKeys()`：`overview task status scan info environment log lock refresh add update delete help exit export compare folder merge save swap copy_right copy_left hub search deploy script ai play`。
+`iconKey` 取自 `IconFactory::knownKeys()`：`overview task status scan info environment log lock refresh add update delete help exit export compare folder merge save swap copy_right copy_left hub search deploy script play`。
 未知的 key 显示通用双色方块图标。新增图标：在 `src/shell/icon_factory.cpp` 的 `drawGlyph()`
 里加一个分支（`32×32` 归一化坐标系的精细双色/多色矢量图形），并把 key 加进 `knownKeys()`；
 `theme_iconsRenderForAllKnownKeys` 会校验每个 key 都画出了像素。
@@ -234,6 +231,6 @@ QPushButton *refreshBtn = ui::makeActionButton(QStringLiteral("刷新"), QString
 - [ ] 状态用 `showStatus` 的显式状态；日志用 `log*`
 - [ ] 数据只写 `dataDir()`；没有硬编码路径和凭据
 - [ ] 控件用 `role` 属性套用主题；自绘/高亮控件接入 `themeChanged()`；无彩色位图 Emoji
-- [ ] 业务/诊断类工具实现脱敏的 `aiContextSummary()`；调用外部 `QProcess` 均使用 `tw::cleanHostProcessEnvironment()`
+- [ ] 调用外部 `QProcess` 均使用 `tw::cleanHostProcessEnvironment()`
 - [ ] 页面可以只用键盘走完；控件有 `accessibleName`
 - [ ] 不依赖其他工具，也不依赖 `MainWindow`

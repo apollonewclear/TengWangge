@@ -21,7 +21,6 @@ public:
     void activated() override;
     void pageActivated(const QString &pageId) override;
     void themeChanged() override;
-    QString aiContextSummary() const override;
     void shutdown() override;
 
     DeployConfigPage *configPage() const;

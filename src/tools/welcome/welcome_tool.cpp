@@ -81,14 +81,13 @@ QWidget *makeOverviewPage(const ToolServices &services, const QString &dataDir,
     auto *allItem = new QTreeWidgetItem(tree, QStringList{QStringLiteral("全部平台对象")});
     allItem->setData(0, Qt::UserRole, QString());
 
-    auto *modGroup = new QTreeWidgetItem(tree, QStringList{QStringLiteral("内置工具模块 (10)")});
+    auto *modGroup = new QTreeWidgetItem(tree, QStringList{QStringLiteral("内置工具模块 (8)")});
     modGroup->setData(0, Qt::UserRole, QStringLiteral("module"));
     auto addModNode = [&](const QString &label, const QString &filterKey) {
         auto *n = new QTreeWidgetItem(modGroup, QStringList{label});
         n->setData(0, Qt::UserRole, filterKey);
     };
     addModNode(QStringLiteral("概览 (welcome)"), QStringLiteral("tool.welcome"));
-    addModNode(QStringLiteral("功能导览 (showcase)"), QStringLiteral("tool.showcase"));
     addModNode(QStringLiteral("文件对比 (compare)"), QStringLiteral("tool.compare"));
     addModNode(QStringLiteral("平台部署 (deploy)"), QStringLiteral("tool.deploy"));
     addModNode(QStringLiteral("自定义脚本 (custom-scripts)"), QStringLiteral("tool.custom-scripts"));
@@ -96,14 +95,11 @@ QWidget *makeOverviewPage(const ToolServices &services, const QString &dataDir,
     addModNode(QStringLiteral("筛选去重 (filter-unique-high)"), QStringLiteral("tool.filter-unique-high"));
     addModNode(QStringLiteral("参数检查 (param-check-high)"), QStringLiteral("tool.param-check-high"));
     addModNode(QStringLiteral("本机信息 (sysinfo)"), QStringLiteral("tool.sysinfo"));
-    addModNode(QStringLiteral("任务演示 (task-demo)"), QStringLiteral("tool.task-demo"));
 
-    auto *aiGroup = new QTreeWidgetItem(tree, QStringList{QStringLiteral("AI 生态与开源引擎")});
-    aiGroup->setData(0, Qt::UserRole, QStringLiteral("ai"));
-    auto *aiCopilotNode = new QTreeWidgetItem(aiGroup, QStringList{QStringLiteral("双引擎 AI 运维副驾")});
-    aiCopilotNode->setData(0, Qt::UserRole, QStringLiteral("ai.copilot"));
-    auto *aiLibsNode = new QTreeWidgetItem(aiGroup, QStringList{QStringLiteral("第三方开源组件 (MIT)")});
-    aiLibsNode->setData(0, Qt::UserRole, QStringLiteral("ai.lib."));
+    auto *libGroup = new QTreeWidgetItem(tree, QStringList{QStringLiteral("开源语法高亮引擎")});
+    libGroup->setData(0, Qt::UserRole, QStringLiteral("lib"));
+    auto *hlNode = new QTreeWidgetItem(libGroup, QStringList{QStringLiteral("QSourceHighliter (MIT)")});
+    hlNode->setData(0, Qt::UserRole, QStringLiteral("lib.highlighter"));
 
     auto *coreGroup = new QTreeWidgetItem(tree, QStringList{QStringLiteral("平台核心机制")});
     coreGroup->setData(0, Qt::UserRole, QStringLiteral("mechanism"));
@@ -134,7 +130,7 @@ QWidget *makeOverviewPage(const ToolServices &services, const QString &dataDir,
     actionBar->setSpacing(6);
 
     QPushButton *refreshBtn = ui::makeActionButton(QStringLiteral("刷新"), QStringLiteral("refresh"));
-    QPushButton *taskBtn = ui::makeActionButton(QStringLiteral("任务演示"), QStringLiteral("update"));
+    QPushButton *deployBtn = ui::makeActionButton(QStringLiteral("平台部署"), QStringLiteral("deploy"));
     QPushButton *sysBtn = ui::makeActionButton(QStringLiteral("本机信息"), QStringLiteral("add"));
     QPushButton *keysBtn = ui::makeActionButton(QStringLiteral("键盘操作"), QStringLiteral("help"));
 
@@ -145,7 +141,7 @@ QWidget *makeOverviewPage(const ToolServices &services, const QString &dataDir,
     searchEdit->setAccessibleName(QStringLiteral("检索平台配置"));
 
     actionBar->addWidget(refreshBtn);
-    actionBar->addWidget(taskBtn);
+    actionBar->addWidget(deployBtn);
     actionBar->addWidget(sysBtn);
     actionBar->addWidget(keysBtn);
     actionBar->addStretch(1);
@@ -181,31 +177,18 @@ QWidget *makeOverviewPage(const ToolServices &services, const QString &dataDir,
     const QVector<OverviewRow> allRows = {
         {QStringLiteral("mechanism"), QStringLiteral("app.name"), QStringLiteral("程序内部名称"),
          AppInfo::internalName(), QStringLiteral("是"), true,
-         QStringLiteral("麒麟桌面 AI 次世代可扩展工具箱平台（Qt 5.15 / C++17）"), QString(), QString()},
+         QStringLiteral("麒麟桌面可扩展运维工具箱平台（Qt 5.15 / C++17）"), QString(), QString()},
         {QStringLiteral("mechanism"), QStringLiteral("app.version"), QStringLiteral("平台发布版本"),
          AppInfo::version(), QStringLiteral("是"), true,
-         QStringLiteral("Obsidian Aurora AI / Frosted Daylight AI 双主题架构与惰性页面实例化"), QString(), QString()},
-        {QStringLiteral("ai"), QStringLiteral("ai.copilot"), QStringLiteral("AI 智能运维副驾"),
-         QStringLiteral("AiCopilotPanel"), QStringLiteral("就绪"), true,
-         QStringLiteral("内置离线麒麟专家 + 在线 OpenAI/Ollama/DeepSeek SSE 流式双引擎 (Ctrl+J)"), QString(), QString()},
-        {QStringLiteral("ai"), QStringLiteral("ai.lib.md4c"), QStringLiteral("Markdown 引擎"),
-         QStringLiteral("MD4C (MIT)"), QStringLiteral("就绪"), true,
-         QStringLiteral("C99 CommonMark + GFM 表格/代码块解析（开启 MD_FLAG_NOHTML 安全转义）"), QString(), QString()},
-        {QStringLiteral("ai"), QStringLiteral("ai.lib.highlighter"), QStringLiteral("多语言语法高亮"),
+         QStringLiteral("Obsidian Aurora / Frosted Daylight 双主题架构与惰性页面实例化"), QString(), QString()},
+        {QStringLiteral("lib"), QStringLiteral("lib.highlighter"), QStringLiteral("多语言语法高亮"),
          QStringLiteral("QSourceHighliter"), QStringLiteral("就绪"), true,
          QStringLiteral("零正则多语言词法高亮，内置 AiCyberDark / AiDaylight 双套霓虹配色"),
          QStringLiteral("custom-scripts"), QStringLiteral("runner")},
-        {QStringLiteral("ai"), QStringLiteral("ai.lib.spinner"), QStringLiteral("矢量微加载动效"),
-         QStringLiteral("WaitingSpinner"), QStringLiteral("就绪"), true,
-         QStringLiteral("平滑抗锯齿旋转指示器，随主题自动切换极光青 / 电光靛蓝主色"), QString(), QString()},
         {QStringLiteral("module"), QStringLiteral("tool.welcome"), QStringLiteral("概览与态势中枢"),
          QStringLiteral("welcome"), QStringLiteral("就绪"), true,
-         QStringLiteral("AI 极光指令横幅、三联实时遥测波形、平台配置清单与快捷键速查"),
+         QStringLiteral("三联实时遥测波形、快捷入口、平台配置清单与快捷键速查"),
          QStringLiteral("welcome"), QStringLiteral("overview")},
-        {QStringLiteral("module"), QStringLiteral("tool.showcase"), QStringLiteral("功能导览模块"),
-         QStringLiteral("showcase"), QStringLiteral("就绪"), true,
-         QStringLiteral("7 大章节预生成中文语音解说与麒麟实机图文导览"),
-         QStringLiteral("showcase"), QString()},
         {QStringLiteral("module"), QStringLiteral("tool.compare"), QStringLiteral("文件对比模块"),
          QStringLiteral("compare"), QStringLiteral("就绪"), true,
          QStringLiteral("文件夹、文本、INI 语义对比与三方合并，支持跨工具分屏投递"),
@@ -216,7 +199,7 @@ QWidget *makeOverviewPage(const ToolServices &services, const QString &dataDir,
          QStringLiteral("deploy"), QString()},
         {QStringLiteral("module"), QStringLiteral("tool.custom-scripts"), QStringLiteral("自定义脚本模块"),
          QStringLiteral("custom-scripts"), QStringLiteral("就绪"), true,
-         QStringLiteral("用户自定义 Bash/Python3 功能扩展、进程组回收、流式回显与 AI 一键注入"),
+         QStringLiteral("用户自定义 Bash/Python3 功能扩展、语法高亮、进程组回收与流式回显"),
          QStringLiteral("custom-scripts"), QStringLiteral("runner")},
         {QStringLiteral("module"), QStringLiteral("tool.core-analyze-high"), QStringLiteral("崩溃分析模块"),
          QStringLiteral("core-analyze-high"), QStringLiteral("就绪"), true,
@@ -234,16 +217,12 @@ QWidget *makeOverviewPage(const ToolServices &services, const QString &dataDir,
          QStringLiteral("sysinfo"), QStringLiteral("就绪"), true,
          QStringLiteral("270° 环形硬件仪表盘与操作系统、内核、存储、网卡参数核对"),
          QStringLiteral("sysinfo"), QStringLiteral("system")},
-        {QStringLiteral("module"), QStringLiteral("tool.task-demo"), QStringLiteral("任务演示模块"),
-         QStringLiteral("task-demo"), QStringLiteral("就绪"), true,
-         QStringLiteral("演示 TaskRunner 独立工作线程、步骤进度与工具级运行态徽章"),
-         QStringLiteral("task-demo"), QStringLiteral("run")},
         {QStringLiteral("mechanism"), QStringLiteral("path.datadir"), QStringLiteral("工具隔离目录"),
          QStringLiteral("tools/welcome"), dirOk ? QStringLiteral("0700") : QStringLiteral("异常"), dirOk,
          dirOk ? dataDir : QStringLiteral("不可用：%1").arg(dataDirError), QString(), QString()},
         {QStringLiteral("mechanism"), QStringLiteral("core.split_intent"), QStringLiteral("双栏分屏与 Intent 总线"),
          QStringLiteral("ToolIntent"), QStringLiteral("是"), true,
-         QStringLiteral("Ctrl+\\ 左右并排双工具对照，零头文件耦合跨工具投递文本/文件/AI 脚本"),
+         QStringLiteral("Ctrl+\\ 左右并排双工具对照，零头文件耦合跨工具投递文本与文件"),
          QString(), QString()},
         {QStringLiteral("mechanism"), QStringLiteral("core.log"), QStringLiteral("滚动日志落盘"),
          QStringLiteral("LogFileSink"), QStringLiteral("是"), true,
@@ -319,8 +298,8 @@ QWidget *makeOverviewPage(const ToolServices &services, const QString &dataDir,
         services.logInfo(QStringLiteral("刷新平台配置与模块清单完成"));
         services.showStatus(StatusState::Success, QStringLiteral("已刷新平台概览清单"));
     });
-    QObject::connect(taskBtn, &QPushButton::clicked, page, [services]() {
-        services.requestNavigation(QStringLiteral("task-demo"), QStringLiteral("run"));
+    QObject::connect(deployBtn, &QPushButton::clicked, page, [services]() {
+        services.requestNavigation(QStringLiteral("deploy"));
     });
     QObject::connect(sysBtn, &QPushButton::clicked, page, [services]() {
         services.requestNavigation(QStringLiteral("sysinfo"), QStringLiteral("system"));
@@ -388,12 +367,10 @@ QWidget *makeKeysPage(std::vector<std::function<void()>> *themeCallbacks)
         QString desc;
     };
     const QVector<KeyRow> rows = {
-        {QStringLiteral("key.ai.copilot"), QStringLiteral("Ctrl+J"), QStringLiteral("AI 运维副驾"),
-         QStringLiteral("始终可用"), QStringLiteral("展开或收起右侧双引擎 AI 智能运维副驾抽屉（支持拖拽调宽）")},
         {QStringLiteral("key.cmd.palette"), QStringLiteral("Ctrl+K"), QStringLiteral("全局命令面板"),
          QStringLiteral("始终可用"), QStringLiteral("呼出悬浮速搜面板：支持拼音首字母搜工具与一键执行全局命令")},
         {QStringLiteral("key.view.split"), QStringLiteral("Ctrl+\\"), QStringLiteral("双栏分屏工作区"),
-         QStringLiteral("始终可用"), QStringLiteral("开启或关闭左右双工具并排分屏对照（窄屏三栏同开自动折叠侧栏）")},
+         QStringLiteral("始终可用"), QStringLiteral("开启或关闭左右双工具并排分屏对照")},
         {QStringLiteral("key.theme.toggle"), QStringLiteral("Ctrl+Shift+T"), QStringLiteral("全局外观"),
          QStringLiteral("始终可用"), QStringLiteral("实时切换 Obsidian Aurora 极光暗黑 / Frosted Daylight 极昼浅色主题")},
         {QStringLiteral("key.tool.hub"), QStringLiteral("Ctrl+0"), QStringLiteral("工具中心"),
@@ -407,7 +384,7 @@ QWidget *makeKeysPage(std::vector<std::function<void()>> *themeCallbacks)
         {QStringLiteral("key.page.step"), QStringLiteral("Ctrl+PageUp / PageDown"), QStringLiteral("模块页签条"),
          QStringLiteral("本工具忙碌时保护"), QStringLiteral("切换到当前工具的上一页 / 下一页")},
         {QStringLiteral("key.focus.ring"), QStringLiteral("F6"), QStringLiteral("全局无障碍焦点环"),
-         QStringLiteral("始终可用"), QStringLiteral("在侧边栏、页签条、主工具、分屏窗格、AI 副驾、消息日志间循环焦点")},
+         QStringLiteral("始终可用"), QStringLiteral("在侧边栏、页签条、主工具、分屏窗格与消息日志间循环焦点")},
         {QStringLiteral("key.log.toggle"), QStringLiteral("Ctrl+L"), QStringLiteral("底部消息框"),
          QStringLiteral("始终可用"), QStringLiteral("展开或收起底部常驻消息日志框（右键日志可开启筛选栏或导出）")},
         {QStringLiteral("key.help.dialog"), QStringLiteral("F1"), QStringLiteral("全局窗口"),
@@ -462,8 +439,8 @@ public:
         , m_services(services)
     {
         setObjectName(QStringLiteral("auroraHeroBanner"));
-        setMinimumHeight(148);
-        setMaximumHeight(164);
+        setMinimumHeight(112);
+        setMaximumHeight(124);
 
         auto *lay = new QVBoxLayout(this);
         lay->setContentsMargins(20, 14, 20, 14);
@@ -471,7 +448,7 @@ public:
 
         auto *topRow = new QHBoxLayout;
         topRow->setSpacing(8);
-        m_badge = new QLabel(QStringLiteral("✦ TENGWANGGE AI · NEXT-GEN WORKBENCH v2.0"), this);
+        m_badge = new QLabel(QStringLiteral("✦ TENGWANGGE · KYLIN OPS WORKBENCH v2.1"), this);
         QFont bf = m_badge->font();
         bf.setPixelSize(11);
         bf.setBold(true);
@@ -479,7 +456,7 @@ public:
         m_badge->setFont(bf);
 
         m_engineInfo = new QLabel(
-            QStringLiteral("MD4C ✓ · QSourceHighliter ✓ · Spinner ✓ · SSE LLM ✓"),
+            QStringLiteral("Qt 5.15 ✓ · QSourceHighliter ✓ · 双栏分屏 ✓ · 8 大核心模块"),
             this);
         QFont ef = m_engineInfo->font();
         ef.setPixelSize(11);
@@ -490,64 +467,33 @@ public:
         topRow->addWidget(m_engineInfo);
         lay->addLayout(topRow);
 
-        m_title = new QLabel(QStringLiteral("滕王阁 · AI 智能运维态势中枢"), this);
+        m_title = new QLabel(QStringLiteral("滕王阁 · 麒麟运维工作台态势中枢"), this);
         QFont tf = m_title->font();
         tf.setPixelSize(19);
         tf.setBold(true);
         m_title->setFont(tf);
         lay->addWidget(m_title);
 
-        auto *promptRow = new QHBoxLayout;
-        promptRow->setSpacing(8);
-        m_promptEdit = new QLineEdit(this);
-        m_promptEdit->setObjectName(QStringLiteral("welcome.aiPromptEdit"));
-        m_promptEdit->setPlaceholderText(
-            QStringLiteral("✦ 输入自然语言运维意图，例如：生成麒麟高负载进程与监听端口巡检脚本、排查 SIGSEGV 崩溃..."));
-        m_promptEdit->setMinimumHeight(32);
-
-        auto *askBtn = new QPushButton(QStringLiteral("✦ 唤起 AI 副驾"), this);
-        askBtn->setObjectName(QStringLiteral("welcome.aiAskBtn"));
-        askBtn->setProperty("role", QStringLiteral("primary"));
-        askBtn->setMinimumHeight(32);
-        askBtn->setCursor(Qt::PointingHandCursor);
-
-        promptRow->addWidget(m_promptEdit, 1);
-        promptRow->addWidget(askBtn);
-        lay->addLayout(promptRow);
-
         auto *chipRow = new QHBoxLayout;
-        chipRow->setSpacing(6);
-        auto addChip = [&](const QString &label, const QString &iconKey, const QString &prompt) {
+        chipRow->setSpacing(8);
+        auto addQuickJump = [&](const QString &label, const QString &iconKey, const QString &toolId) {
             auto *btn = new QPushButton(label, this);
-            btn->setProperty("role", QStringLiteral("aiChip"));
             btn->setCursor(Qt::PointingHandCursor);
             const Theme &t = Theme::workbench();
             btn->setIcon(IconFactory::icon(iconKey, t.primary, t.primary, t.disabledText, t.accent));
             btn->setIconSize(QSize(13, 13));
-            connect(btn, &QPushButton::clicked, this, [this, prompt]() { sendPrompt(prompt); });
+            connect(btn, &QPushButton::clicked, this, [this, toolId]() {
+                m_services.requestNavigation(toolId);
+            });
             chipRow->addWidget(btn);
             m_chips.append({btn, iconKey});
         };
-        addChip(QStringLiteral(" 生成系统巡检脚本"), QStringLiteral("script"),
-                QStringLiteral("请帮我生成一份麒麟操作系统 CPU/内存/磁盘/僵尸进程全量巡检 Bash 脚本"));
-        addChip(QStringLiteral(" 诊断 SIGSEGV 崩溃"), QStringLiteral("core-analyze"),
-                QStringLiteral("帮我梳理 Linux C++ 服务发生 SIGSEGV 空指针崩溃的标准排障步骤与 gdb 脚本"));
-        addChip(QStringLiteral(" Python 日志错误聚合"), QStringLiteral("log"),
-                QStringLiteral("请生成一段 Python3 脚本，按 ERROR/WARN 关键字统计目录下日志文件的错误分布并输出 JSON"));
-        addChip(QStringLiteral(" 达梦/金仓数据库体检"), QStringLiteral("deploy"),
-                QStringLiteral("生成一份检查达梦 DM8 与金仓数据库服务端口、连接状态及表空间告警的运维脚本"));
+        addQuickJump(QStringLiteral(" 平台部署"), QStringLiteral("deploy"), QStringLiteral("deploy"));
+        addQuickJump(QStringLiteral(" 文件对比"), QStringLiteral("compare"), QStringLiteral("compare"));
+        addQuickJump(QStringLiteral(" 自定义脚本"), QStringLiteral("script"), QStringLiteral("custom-scripts"));
+        addQuickJump(QStringLiteral(" 崩溃分析"), QStringLiteral("core-analyze"), QStringLiteral("core-analyze-high"));
         chipRow->addStretch(1);
         lay->addLayout(chipRow);
-
-        auto triggerInput = [this]() {
-            const QString q = m_promptEdit->text().trimmed();
-            sendPrompt(q.isEmpty()
-                           ? QStringLiteral("请帮我生成一份麒麟操作系统 CPU/内存/磁盘/僵尸进程全量巡检 Bash 脚本")
-                           : q);
-            m_promptEdit->clear();
-        };
-        connect(askBtn, &QPushButton::clicked, this, triggerInput);
-        connect(m_promptEdit, &QLineEdit::returnPressed, this, triggerInput);
 
         // 远程 X11/SSH 会话或显式低动效模式下自动静态渲染极光，避免远程桌面无谓吃带宽/CPU
         const QString disp = qEnvironmentVariable("DISPLAY");
@@ -660,19 +606,11 @@ protected:
     }
 
 private:
-    void sendPrompt(const QString &prompt)
-    {
-        QVariantMap payload;
-        payload.insert(QStringLiteral("prompt"), prompt);
-        m_services.dispatchIntent(QStringLiteral("ai-copilot"), QStringLiteral("ai.ask"), payload, false);
-    }
-
     struct ChipEntry { QPushButton *btn = nullptr; QString iconKey; };
     ToolServices m_services;
     QLabel *m_badge = nullptr;
     QLabel *m_engineInfo = nullptr;
     QLabel *m_title = nullptr;
-    QLineEdit *m_promptEdit = nullptr;
     QVector<ChipEntry> m_chips;
     double m_phase = 0.0;
 };
@@ -840,12 +778,8 @@ protected:
     }
     void mousePressEvent(QMouseEvent *e) override
     {
-        if (e->button() == Qt::LeftButton) {
-            if (m_toolId == QLatin1String("ai-copilot"))
-                m_services.dispatchIntent(QStringLiteral("ai-copilot"), QStringLiteral("ai.open"), {}, false);
-            else
-                m_services.requestNavigation(m_toolId);
-        }
+        if (e->button() == Qt::LeftButton)
+            m_services.requestNavigation(m_toolId);
     }
     void paintEvent(QPaintEvent *) override
     {
@@ -1055,8 +989,8 @@ QWidget *makeAiMissionControlPage(const ToolServices &services,
         QString icon;
     };
     const QVector<BentoSpec> specs = {
-        {QStringLiteral("custom-scripts"), QStringLiteral("自定义脚本"), QStringLiteral("AI 联动"),
-         QStringLiteral("QSourceHighliter 多语言高亮、异步流式输出与 AI 脚本一键注入"), QStringLiteral("script")},
+        {QStringLiteral("custom-scripts"), QStringLiteral("自定义脚本"), QStringLiteral("脚本工坊"),
+         QStringLiteral("QSourceHighliter 多语言高亮、进程组回收与异步流式输出"), QStringLiteral("script")},
         {QStringLiteral("deploy"), QStringLiteral("平台部署"), QStringLiteral("核心运维"),
          QStringLiteral("多级编排、全格式配置修改、达梦/金仓 SQL 与事务级回退"), QStringLiteral("deploy")},
         {QStringLiteral("compare"), QStringLiteral("文件对比"), QStringLiteral("分屏搭档"),
@@ -1069,10 +1003,6 @@ QWidget *makeAiMissionControlPage(const ToolServices &services,
          QStringLiteral("JSON / XML / INI 四窗格可视化结构树校验与安全写回"), QStringLiteral("param-check")},
         {QStringLiteral("sysinfo"), QStringLiteral("本机信息"), QStringLiteral("实时遥测"),
          QStringLiteral("270° 环形硬件仪表盘与内核、存储、网卡精细化巡检"), QStringLiteral("environment")},
-        {QStringLiteral("showcase"), QStringLiteral("功能导览"), QStringLiteral("语音演示"),
-         QStringLiteral("7 大章节预生成中文语音解说与麒麟实机交互图文导览"), QStringLiteral("showcase")},
-        {QStringLiteral("ai-copilot"), QStringLiteral("AI 运维副驾"), QStringLiteral("智能中枢"),
-         QStringLiteral("双引擎流式推理、上下文感知报错诊断与一键生成注入脚本 (Ctrl+J)"), QStringLiteral("ai")},
     };
 
     for (int i = 0; i < specs.size(); ++i) {
@@ -1116,8 +1046,8 @@ QVector<ToolPage> WelcomeTool::createPages()
     const QString dir = m_context.services.dataDir(&error);
 
     QVector<ToolPage> pages;
-    pages.append({PageInfo{QStringLiteral("overview"), QStringLiteral("AI 态势中枢"),
-                           QStringLiteral("AI 智能运维指令栏、实时遥测波形与模块矩阵"), QStringLiteral("ai")},
+    pages.append({PageInfo{QStringLiteral("overview"), QStringLiteral("运维态势中枢"),
+                           QStringLiteral("实时遥测波形、快捷入口与核心模块矩阵"), QStringLiteral("overview")},
                   makeAiMissionControlPage(m_context.services, &m_themeCallbacks)});
     pages.append({PageInfo{QStringLiteral("matrix"), QStringLiteral("平台配置清单"),
                            QStringLiteral("模块与平台底层机制清单"), QStringLiteral("overview")},

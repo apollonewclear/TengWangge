@@ -66,7 +66,6 @@ public:
     int leftVerticalScrollValue() const;
     int rightVerticalScrollValue() const;
     void scrollBothToRow(int rowIdx0Based);
-    QString aiContextSummary() const;
 
 protected:
     void dragEnterEvent(QDragEnterEvent *event) override;

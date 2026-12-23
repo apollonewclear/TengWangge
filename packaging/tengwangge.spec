@@ -1,5 +1,5 @@
 Name:           tengwangge
-Version:        2.0.0
+Version:        2.1.0
 Release:        1%{?dist}
 Summary:        滕王阁（TengWangge）可扩展桌面工具箱平台
 
@@ -16,9 +16,8 @@ Requires:       qt5-qtbase >= 5.15
 Requires:       qt5-qtbase-gui >= 5.15
 
 %description
-面向麒麟 KylinSec / openEuler 桌面的 AI 次世代“外壳 + 多工具模块”可扩展工具箱平台（v2.0），
-融合 MD4C、QSourceHighliter 与 QtWaitingSpinner 开源组件及 Qt5::Network 流式通信，
-提供 Obsidian Aurora / Frosted Daylight 双科技主题、双引擎 AI 运维副驾、左右双栏分屏与 10 大内置运维工具。
+面向麒麟 KylinSec / openEuler 桌面的“外壳 + 多工具模块”可扩展运维工具箱平台（v2.1），
+集成 QSourceHighliter 多语言语法高亮引擎，提供 Obsidian Aurora / Frosted Daylight 双科技主题、左右双栏分屏与 8 大内置运维工具。
 
 %prep
 %autosetup -n %{name}-%{version}
@@ -45,5 +44,5 @@ DESTDIR=%{buildroot} cmake --install build
 %doc %{_docdir}/TengWangge/README.md
 
 %changelog
-* Fri Nov 27 2026 TengWangge Team <dev@example.com> - 0.1.0-1
-- Initial KylinSec OS 3.5 verified release package
+* Wed Dec 23 2026 TengWangge Team <dev@example.com> - 2.1.0-1
+- TengWangge 2.1.0 KylinSec OS 3.5 verified release package (8 core operational modules)

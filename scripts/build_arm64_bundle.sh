@@ -11,7 +11,8 @@ cd /tmp/tw_src
 cmake -S . -B build_arm64 -DCMAKE_BUILD_TYPE=Release -DTENGWANGGE_BUILD_TESTS=OFF -DTENGWANGGE_WARNINGS_AS_ERRORS=ON
 cmake --build build_arm64 -j"$(nproc)"
 
-STAGE=/tmp/TengWangge-2.0.0-kylin-aarch64
+VERSION="${VERSION:-2.1.0}"
+STAGE="/tmp/TengWangge-${VERSION}-kylin-aarch64"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/bin" "$STAGE/lib" \
   "$STAGE/plugins/platforms" \
@@ -28,11 +29,6 @@ cp scripts/TengWangge.sh "$STAGE/TengWangge.sh"
 cp scripts/qt.conf "$STAGE/bin/qt.conf"
 chmod +x "$STAGE/bin/TengWangge" "$STAGE/TengWangge.sh"
 cp docs/DEPLOYMENT.md "$STAGE/doc/" 2>/dev/null || true
-if [ -d resources/showcase ]; then
-  cp -a resources/showcase "$STAGE/share/"
-  test -f "$STAGE/share/showcase/index.html"
-  test -f "$STAGE/share/showcase/audio/ch01_overview.wav"
-fi
 
 QT_PLUGINS=$(qmake-qt5 -query QT_INSTALL_PLUGINS 2>/dev/null || echo /usr/lib64/qt5/plugins)
 copy_plugin() {
@@ -85,7 +81,7 @@ HOME=/tmp/tw_home XDG_DATA_HOME=/tmp/tw_home/.local/share QT_QPA_PLATFORM=offscr
 test -s /tmp/arm64_deploy.png
 
 cd /tmp
-tar -czf /out/TengWangge-2.0.0-kylin-aarch64.tar.gz TengWangge-2.0.0-kylin-aarch64
-(cd /out && sha256sum TengWangge-2.0.0-kylin-aarch64.tar.gz > TengWangge-2.0.0-kylin-aarch64.tar.gz.sha256)
+tar -czf "/out/TengWangge-${VERSION}-kylin-aarch64.tar.gz" "TengWangge-${VERSION}-kylin-aarch64"
+(cd /out && sha256sum "TengWangge-${VERSION}-kylin-aarch64.tar.gz" > "TengWangge-${VERSION}-kylin-aarch64.tar.gz.sha256")
 ls -la "$STAGE/plugins/platforminputcontexts/"
-cat /out/TengWangge-2.0.0-kylin-aarch64.tar.gz.sha256
+cat "/out/TengWangge-${VERSION}-kylin-aarch64.tar.gz.sha256"

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(TengWangge VERSION 2.0.0 LANGUAGES C CXX)
+project(TengWangge VERSION 2.1.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 
@@ -39,8 +39,8 @@ if(TENGWANGGE_PREFER_SYSTEM_QT AND UNIX AND NOT APPLE AND NOT DEFINED Qt5_DIR)
     endforeach()
 endif()
 
-# Qt 5.15 only. Next-Gen AI branch enables Network module + optional Svg + third_party ecosystem.
-find_package(Qt5 5.15 REQUIRED COMPONENTS Core Widgets Network)
+# Qt 5.15 only. Core + Widgets + optional Svg + QSourceHighliter syntax engine.
+find_package(Qt5 5.15 REQUIRED COMPONENTS Core Widgets)
 find_package(Qt5Svg 5.15 QUIET)
 
 function(tw_apply_warnings target)

@@ -196,14 +196,6 @@ private:
     Gutter *m_gutter = nullptr;
 };
 
-bool isSensitiveEnvKey(const QString &key)
-{
-    const QString up = key.toUpper();
-    return up.contains(QLatin1String("PASS")) || up.contains(QLatin1String("PWD"))
-        || up.contains(QLatin1String("SECRET")) || up.contains(QLatin1String("TOKEN"))
-        || up.contains(QLatin1String("KEY"));
-}
-
 QString generateScriptId()
 {
     return QUuid::createUuid().toString(QUuid::WithoutBraces).left(12);
@@ -668,11 +660,6 @@ void CustomScriptsPage::buildUi()
     m_outputFilterCombo->addItems(QStringList{QStringLiteral("全部"), QStringLiteral("仅标准输出"),
                                               QStringLiteral("仅错误输出")});
 
-    m_aiDiagnoseBtn = new QPushButton(QStringLiteral("✦ AI 诊断"), outPanel);
-    m_aiDiagnoseBtn->setObjectName(QStringLiteral("customScripts.aiDiagnoseBtn"));
-    m_aiDiagnoseBtn->setToolTip(QStringLiteral("将当前脚本代码、退出码与输出日志发送给 AI 副驾进行故障根因诊断"));
-    m_aiDiagnoseBtn->setEnabled(false);
-
     m_clearOutBtn = new QPushButton(QStringLiteral("清空"), outPanel);
     m_copyOutBtn = new QPushButton(QStringLiteral("复制"), outPanel);
     m_copyOutBtn->setToolTip(QStringLiteral("复制当前执行输出到剪贴板"));
@@ -685,7 +672,6 @@ void CustomScriptsPage::buildUi()
     outHeader->addWidget(m_elapsedLabel);
     outHeader->addStretch(1);
     outHeader->addWidget(m_outputFilterCombo);
-    outHeader->addWidget(m_aiDiagnoseBtn);
     outHeader->addWidget(m_clearOutBtn);
     outHeader->addWidget(m_copyOutBtn);
     outHeader->addWidget(m_exportOutBtn);
@@ -789,7 +775,6 @@ void CustomScriptsPage::buildUi()
 
     connect(m_outputFilterCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &CustomScriptsPage::renderFilteredOutput);
-    connect(m_aiDiagnoseBtn, &QPushButton::clicked, this, &CustomScriptsPage::diagnoseWithAi);
     connect(m_clearOutBtn, &QPushButton::clicked, this, &CustomScriptsPage::clearOutput);
     connect(m_copyOutBtn, &QPushButton::clicked, this, &CustomScriptsPage::copyOutput);
     connect(m_exportOutBtn, &QPushButton::clicked, this, &CustomScriptsPage::exportOutput);
@@ -1084,8 +1069,6 @@ void CustomScriptsPage::updateControls()
     m_sampleBtn->setEnabled(!m_running);
     m_revertSampleBtn->setEnabled(!m_running && m_sampleActive);
     m_compareBtn->setEnabled(!m_curFullLog.isEmpty());
-    if (m_aiDiagnoseBtn)
-        m_aiDiagnoseBtn->setEnabled(!m_running && !m_curFullLog.isEmpty());
 
     m_nameEdit->setEnabled(hasItem && !m_running);
     m_categoryCombo->setEnabled(hasItem && !m_running);
@@ -1924,53 +1907,6 @@ void CustomScriptsPage::exportOutput()
 QString CustomScriptsPage::currentOutputText() const
 {
     return m_outputView ? m_outputView->toPlainText() : QString();
-}
-
-QString CustomScriptsPage::aiContextSummary() const
-{
-    if (m_currentIndex < 0 || m_currentIndex >= m_items.size())
-        return QStringLiteral("当前未选中任何自定义脚本。");
-    const CustomScriptItem &it = m_items.at(m_currentIndex);
-    QStringList envKeyNames;
-    for (const QString &entry : it.envVars.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
-        const int eq = entry.indexOf(QLatin1Char('='));
-        if (eq > 0) {
-            const QString k = entry.left(eq).trimmed();
-            const QString v = entry.mid(eq + 1);
-            envKeyNames.append(isSensitiveEnvKey(k) ? QStringLiteral("%1=***").arg(k)
-                                                    : QStringLiteral("%1=%2").arg(k, v));
-        }
-    }
-    QString out = QStringLiteral("脚本名称：%1\n解释器：%2\n分类：%3\n参数：%4\n环境变量：%5\n最近状态：%6（退出码 %7）")
-                      .arg(it.name, it.interpreter, it.category,
-                           it.defaultArgs.isEmpty() ? QStringLiteral("无") : it.defaultArgs,
-                           envKeyNames.isEmpty() ? QStringLiteral("无") : envKeyNames.join(QStringLiteral("; ")),
-                           m_lastRunStatus.isEmpty() ? QStringLiteral("未执行") : m_lastRunStatus)
-                      .arg(m_lastExitCode);
-    const QString codeSnippet = (it.useFile ? QStringLiteral("外部脚本：%1").arg(it.scriptPath)
-                                            : m_scriptEditor->toPlainText().left(900));
-    if (!codeSnippet.trimmed().isEmpty())
-        out += QStringLiteral("\n--- 脚本片段 ---\n%1").arg(codeSnippet);
-    if (!m_curStderr.trimmed().isEmpty())
-        out += QStringLiteral("\n--- 错误输出 (stderr) ---\n%1").arg(m_curStderr.right(700));
-    else if (!m_curStdout.trimmed().isEmpty())
-        out += QStringLiteral("\n--- 标准输出 (stdout) ---\n%1").arg(m_curStdout.right(500));
-    return out;
-}
-
-void CustomScriptsPage::diagnoseWithAi()
-{
-    if (m_running || m_curFullLog.isEmpty())
-        return;
-    const QString name = m_runningScriptName.isEmpty() ? m_titleLabel->fullText() : m_runningScriptName;
-    const QString prompt = (m_lastRunStatus == QStringLiteral("成功"))
-                               ? QStringLiteral("请结合当前「%1」脚本与本次执行输出，分析巡检结果并给出优化建议").arg(name)
-                               : QStringLiteral("自定义脚本「%1」执行报错（状态：%2，退出码 %3），请结合脚本与 stderr 诊断根因并给出修复方案")
-                                     .arg(name, m_lastRunStatus)
-                                     .arg(m_lastExitCode);
-    QVariantMap payload;
-    payload.insert(QStringLiteral("prompt"), prompt);
-    m_services.dispatchIntent(QStringLiteral("ai-copilot"), QStringLiteral("ai.ask"), payload, false);
 }
 
 void CustomScriptsPage::refreshSyntaxTheme()

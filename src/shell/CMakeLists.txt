@@ -1,6 +1,4 @@
 add_library(tengwangge_shell STATIC
-    ai_copilot_panel.cpp
-    ai_copilot_panel.h
     elided_label.cpp
     elided_label.h
     frozen_views.cpp
@@ -12,8 +10,6 @@ add_library(tengwangge_shell STATIC
     log_panel.h
     main_window.cpp
     main_window.h
-    markdown_renderer.cpp
-    markdown_renderer.h
     page_chrome.cpp
     page_chrome.h
     quick_launcher.cpp
@@ -36,7 +32,7 @@ add_library(tengwangge_shell STATIC
 )
 
 target_include_directories(tengwangge_shell PUBLIC ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(tengwangge_shell PUBLIC tengwangge_core tw_third_party Qt5::Widgets Qt5::Network)
+target_link_libraries(tengwangge_shell PUBLIC tengwangge_core tw_third_party Qt5::Widgets)
 if(TARGET Qt5::Svg)
     target_link_libraries(tengwangge_shell PUBLIC Qt5::Svg)
 endif()

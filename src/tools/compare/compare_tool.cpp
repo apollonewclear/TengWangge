@@ -77,7 +77,6 @@ void CompareTool::activated()
 
 void CompareTool::pageActivated(const QString &pageId)
 {
-    m_activePageId = pageId;
     if (pageId == QLatin1String("folder"))
         m_context.services.showStatus(StatusState::Info, QStringLiteral("文件夹比较：支持大小时间 / SHA-256 递归对比与双向同步"));
     else if (pageId == QLatin1String("text"))
@@ -102,35 +101,6 @@ void CompareTool::themeChanged()
         m_mergePage->refreshTheme();
 }
 
-QString CompareTool::aiContextSummary() const
-{
-    auto summaryFor = [this](const QString &pageId) -> QString {
-        if (pageId == QLatin1String("text") && m_textPage)
-            return m_textPage->aiContextSummary();
-        if (pageId == QLatin1String("merge") && m_mergePage)
-            return m_mergePage->aiContextSummary();
-        if (pageId == QLatin1String("ini") && m_iniPage)
-            return m_iniPage->aiContextSummary();
-        if (pageId == QLatin1String("folder") && m_folderPage)
-            return m_folderPage->aiContextSummary();
-        return {};
-    };
-
-    const QString primary = summaryFor(m_activePageId);
-    if (!primary.isEmpty())
-        return primary;
-    const QStringList order = {QStringLiteral("text"), QStringLiteral("merge"),
-                               QStringLiteral("ini"), QStringLiteral("folder")};
-    for (const QString &pid : order) {
-        if (pid == m_activePageId)
-            continue;
-        const QString s = summaryFor(pid);
-        if (!s.isEmpty())
-            return s;
-    }
-    return {};
-}
-
 bool CompareTool::handleIntent(const ToolIntent &intent)
 {
     auto selectOwnPage = [](QWidget *pageWidget, const QString &pageId) {
@@ -152,7 +122,6 @@ bool CompareTool::handleIntent(const ToolIntent &intent)
         const QString leftLabel = intent.payload.value(QStringLiteral("leftLabel")).toString();
         const QString rightLabel = intent.payload.value(QStringLiteral("rightLabel")).toString();
         m_textPage->setTexts(leftText, rightText, leftLabel, rightLabel);
-        m_activePageId = QStringLiteral("text");
         selectOwnPage(m_textPage.data(), QStringLiteral("text"));
         return true;
     }
@@ -162,13 +131,11 @@ bool CompareTool::handleIntent(const ToolIntent &intent)
         const bool isIni = intent.payload.value(QStringLiteral("isIni")).toBool();
         if (isIni && m_iniPage) {
             m_iniPage->openFiles(leftPath, rightPath);
-            m_activePageId = QStringLiteral("ini");
             selectOwnPage(m_iniPage.data(), QStringLiteral("ini"));
             return true;
         }
         if (m_textPage) {
             m_textPage->openFiles(leftPath, rightPath);
-            m_activePageId = QStringLiteral("text");
             selectOwnPage(m_textPage.data(), QStringLiteral("text"));
             return true;
         }
@@ -177,7 +144,6 @@ bool CompareTool::handleIntent(const ToolIntent &intent)
         const QString leftPath = intent.payload.value(QStringLiteral("leftPath")).toString();
         const QString rightPath = intent.payload.value(QStringLiteral("rightPath")).toString();
         m_iniPage->openFiles(leftPath, rightPath);
-        m_activePageId = QStringLiteral("ini");
         selectOwnPage(m_iniPage.data(), QStringLiteral("ini"));
         return true;
     }

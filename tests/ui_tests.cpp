@@ -6,11 +6,9 @@
 #include "core/platform_services.h"
 #include "core/shell_config.h"
 #include "shell/elided_label.h"
-#include "shell/ai_copilot_panel.h"
 #include "shell/icon_factory.h"
 #include "shell/log_panel.h"
 #include "shell/main_window.h"
-#include "shell/markdown_renderer.h"
 #include "shell/quick_launcher.h"
 #include "shell/status_strip.h"
 #include "shell/theme.h"
@@ -39,7 +37,6 @@
 #include "tools/deploy/deploy_tool.h"
 #include "tools/deploy/deploy_verify_page.h"
 #include "tools/param_check_high/check_high_page.h"
-#include "tools/task_demo/task_demo_tool.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -272,9 +269,9 @@ private slots:
     void wave2_splitViewAndIntentBus();
     void deploy_tarSymlinkEscapeRejectedAndRelativeAllowed();
     void customScripts_addPersistExecuteAndSample();
-    void aiNextGen_missionControlCopilotMarkdownAndScriptInjection();
-    void aiNextGen_hardeningThemeProcessGroupTimeoutAndLayout();
-    void v200_darkThemeSecurityPersistenceAndAiContext();
+    void v200_missionControlThemeAndScriptHighlight();
+    void v200_hardeningThemeProcessGroupAndOutputCap();
+    void v200_darkThemeSecurityAndPersistence();
 
     // ---- 导航锁 ----
     void lock_blocksToolAndPageNavigation();
@@ -302,9 +299,6 @@ private slots:
 
     // ---- 内置工具 ----
     void builtin_toolsRegisterAndCreatePages();
-    void builtin_taskDemoLocksAndReportsStatus();
-    void builtin_taskDemoFailureAndCancel();
-    void builtin_taskDemoShutdownMidRunReleasesLock();
 
     // ---- 文件对比工具（Beyond Compare 风格）----
     void compare_textDiffInlineAndHunkCopy();
@@ -1136,7 +1130,9 @@ void UiTests::builtin_toolsRegisterAndCreatePages()
     ToolRegistry registry;
     QString error;
     QVERIFY2(registerBuiltinTools(registry, &error), qPrintable(error));
-    QVERIFY(registry.count() >= 2);
+    QCOMPARE(registry.count(), 8);
+    QVERIFY(registry.find(QStringLiteral("showcase")) == nullptr);
+    QVERIFY(registry.find(QStringLiteral("task-demo")) == nullptr);
 
     auto platform = std::make_unique<PlatformServices>(DataPaths(dir.path() + QStringLiteral("/d")));
     PlatformServices *platformPtr = platform.get();
@@ -1159,106 +1155,6 @@ void UiTests::builtin_toolsRegisterAndCreatePages()
     window.selectToolById(QStringLiteral("welcome"));
     window.selectPageById(QStringLiteral("keys"));
     shot(&window, QStringLiteral("builtin-welcome-keys"));
-}
-
-void UiTests::builtin_taskDemoLocksAndReportsStatus()
-{
-    QTemporaryDir dir;
-    ToolRegistry registry;
-    auto tool = std::make_unique<TaskDemoTool>(2);
-    TaskDemoTool *demo = tool.get();
-    QVERIFY(registry.add(std::make_unique<FakeTool>(FakeTool::Spec{"other", "其他"})));
-    QVERIFY(registry.add(std::move(tool)));
-
-    auto platform = std::make_unique<PlatformServices>(DataPaths(dir.path() + QStringLiteral("/d")));
-    PlatformServices *platformPtr = platform.get();
-    MainWindow window(std::move(platform), std::move(registry));
-    window.show();
-    QVERIFY(window.selectToolById(QStringLiteral("task-demo")));
-
-    TaskDemoPage *page = demo->taskPage();
-    QVERIFY(page);
-    QVERIFY(!page->isRunning());
-    QVERIFY(!page->cancelButton()->isEnabled());
-
-    QSignalSpy finished(page, &TaskDemoPage::finished);
-    page->startButton()->click();
-    QVERIFY(page->isRunning());
-    QVERIFY(window.navigationLocked());
-    QVERIFY(window.isToolBusy(QStringLiteral("task-demo")));
-    QVERIFY(!page->startButton()->isEnabled());
-    QCOMPARE(window.statusStrip()->status().state, StatusState::Busy);
-    QVERIFY(window.statusStrip()->lockText().contains(QStringLiteral("演示任务")));
-    // Wave 2：任务运行期间依然可以自由切去其他工具，后台任务照常推进完成
-    QVERIFY(window.selectToolById(QStringLiteral("other")));
-    QVERIFY(window.selectToolById(QStringLiteral("task-demo")));
-
-    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 3000);
-    QVERIFY(finished.first().first().toBool());
-    QVERIFY(!window.navigationLocked());
-    QCOMPARE(window.statusStrip()->status().state, StatusState::Success);
-    QCOMPARE(page->progress(), 100);
-    QVERIFY(window.selectToolById(QStringLiteral("other")));
-
-    bool sawStart = false;
-    bool sawDone = false;
-    for (const LogEntry &entry : platformPtr->log()->entries(QStringLiteral("task-demo"))) {
-        sawStart = sawStart || entry.message.contains(QStringLiteral("开始"));
-        sawDone = sawDone || (entry.level == LogLevel::Success);
-    }
-    QVERIFY(sawStart && sawDone);
-}
-
-void UiTests::builtin_taskDemoFailureAndCancel()
-{
-    QTemporaryDir dir;
-    ToolRegistry registry;
-    auto tool = std::make_unique<TaskDemoTool>(2);
-    TaskDemoTool *demo = tool.get();
-    QVERIFY(registry.add(std::move(tool)));
-    auto platform = std::make_unique<PlatformServices>(DataPaths(dir.path() + QStringLiteral("/d")));
-    MainWindow window(std::move(platform), std::move(registry));
-    window.show();
-
-    TaskDemoPage *page = demo->taskPage();
-    QVERIFY(page);
-
-    // 失败：锁释放、状态为错误、日志有错误级别
-    QSignalSpy finished(page, &TaskDemoPage::finished);
-    page->failCheck()->setChecked(true);
-    page->startButton()->click();
-    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 3000);
-    QVERIFY(!finished.first().first().toBool());
-    QVERIFY(!window.navigationLocked());
-    QCOMPARE(window.statusStrip()->status().state, StatusState::Error);
-    shot(&window, QStringLiteral("ui-task-error"));
-
-    // 取消
-    page->failCheck()->setChecked(false);
-    page->startButton()->click();
-    QVERIFY(window.navigationLocked());
-    shot(&window, QStringLiteral("ui-task-busy"));
-    page->cancelButton()->click();
-    QVERIFY(!window.navigationLocked());
-    QVERIFY(!page->isRunning());
-    QCOMPARE(finished.count(), 2);
-    QVERIFY(!finished.last().first().toBool());
-}
-
-void UiTests::builtin_taskDemoShutdownMidRunReleasesLock()
-{
-    QTemporaryDir dir;
-    ToolRegistry registry;
-    registry.add(std::make_unique<TaskDemoTool>(500));
-    auto platform = std::make_unique<PlatformServices>(DataPaths(dir.path() + QStringLiteral("/d")));
-    PlatformServices *platformPtr = platform.get();
-    auto window = std::make_unique<MainWindow>(std::move(platform), std::move(registry));
-    window->toolStack()->currentWidget()->findChild<QPushButton *>()->click();
-    QVERIFY(window->navigationLocked());
-    QPointer<NavigationGate> gate = platformPtr->gate();
-    window->toolHost()->shutdown();
-    QVERIFY(!gate->isLocked());
-    window.reset();
 }
 
 // ---------------------------------------------------------------------------
@@ -2913,7 +2809,7 @@ void UiTests::phase1_svgIconsPinyinSearchAndToastComponents()
     ToolRegistry reg;
     QString err;
     QVERIFY2(registerBuiltinTools(reg, &err), qPrintable(err));
-    QCOMPARE(reg.count(), 10);
+    QCOMPARE(reg.count(), 8);
 
     QSet<QString> iconKeys;
     QVector<ToolInfo> infos;
@@ -3022,8 +2918,9 @@ void UiTests::phase2_collapsibleSidebarPinnedRecentAndOpenTabs()
         QCOMPARE(w.toolRail()->width(), ToolRail::kCollapsedWidth);
 
         // 切换常用置顶并过滤
-        w.toolRail()->togglePin(QStringLiteral("task-demo"));
-        QVERIFY(w.toolRail()->isToolPinned(QStringLiteral("task-demo")));
+        const bool wasPinned = w.toolRail()->isToolPinned(QStringLiteral("sysinfo"));
+        w.toolRail()->togglePin(QStringLiteral("sysinfo"));
+        QCOMPARE(w.toolRail()->isToolPinned(QStringLiteral("sysinfo")), !wasPinned);
         w.toolRail()->setFilterMode(ToolRail::FilterMode::Pinned);
         QVERIFY(!w.toolRail()->isRowHidden(w.currentToolIndex()));
 
@@ -3038,7 +2935,7 @@ void UiTests::phase2_collapsibleSidebarPinnedRecentAndOpenTabs()
         MainWindow w2(std::move(platform), std::move(reg));
         QVERIFY(w2.loadSessionState(false, true));
         QVERIFY(w2.isSidebarCollapsed());
-        QVERIFY(w2.toolRail()->isToolPinned(QStringLiteral("task-demo")));
+        QVERIFY(!w2.toolRail()->isToolPinned(QStringLiteral("sysinfo")));
         QVERIFY(w2.recentToolIds().contains(QStringLiteral("deploy")));
     }
 }
@@ -3385,23 +3282,8 @@ void UiTests::customScripts_addPersistExecuteAndSample()
     }
 }
 
-void UiTests::aiNextGen_missionControlCopilotMarkdownAndScriptInjection()
+void UiTests::v200_missionControlThemeAndScriptHighlight()
 {
-    // 1. 验证外部开源组件 MD4C (CommonMark + GFM) 表格与代码块 HTML 渲染
-    const QString md = QStringLiteral(
-        "### 巡检报告\n"
-        "| 指标 | 值 |\n"
-        "| --- | --- |\n"
-        "| CPU | `18%` |\n\n"
-        "```bash\n"
-        "echo ok\n"
-        "```\n");
-    const QString html = MarkdownRenderer::toBodyHtml(md);
-    QVERIFY(html.contains(QStringLiteral("<table>")));
-    QVERIFY(html.contains(QStringLiteral("<code>18%</code>")));
-    QVERIFY(html.contains(QStringLiteral("<pre><code")));
-
-    // 2. 启动 AI 次世代态势工作台并截屏（深空黑曜石 + 极昼科技双主题）
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     auto platform = std::make_unique<PlatformServices>(DataPaths(dir.filePath(QStringLiteral("data"))));
@@ -3419,52 +3301,27 @@ void UiTests::aiNextGen_missionControlCopilotMarkdownAndScriptInjection()
     shot(&w, QStringLiteral("ai-nextgen-home-light"));
     w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
 
-    // 3. 从首页极光 AI 指令栏直接发起自然语言脚本生成请求
-    QWidget *homePage = w.currentView()->pageWidget(0);
-    auto *promptEdit = homePage->findChild<QLineEdit *>(QStringLiteral("welcome.aiPromptEdit"));
-    auto *askBtn = homePage->findChild<QPushButton *>(QStringLiteral("welcome.aiAskBtn"));
-    QVERIFY(promptEdit && askBtn);
-    QVERIFY(!w.isAiCopilotVisible());
-
-    QSignalSpy aiDone(w.aiCopilotPanel(), &AiCopilotPanel::responseCompleted);
-    promptEdit->setText(QStringLiteral("请生成一段 Python3 日志错误聚合分析脚本"));
-    askBtn->click();
-    QVERIFY(w.isAiCopilotVisible());
-    QTRY_COMPARE_WITH_TIMEOUT(aiDone.count(), 1, 5000);
-    QCOMPARE(w.aiCopilotPanel()->latestExtractedCode().interpreter, QStringLiteral("python3"));
-    QVERIFY(!w.aiCopilotPanel()->latestExtractedCode().code.isEmpty());
-    shot(&w, QStringLiteral("ai-nextgen-copilot-dark"));
-
-    // 4. 一键将 AI 生成的 Python 脚本注入「自定义脚本」模块并开启 QSourceHighliter 语法高亮
-    QVERIFY(w.aiCopilotPanel()->injectLatestCodeToCustomScripts());
-    QCOMPARE(w.currentToolId(), QStringLiteral("custom-scripts"));
+    // 验证「自定义脚本」QSourceHighliter 多语言语法高亮与双主题切换
+    QVERIFY(w.selectToolById(QStringLiteral("custom-scripts")));
     auto *csPage = qobject_cast<CustomScriptsPage *>(w.currentView()->pageWidget(0));
     QVERIFY(csPage);
+    CustomScriptItem pyItem;
+    pyItem.name = QStringLiteral("日志错误聚合脚本");
+    pyItem.category = QStringLiteral("巡检");
+    pyItem.interpreter = QStringLiteral("python3");
+    pyItem.scriptContent = QStringLiteral("import os, sys\nprint('hello_highlight')\n");
+    csPage->addScript(pyItem, true);
     QCOMPARE(csPage->scriptCount(), 1);
     shot(&w, QStringLiteral("ai-nextgen-script-highlight-dark"));
 }
 
-void UiTests::aiNextGen_hardeningThemeProcessGroupTimeoutAndLayout()
+void UiTests::v200_hardeningThemeProcessGroupAndOutputCap()
 {
-    // 1. MD4C MD_FLAG_NOHTML 安全转义验证：阻断原始 HTML 标签透传
-    const QString unsafeMd = QStringLiteral("报警日志：<script>alert(1)</script> 与 <img src=\"http://evil.local/x.png\"> 及泛型 `std::vector<int>`");
-    const QString safeHtml = MarkdownRenderer::toBodyHtml(unsafeMd);
-    QVERIFY(!safeHtml.contains(QStringLiteral("<script>"), Qt::CaseInsensitive));
-    QVERIFY(!safeHtml.contains(QStringLiteral("<img"), Qt::CaseInsensitive));
-
-    // 2. 多代码块智能提取：前有 JSON 数据示例、后有 Bash 脚本时应精准选中可执行 Bash 块
-    const QString multiMd = QStringLiteral(
-        "配置样例：\n```json\n{\"port\": 8080}\n```\n\n修复执行脚本：\n```bash\n#!/usr/bin/env bash\necho fix_applied\n```\n");
-    const AiCopilotPanel::ExtractedCode ex = AiCopilotPanel::extractCodeBlock(multiMd, QStringLiteral("修复端口配置"));
-    QCOMPARE(ex.interpreter, QStringLiteral("bash"));
-    QVERIFY(ex.code.contains(QStringLiteral("echo fix_applied")));
-    QVERIFY(!ex.code.contains(QStringLiteral("\"port\"")));
-
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const DataPaths paths(dir.filePath(QStringLiteral("data")));
 
-    // 3. AI 副驾配置 0600 持久化（绝不落盘 API Key）、手动中断与不可达超时无感降级
+    // 1. 切换暗黑 <-> 极昼主题时，LogPanel 既有日志前景色实时刷新 + F6 焦点环验证
     {
         auto platform = std::make_unique<PlatformServices>(paths);
         ToolRegistry registry;
@@ -3473,7 +3330,6 @@ void UiTests::aiNextGen_hardeningThemeProcessGroupTimeoutAndLayout()
         w.resize(1100, 720);
         w.show();
 
-        // 3a. 切换暗黑 <-> 极昼主题时，LogPanel 既有日志前景色必须实时同步刷新（消除白底白字）
         w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
         QTextCursor darkCur(w.logPanel()->view()->document());
         darkCur.movePosition(QTextCursor::Start);
@@ -3488,65 +3344,21 @@ void UiTests::aiNextGen_hardeningThemeProcessGroupTimeoutAndLayout()
         QVERIFY(darkLogFg != lightLogFg);
         QCOMPARE(lightLogFg, Theme::workbench().logColor(LogLevel::Info));
 
-        // 3b. 窄窗口下「分屏 + AI 副驾」同时开启时自动折叠左侧栏保障工作区宽度，且 F6 焦点环可达
-        w.setSidebarCollapsed(false);
-        QVERIFY(!w.isSidebarCollapsed());
         QVERIFY(w.openSplitToolById(QStringLiteral("compare")));
-        w.setAiCopilotVisible(true);
-        QVERIFY(w.isSidebarCollapsed());
-        for (int z = 0; z < 7; ++z)
+        for (int z = 0; z < 6; ++z)
             w.cycleFocus();
-
-        // 3c. 引擎配置 0600 落盘且 API Key 零泄漏
-        AiCopilotPanel *ai = w.aiCopilotPanel();
-        ai->setEngineConfig(AiCopilotPanel::EngineMode::OnlineOpenAiCompatible,
-                            QStringLiteral("http://127.0.0.1:1/v1/chat/completions"),
-                            QStringLiteral("qwen2.5-coder:14b"),
-                            QStringLiteral("sk-SUPER-SECRET-NEVER-PERSIST-999"),
-                            true);
-        const QString iniFile = dir.filePath(QStringLiteral("data/config/ai_copilot.ini"));
-        QVERIFY(QFile::exists(iniFile));
-#ifdef Q_OS_UNIX
-        const QFileDevice::Permissions perms = QFileInfo(iniFile).permissions();
-        QVERIFY(!(perms & QFileDevice::ReadGroup));
-        QVERIFY(!(perms & QFileDevice::ReadOther));
-#endif
-        QFile rawIni(iniFile);
-        QVERIFY(rawIni.open(QIODevice::ReadOnly));
-        const QByteArray rawBytes = rawIni.readAll();
-        QVERIFY(rawBytes.contains("qwen2.5-coder:14b"));
-        QVERIFY(!rawBytes.contains("sk-SUPER-SECRET-NEVER-PERSIST-999"));
-
-        // 3d. 在线不可达 / 超时自动无感降级到内置离线专家引擎
-        ai->setNetworkTimeoutMs(200);
-        QSignalSpy doneSpy(ai, &AiCopilotPanel::responseCompleted);
-        ai->submitPrompt(QStringLiteral("巡检本机状态"));
-        QVERIFY(ai->isBusy());
-        QTRY_COMPARE_WITH_TIMEOUT(doneSpy.count(), 1, 5000);
-        QVERIFY(!ai->isBusy());
-        QVERIFY(!ai->latestExtractedCode().code.isEmpty());
-
-        // 3e. 离线流式打字机生成中途手动 stopGeneration()
-        ai->setEngineConfig(AiCopilotPanel::EngineMode::OfflineExpert,
-                            ai->apiEndpoint(), ai->apiModel(), QString(), false);
-        ai->submitPrompt(QStringLiteral("生成达梦数据库巡检脚本"));
-        QVERIFY(ai->isBusy());
-        ai->stopGeneration();
-        QVERIFY(!ai->isBusy());
     }
 
-    // 4. 新窗口重启后自动恢复 AI 引擎非敏感配置，且验证自定义脚本进程组回收、输出限流与动态分类
+    // 2. 自定义脚本动态分类、>512 KB 超量输出限流、Unix 进程组整树回收、自定义环境变量与 JSON 清单导入
     {
         auto platform = std::make_unique<PlatformServices>(paths);
         ToolRegistry registry;
         QVERIFY(registerBuiltinTools(registry));
         MainWindow w(std::move(platform), std::move(registry), nullptr, QStringLiteral("custom-scripts"));
-        QCOMPARE(w.aiCopilotPanel()->apiModel(), QStringLiteral("qwen2.5-coder:14b"));
 
         auto *csPage = qobject_cast<CustomScriptsPage *>(w.currentView()->pageWidget(0));
         QVERIFY(csPage);
 
-        // 4a. 动态分类过滤自动收录「AI 生成」与自定义新分类
         CustomScriptItem customCatItem;
         customCatItem.name = QStringLiteral("超量输出限流验证");
         customCatItem.category = QStringLiteral("专项压测");
@@ -3556,10 +3368,9 @@ void UiTests::aiNextGen_hardeningThemeProcessGroupTimeoutAndLayout()
 
         auto *catFilter = csPage->findChild<QComboBox *>(QStringLiteral("customScripts.catFilter"));
         QVERIFY(catFilter);
-        QVERIFY(catFilter->findText(QStringLiteral("AI 生成")) >= 0);
         QVERIFY(catFilter->findText(QStringLiteral("专项压测")) >= 0);
 
-        // 4b. > 512 KB 超量输出自动触发限流保护且不卡死进程结束
+        // 2a. > 512 KB 超量输出自动触发限流保护且不卡死进程结束
         QSignalSpy finSpy(csPage, &CustomScriptsPage::scriptFinished);
         QVERIFY(csPage->runCurrentScript());
         QTRY_COMPARE_WITH_TIMEOUT(finSpy.count(), 1, 8000);
@@ -3567,7 +3378,7 @@ void UiTests::aiNextGen_hardeningThemeProcessGroupTimeoutAndLayout()
         QVERIFY(csPage->currentOutputText().contains(QStringLiteral("[保护机制]")));
 
 #ifdef Q_OS_UNIX
-        // 4c. Unix 独立进程组整树回收验证：停止父脚本时派生的 sleep 子进程一并终止，无孤儿残留
+        // 2b. Unix 独立进程组整树回收验证：停止父脚本时派生的 sleep 子进程一并终止，无孤儿残留
         const QString pidFile = dir.filePath(QStringLiteral("child_sleep.pid"));
         CustomScriptItem treeItem;
         treeItem.name = QStringLiteral("子进程树回收验证");
@@ -3594,11 +3405,11 @@ void UiTests::aiNextGen_hardeningThemeProcessGroupTimeoutAndLayout()
         QTRY_VERIFY_WITH_TIMEOUT(::kill(static_cast<pid_t>(childPid), 0) != 0, 3000);
 #endif
 
-        // 4d. 自定义环境变量透传、敏感值脱敏、JSON 清单批量导入与报错一键 AI 上下文诊断闭环
+        // 2c. 自定义环境变量透传与 JSON 清单合并导入
         CustomScriptItem envErrItem;
-        envErrItem.name = QStringLiteral("环境与AI诊断验证");
+        envErrItem.name = QStringLiteral("环境变量与退出码验证");
         envErrItem.interpreter = QStringLiteral("bash");
-        envErrItem.envVars = QStringLiteral("TW_ENV_CHECK=kylin2026;API_SECRET=topsecret999");
+        envErrItem.envVars = QStringLiteral("TW_ENV_CHECK=kylin2026");
         envErrItem.scriptContent = QStringLiteral(
             "echo \"env=$TW_ENV_CHECK\"\n"
             "echo \"boom_stderr_marker_42\" >&2\n"
@@ -3610,14 +3421,8 @@ void UiTests::aiNextGen_hardeningThemeProcessGroupTimeoutAndLayout()
         QTRY_COMPARE_WITH_TIMEOUT(finSpy.count(), 1, 5000);
         QCOMPARE(csPage->lastExitCode(), 2);
         QVERIFY(csPage->currentOutputText().contains(QStringLiteral("env=kylin2026")));
+        QVERIFY(csPage->currentOutputText().contains(QStringLiteral("boom_stderr_marker_42")));
 
-        const QString ctx = csPage->aiContextSummary();
-        QVERIFY(ctx.contains(QStringLiteral("TW_ENV_CHECK=kylin2026")));
-        QVERIFY(ctx.contains(QStringLiteral("API_SECRET=***")));
-        QVERIFY(!ctx.contains(QStringLiteral("topsecret999")));
-        QVERIFY(ctx.contains(QStringLiteral("boom_stderr_marker_42")));
-
-        // JSON 清单合并导入（不覆盖已有脚本，冲突 ID 自动重分配）
         const QString jsonListPath = dir.filePath(QStringLiteral("team_scripts.json"));
         {
             QFile jf(jsonListPath);
@@ -3628,28 +3433,16 @@ void UiTests::aiNextGen_hardeningThemeProcessGroupTimeoutAndLayout()
         QString impErr;
         QCOMPARE(csPage->importScriptsJsonFile(jsonListPath, &impErr), 2);
         QCOMPARE(csPage->scriptCount(), beforeCount + 2);
-
-        // 报错后点击「✦ AI 诊断」，自动唤起 AI 副驾并携带实时上下文完成诊断
-        w.aiCopilotPanel()->setEngineConfig(AiCopilotPanel::EngineMode::OfflineExpert,
-                                            w.aiCopilotPanel()->apiEndpoint(),
-                                            w.aiCopilotPanel()->apiModel(), QString(), false);
-        QSignalSpy diagSpy(w.aiCopilotPanel(), &AiCopilotPanel::responseCompleted);
-        auto *diagBtn = csPage->findChild<QPushButton *>(QStringLiteral("customScripts.aiDiagnoseBtn"));
-        QVERIFY(diagBtn && diagBtn->isEnabled());
-        diagBtn->click();
-        QVERIFY(w.isAiCopilotVisible());
-        QTRY_COMPARE_WITH_TIMEOUT(diagSpy.count(), 1, 5000);
-        QVERIFY(!w.aiCopilotPanel()->latestExtractedCode().code.isEmpty());
     }
 }
 
-void UiTests::v200_darkThemeSecurityPersistenceAndAiContext()
+void UiTests::v200_darkThemeSecurityAndPersistence()
 {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const QString dataRoot = dir.filePath(QStringLiteral("data"));
 
-    // 1. 暗色主题下文件对比与平台部署配色动态联动 + 核心 4 工具 AI 上下文摘要 + 暗色实机截屏
+    // 1. 暗色主题下文件对比、平台部署与参数检查配色动态联动 + 暗色实机截屏
     {
         auto platform = std::make_unique<PlatformServices>(DataPaths(dataRoot));
         ToolRegistry registry;
@@ -3682,10 +3475,6 @@ void UiTests::v200_darkThemeSecurityPersistenceAndAiContext()
         QVERIFY(hasHighlightInLightnessRange(textPage, 5, 115));
         shot(&w, QStringLiteral("ai-nextgen-compare-dark"));
 
-        const QString compareCtx = w.toolHost()->toolContextSummary(w.currentToolIndex());
-        QVERIFY(compareCtx.contains(QStringLiteral("文本比较")));
-        QVERIFY(compareCtx.contains(QStringLiteral("差异统计")));
-
         // 动态切浅色再切回暗色，验证 CompareTool::themeChanged() 实时重绘高亮
         w.setAppearance(ThemeMode::Light, UiDensity::Standard);
         QTest::qWait(20);
@@ -3694,7 +3483,7 @@ void UiTests::v200_darkThemeSecurityPersistenceAndAiContext()
         QTest::qWait(20);
         QVERIFY(hasHighlightInLightnessRange(textPage, 5, 115));
 
-        // 1b. 三方合并暗色冲突高亮 + AI 上下文感知
+        // 1b. 三方合并暗色冲突高亮
         QVERIFY(w.selectPageById(QStringLiteral("merge")));
         auto *mergePage = qobject_cast<ThreeWayMergePage *>(
             w.currentView()->pageWidget(w.currentView()->indexOfPage(QStringLiteral("merge"))));
@@ -3702,11 +3491,8 @@ void UiTests::v200_darkThemeSecurityPersistenceAndAiContext()
         mergePage->loadSample();
         QTest::qWait(20);
         QVERIFY(hasHighlightInLightnessRange(mergePage, 5, 115));
-        const QString mergeCtx = w.toolHost()->toolContextSummary(w.currentToolIndex());
-        QVERIFY(mergeCtx.contains(QStringLiteral("三方合并")));
-        QVERIFY(mergeCtx.contains(QStringLiteral("冲突")));
 
-        // 1c. 平台部署暗色主题流程图 + 执行后 AI 上下文感知 + 暗色实机截屏
+        // 1c. 平台部署暗色主题流程图 + 暗色实机截屏
         QVERIFY(w.selectToolById(QStringLiteral("deploy")));
         auto *cfgPage = qobject_cast<DeployConfigPage *>(w.currentView()->pageWidget(0));
         auto *execPage = qobject_cast<DeployExecutePage *>(w.currentView()->pageWidget(1));
@@ -3717,54 +3503,17 @@ void UiTests::v200_darkThemeSecurityPersistenceAndAiContext()
         QTest::qWait(40);
         shot(&w, QStringLiteral("ai-nextgen-deploy-dark"));
 
-        const QString deployCtx = w.toolHost()->toolContextSummary(w.currentToolIndex());
-        QVERIFY(deployCtx.contains(QStringLiteral("当前部署方案")));
-        QVERIFY(deployCtx.contains(QStringLiteral("执行状态")));
-
-        // 1d. 崩溃分析示例加载 + AI 上下文感知
-        QVERIFY(w.selectToolById(QStringLiteral("core-analyze-high")));
-        QWidget *corePage = w.currentView()->pageWidget(0);
-        auto *coreSampleBtn = corePage->findChild<QPushButton *>(QStringLiteral("sampleButton"));
-        QVERIFY(coreSampleBtn);
-        coreSampleBtn->click();
-        const QString coreCtx = w.toolHost()->toolContextSummary(w.currentToolIndex());
-        QVERIFY(coreCtx.contains(QStringLiteral("SIGSEGV")));
-        QVERIFY(coreCtx.contains(QStringLiteral("TelemetryRouter::dispatchFrame")));
-
-        // 1e. 参数检查示例 + 敏感密码字段脱敏 AI 上下文感知
+        // 1d. 参数检查触发语法错误定位高亮后动态切换浅色/暗色，验证 ParamCheckHighTool::themeChanged()
         QVERIFY(w.selectToolById(QStringLiteral("param-check-high")));
         auto *paramPage = qobject_cast<HighCheckPage *>(w.currentView()->pageWidget(0));
         QVERIFY(paramPage);
-        paramPage->editSourceText(QStringLiteral(
-            "{\n"
-            "  \"service\": \"nusp-gw\",\n"
-            "  \"db_password\": \"SuperSecret_PW_999\",\n"
-            "  \"port\": 15000\n"
-            "}\n"));
-        const QString paramCtx = w.toolHost()->toolContextSummary(w.currentToolIndex());
-        QVERIFY(paramCtx.contains(QStringLiteral("JSON")));
-        QVERIFY(paramCtx.contains(QStringLiteral("<REDACTED>")));
-        QVERIFY(!paramCtx.contains(QStringLiteral("SuperSecret_PW_999")));
-
-        // 触发语法错误定位高亮后动态切换浅色/暗色，验证 ParamCheckHighTool::themeChanged() 实时重绘
         paramPage->editSourceText(QStringLiteral("{\n  \"broken\": [1, 2,\n}\n"));
         QVERIFY(!paramPage->parseError().isEmpty());
         w.setAppearance(ThemeMode::Light, UiDensity::Standard);
         w.setAppearance(ThemeMode::Dark, UiDensity::Standard);
-
-        // 1f. 筛选去重示例加载 + AI 上下文感知（至此 7/7 核心业务工具 100% 接入）
-        QVERIFY(w.selectToolById(QStringLiteral("filter-unique-high")));
-        QWidget *filterPage = w.currentView()->pageWidget(0);
-        auto *filterSampleBtn = filterPage->findChild<QPushButton *>(QStringLiteral("highFilter.sample"));
-        QVERIFY(filterSampleBtn);
-        filterSampleBtn->click();
-        const QString filterCtx = w.toolHost()->toolContextSummary(w.currentToolIndex());
-        QVERIFY(filterCtx.contains(QStringLiteral("当前筛选目录")));
-        QVERIFY(filterCtx.contains(QStringLiteral("扫描统计")));
-        QVERIFY(filterCtx.contains(QStringLiteral("命中文件摘录")));
     }
 
-    // 2. 自定义脚本切行/退出自动落盘 + history.json(0600) 持久化 + MainWindow 分屏与 AI 副驾状态恢复
+    // 2. 自定义脚本切行/退出自动落盘 + history.json(0600) 持久化 + MainWindow 分屏状态恢复
     const QString persistRoot = dir.filePath(QStringLiteral("persist_data"));
     QString id1;
     QString id2;
@@ -3804,9 +3553,8 @@ void UiTests::v200_darkThemeSecurityPersistenceAndAiContext()
         QTRY_COMPARE_WITH_TIMEOUT(finSpy.count(), 1, 5000);
         QCOMPARE(csPage->historyCount(), 1);
 
-        // 打开分屏与 AI 副驾并验证退出保存
+        // 打开分屏并验证退出保存
         QVERIFY(w.openSplitToolById(QStringLiteral("compare")));
-        w.setAiCopilotVisible(true);
         QVERIFY(w.saveSessionState());
     }
 
@@ -3820,7 +3568,7 @@ void UiTests::v200_darkThemeSecurityPersistenceAndAiContext()
     QCOMPARE(QFileInfo(histFile).permissions() & forbidden, QFileDevice::Permissions());
 #endif
 
-    // 重建窗口恢复会话：验证分屏、AI 副驾、脚本未点击保存的修改与历史记录全部保留
+    // 重建窗口恢复会话：验证分屏、脚本未点击保存的修改与历史记录全部保留
     {
         auto platform = std::make_unique<PlatformServices>(DataPaths(persistRoot));
         ToolRegistry registry;
@@ -3832,7 +3580,6 @@ void UiTests::v200_darkThemeSecurityPersistenceAndAiContext()
 
         QCOMPARE(w2.currentToolId(), QStringLiteral("custom-scripts"));
         QCOMPARE(w2.splitToolId(), QStringLiteral("compare"));
-        QVERIFY(w2.isAiCopilotVisible());
 
         auto *csPage2 = qobject_cast<CustomScriptsPage *>(w2.currentView()->pageWidget(0));
         QVERIFY(csPage2);

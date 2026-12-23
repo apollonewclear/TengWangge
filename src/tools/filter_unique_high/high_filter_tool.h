@@ -14,7 +14,6 @@ public:
     ToolInfo info() const override;
     bool initialize(const ToolContext &context, QString *error) override;
     QVector<ToolPage> createPages() override;
-    QString aiContextSummary() const override;
     void shutdown() override;
 
     HighFilterPage *page() const { return m_page; }
