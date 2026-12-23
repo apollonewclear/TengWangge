@@ -100,6 +100,7 @@ int main(int argc, char *argv[])
     const QString token = parser.isSet(noAuthOpt) ? QString() : generateSessionToken();
 
     tw::web::ServerContext ctx;
+    ctx.dataPaths = paths;
     ctx.dataDir = paths.root();
     ctx.sessionToken = token;
     ctx.startEpochMs = QDateTime::currentMSecsSinceEpoch();

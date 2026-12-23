@@ -1,8 +1,4 @@
 tw_add_tool(filter_unique_high SOURCES
-    term_list.cpp
-    term_list.h
-    bounded_tree.cpp
-    bounded_tree.h
     high_filter_page.cpp
     high_filter_page.h
     high_filter_tool.cpp

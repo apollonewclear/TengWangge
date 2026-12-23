@@ -1,21 +1,54 @@
-# 滕王阁 TengWangge v2.1.1 — 轻量浏览器版（Vue 3 + 本地 C++17 真引擎）
+# 滕王阁 TengWangge v2.1.1 — 双前端并行 + 单一共享 C++17 后端架构
 
-`2.1.1` 分支在完整保留 `v2.1.0` 原生 Qt 桌面版的同时，新增了 **轻量浏览器版（Path 1）**：
-- **前端（`web/`）**：Vue 3 + TypeScript + Vite + Tailwind CSS v4 + Lucide 图标，构建为 **~200 KB 零 CDN 离线静态资源（`web/dist/`）**；支持 **Obsidian Aurora 深空暗色 / Frosted Daylight 极昼浅色** 实时切换、**左右双栏分屏（`Ctrl+\`）**、**Raycast 速搜面板（`Ctrl+K`）** 与 **宿主机文件/目录可视化选择器**。
-- **后端（`src/web_server/`）**：`TengWanggeWebServer` 直接链接 `tengwangge_engines`（无 GUI 依赖的真实 C++17 核心库），零重写复用全部 8 大模块的生产级引擎（文件/INI/三方合并/目录对比、平台部署、进程组隔离脚本执行、`gdb` 崩溃剖析、目录树筛选去重、JSON/XML/INI 参数结构树与实时 `/proc` SSE 遥测）。
+`2.1.1` 分支正式确立 **「Qt 5.15 原生桌面前端 + Vue 3 轻量 Web 前端并行开发、C++17 核心后端单一共享」** 架构：
 
-## 安全模型
-1. 默认仅绑定 `127.0.0.1`，并通过精确 `QUrl::StrictMode` 校验 `Host` 与 `Origin`（杜绝 DNS 重绑定与前缀绕过）。
-2. 启动自动生成 256-bit 随机 Session Token，打开启动链接（`http://127.0.0.1:8088/?token=...`）自动写入 `HttpOnly; SameSite=Strict` Cookie，未授权访问 `/api/*` 均返回 `401`。
-3. 并发连接数与 SSE 连接数均有硬上限，静态资源经 `canonicalFilePath` 防路径穿越与软链逃逸，响应头强制附带零 CDN CSP。
+```mermaid
+flowchart TB
+    subgraph Frontends["两套前端（同步并行开发）"]
+        QT["Qt 5.15 原生桌面前端\n(src/shell + src/tools/*_page)\n./TengWangge.sh"]
+        WEB["Vue 3 + Tailwind 离线 Web 前端\n(web/src -> web/dist, ~200 KB 零 CDN)\n./TengWanggeWeb.sh"]
+    end
 
-## 快速启动
+    subgraph Adapter["轻量协议适配层"]
+        HTTP["TengWanggeWebServer\n(src/web_server: HTTP/SSE + Token 鉴权)"]
+    end
+
+    subgraph SharedBackend["单一共享 C++17 核心后端（编译一次、双端共用）"]
+        ENG["tengwangge_engines\n(src/engines/CMakeLists.txt)\ncompare / deploy(6模块) / core_analyze / filter_unique / param_check"]
+        CORE["tengwangge_core\n(src/core: AppInfo / DataPaths / ProcessEnv / Log)"]
+    end
+
+    subgraph Data["互通隔离数据目录 (~/.local/share/TengWangge, 0700)"]
+        STORE["tools/deploy/deploy/plans.json (0600)\ntools/custom-scripts/scripts.json & history.json (0600)"]
+    end
+
+    QT --> ENG
+    WEB <-->|"HTTP / SSE (127.0.0.1 + Token)"| HTTP
+    HTTP --> ENG
+    ENG --> CORE
+    QT -. 读写互通 .-> STORE
+    HTTP -. 读写互通 .-> STORE
+```
+
+## 核心设计原则
+1. **后台单一事实来源（Zero Duplication）**：`src/engines/CMakeLists.txt` 定义的 `tengwangge_engines` 静态库（纯 C++17 + `Qt5::Core`，零 `Qt5::Widgets` 依赖）只编译一次，由 `TengWangge`（Qt 桌面端）与 `TengWanggeWebServer`（Web 服务端）共同链接。后续任何核心算法修复或新业务能力只需写一次，双端立即同步生效。
+2. **数据目录 100% 互通**：Qt 与 Web 共用 `DataPaths::standard()`（`~/.local/share/TengWangge/`，`0700`），部署方案（`tools/deploy/`）与自定义脚本库/历史（`tools/custom-scripts/`）无缝互通。
+3. **安全模型**：Web 服务默认仅绑定 `127.0.0.1`，精确校验 `Host` / `Origin`（防 DNS 重绑定与前缀绕过），启动自动生成 256-bit 随机 Session Token（支持 URL `?token=` 自动升级为 `HttpOnly; SameSite=Strict` Cookie），并发连接与 SSE 均有硬上限。
+
+## 启动与构建
 
 ```bash
-# 1. 解压免源码轻量 Web 部署包后直接运行
-./TengWanggeWeb.sh
+# 1. 同时编译 Qt 桌面版 + Web 服务后端 + 6/6 自动化测试
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTENGWANGGE_WARNINGS_AS_ERRORS=ON
+cmake --build build -j"$(nproc)"
+QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 
-# 2. 在浏览器中打开终端输出的带 ?token= 链接（默认 http://127.0.0.1:8088/?token=...）
+# 2. 启动 Qt 原生桌面版
+./build/src/app/TengWangge
+
+# 3. 启动 Vue 3 轻量 Web 版
+./scripts/TengWanggeWeb.sh
+# 浏览器打开终端输出的 http://127.0.0.1:8088/?token=<随机Token>
 ```
 
 ## 前端开发模式

@@ -1,8 +1,4 @@
 tw_add_tool(core_analyze_high SOURCES
-    launch.cpp
-    launch.h
-    triage.cpp
-    triage.h
     high_tool.cpp
     high_tool.h
 )

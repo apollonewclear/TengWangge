@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/data_paths.h"
 #include "web_server/http_server.h"
 
 #include <QString>
@@ -9,6 +10,7 @@ namespace web {
 
 struct ServerContext
 {
+    tw::DataPaths dataPaths{QString()};
     QString dataDir;
     QString sessionToken;
     QString startTimeIso;

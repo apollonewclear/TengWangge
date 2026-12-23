@@ -208,10 +208,28 @@ std::mutex &scriptsMutex()
 
 QString scriptsDirPath(const ServerContext &ctx)
 {
-    const QString d = QDir(ctx.dataDir).filePath(QStringLiteral("custom_scripts"));
-    QDir().mkpath(d);
-    ::chmod(d.toUtf8().constData(), 0700);
-    return d;
+    // 与 Qt 桌面版「自定义脚本」共用 <root>/tools/custom-scripts/（0700）
+    QString err;
+    const QString d = ctx.dataPaths.toolDataDir(QStringLiteral("custom-scripts"), &err);
+    if (!d.isEmpty())
+        return d;
+    const QString fallback = QDir(ctx.dataDir).filePath(QStringLiteral("tools/custom-scripts"));
+    QDir().mkpath(fallback);
+    ::chmod(fallback.toUtf8().constData(), 0700);
+    return fallback;
+}
+
+QString deployDataDirPath(const ServerContext &ctx)
+{
+    // 与 Qt 桌面版「平台部署」共用 <root>/tools/deploy/（0700）
+    QString err;
+    const QString d = ctx.dataPaths.toolDataDir(QStringLiteral("deploy"), &err);
+    if (!d.isEmpty())
+        return d;
+    const QString fallback = QDir(ctx.dataDir).filePath(QStringLiteral("tools/deploy"));
+    QDir().mkpath(fallback);
+    ::chmod(fallback.toUtf8().constData(), 0700);
+    return fallback;
 }
 
 QJsonArray loadScriptsArray(const ServerContext &ctx)
@@ -683,9 +701,9 @@ void registerApiRoutes(HttpServer &server, const ServerContext &ctx)
         return HttpResponse::json(200, toCompactJson(obj));
     });
 
-    // 5. Deploy (Real tw::dep::* engines)
+    // 5. Deploy (Real tw::dep::* engines, shared <root>/tools/deploy/ with Qt Desktop)
     server.get(QStringLiteral("/api/deploy/plans"), [ctx](const HttpRequest &) {
-        const auto plans = tw::dep::loadDeployPlans(ctx.dataDir);
+        const auto plans = tw::dep::loadDeployPlans(deployDataDirPath(ctx));
         QJsonArray arr;
         for (const auto &p : plans)
             arr.append(planToSummaryJson(p));
@@ -696,13 +714,14 @@ void registerApiRoutes(HttpServer &server, const ServerContext &ctx)
     });
 
     server.post(QStringLiteral("/api/deploy/sample"), [ctx](const HttpRequest &) {
+        const QString depDir = deployDataDirPath(ctx);
         tw::dep::DeployPlan sample;
         QString err;
-        if (!tw::dep::createSampleDeployPlan(ctx.dataDir, &sample, &err))
+        if (!tw::dep::createSampleDeployPlan(depDir, &sample, &err))
             return HttpResponse::error(500, err);
-        auto plans = tw::dep::loadDeployPlans(ctx.dataDir);
+        auto plans = tw::dep::loadDeployPlans(depDir);
         plans.prepend(sample);
-        if (!tw::dep::saveDeployPlans(ctx.dataDir, plans, &err))
+        if (!tw::dep::saveDeployPlans(depDir, plans, &err))
             return HttpResponse::error(500, err);
         QJsonObject obj;
         obj.insert(QStringLiteral("ok"), true);
@@ -716,7 +735,7 @@ void registerApiRoutes(HttpServer &server, const ServerContext &ctx)
         if (!parseJsonBody(req, &body, &err))
             return HttpResponse::error(400, err);
         const QString planId = body.value(QStringLiteral("planId")).toString();
-        const auto plans = tw::dep::loadDeployPlans(ctx.dataDir);
+        const auto plans = tw::dep::loadDeployPlans(deployDataDirPath(ctx));
         for (const auto &p : plans) {
             if (p.id == planId) {
                 const QStringList warnings = tw::dep::preflightCheck(p);
@@ -736,11 +755,12 @@ void registerApiRoutes(HttpServer &server, const ServerContext &ctx)
         if (!parseJsonBody(req, &body, &err))
             return HttpResponse::error(400, err);
         const QString planId = body.value(QStringLiteral("planId")).toString();
-        const auto plans = tw::dep::loadDeployPlans(ctx.dataDir);
+        const QString depDir = deployDataDirPath(ctx);
+        const auto plans = tw::dep::loadDeployPlans(depDir);
         for (const auto &p : plans) {
             if (p.id == planId) {
                 const auto flat = tw::dep::flattenPlanSteps(p);
-                const QString backupRoot = QDir(ctx.dataDir).filePath(
+                const QString backupRoot = QDir(depDir).filePath(
                     QStringLiteral("deploy/backups/%1").arg(
                         QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"))));
                 QDir().mkpath(backupRoot);
@@ -789,7 +809,7 @@ void registerApiRoutes(HttpServer &server, const ServerContext &ctx)
         if (!parseJsonBody(req, &body, &err))
             return HttpResponse::error(400, err);
         const QString planId = body.value(QStringLiteral("planId")).toString();
-        const auto plans = tw::dep::loadDeployPlans(ctx.dataDir);
+        const auto plans = tw::dep::loadDeployPlans(deployDataDirPath(ctx));
         for (const auto &p : plans) {
             if (p.id == planId) {
                 const auto vr = tw::dep::verifyFullPlan(p);

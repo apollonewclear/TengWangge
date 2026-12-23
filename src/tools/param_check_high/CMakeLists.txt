@@ -5,10 +5,6 @@ tw_add_tool(param_check_high SOURCES
     check_high_page.h
     structure_model.cpp
     structure_model.h
-    notation.cpp
-    notation.h
-    byte_store.cpp
-    byte_store.h
 )
 
 find_package(Qt5 5.15 REQUIRED COMPONENTS Concurrent)

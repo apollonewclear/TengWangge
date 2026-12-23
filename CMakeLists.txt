@@ -64,6 +64,7 @@ endfunction()
 
 add_subdirectory(third_party)
 add_subdirectory(src/core)
+add_subdirectory(src/engines)
 add_subdirectory(src/shell)
 add_subdirectory(src/tools)
 add_subdirectory(src/app)
