@@ -6,3 +6,4 @@
 *.autosave
 CMakeLists.txt.user*
 .DS_Store
+web/node_modules/

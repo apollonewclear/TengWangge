@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(TengWangge VERSION 2.1.0 LANGUAGES CXX)
+project(TengWangge VERSION 2.1.1 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 
@@ -20,6 +20,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(TENGWANGGE_BUILD_TESTS "Build automated tests" ON)
+option(TENGWANGGE_BUILD_WEB_SERVER "Build lightweight local C++17 Web server" ON)
 option(TENGWANGGE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(TENGWANGGE_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(TENGWANGGE_PREFER_SYSTEM_QT "Prefer system Qt5 (/usr/lib64 or /usr/lib) on Linux" ON)
@@ -66,6 +67,9 @@ add_subdirectory(src/core)
 add_subdirectory(src/shell)
 add_subdirectory(src/tools)
 add_subdirectory(src/app)
+if(TENGWANGGE_BUILD_WEB_SERVER)
+    add_subdirectory(src/web_server)
+endif()
 
 install(FILES packaging/TengWangge.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES packaging/tengwangge.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
