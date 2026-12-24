@@ -4,6 +4,7 @@
 #include "core/task_runner.h"
 #include "shell/frozen_views.h"
 #include "tools/compare/compare_engine.h"
+#include "tools/compare/remote_compare.h"
 
 #include <QMutex>
 #include <QVector>
@@ -68,6 +69,8 @@ private:
 
     void browseLeft();
     void browseRight();
+    void browseRemoteLeft();
+    void browseRemoteRight();
     void swapDirs();
     void showHistoryMenu();
     void openSelectedInCompare(bool forceIni);
@@ -122,6 +125,10 @@ private:
     QPushButton *m_revertSampleBtn = nullptr;
     FrozenColumnTableWidget *m_table = nullptr;
     FrozenColumnTreeWidget *m_tree = nullptr;
+    bool m_leftIsRemote = false;
+    bool m_rightIsRemote = false;
+    cmp::RemoteTarget m_leftRemote;
+    cmp::RemoteTarget m_rightRemote;
 };
 
 } // namespace tw

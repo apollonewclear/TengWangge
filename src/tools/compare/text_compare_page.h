@@ -75,6 +75,8 @@ private:
     void installShortcuts();
     void browseLeft();
     void browseRight();
+    void browseRemoteLeft();
+    void browseRemoteRight();
     void swapSides();
     void showHistoryMenu();
     void exportReport();

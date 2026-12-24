@@ -3,6 +3,7 @@
 #include "core/app_info.h"
 #include "core/process_env.h"
 #include "tools/compare/compare_engine.h"
+#include "tools/compare/remote_compare.h"
 #include "tools/core_analyze_high/launch.h"
 #include "tools/core_analyze_high/triage.h"
 #include "tools/deploy/deploy_engine.h"
@@ -676,6 +677,141 @@ void registerApiRoutes(HttpServer &server, const ServerContext &ctx)
             QJsonObject eo;
             eo.insert(QStringLiteral("relPath"), e.relPath);
             eo.insert(QStringLiteral("isDir"), e.isDir);
+            eo.insert(QStringLiteral("leftSize"), e.leftSize);
+            eo.insert(QStringLiteral("rightSize"), e.rightSize);
+            eo.insert(QStringLiteral("leftMd5"), e.leftMd5);
+            eo.insert(QStringLiteral("rightMd5"), e.rightMd5);
+            QString st = QStringLiteral("same");
+            if (e.status == tw::cmp::FolderEntryStatus::Different) st = QStringLiteral("different");
+            else if (e.status == tw::cmp::FolderEntryStatus::LeftNewer) st = QStringLiteral("left_newer");
+            else if (e.status == tw::cmp::FolderEntryStatus::RightNewer) st = QStringLiteral("right_newer");
+            else if (e.status == tw::cmp::FolderEntryStatus::LeftOnly) st = QStringLiteral("left_only");
+            else if (e.status == tw::cmp::FolderEntryStatus::RightOnly) st = QStringLiteral("right_only");
+            eo.insert(QStringLiteral("status"), st);
+            arr.append(eo);
+        }
+
+        QJsonObject obj;
+        obj.insert(QStringLiteral("ok"), true);
+        obj.insert(QStringLiteral("sameCount"), res.sameCount);
+        obj.insert(QStringLiteral("diffCount"), res.diffCount);
+        obj.insert(QStringLiteral("leftOnlyCount"), res.leftOnlyCount);
+        obj.insert(QStringLiteral("rightOnlyCount"), res.rightOnlyCount);
+        obj.insert(QStringLiteral("elapsedMs"), res.elapsedMs);
+        obj.insert(QStringLiteral("entries"), arr);
+        return HttpResponse::json(200, toCompactJson(obj));
+    });
+
+    // 4.5 Remote SSH Compare (Test / List / Read / Mixed Local-Remote & Remote-Remote Folder Compare)
+    auto parseRemoteObj = [](const QJsonObject &o) {
+        tw::cmp::RemoteTarget t;
+        t.host = o.value(QStringLiteral("host")).toString().trimmed();
+        t.port = o.value(QStringLiteral("port")).toInt(22);
+        t.user = o.value(QStringLiteral("user")).toString().trimmed();
+        t.password = o.value(QStringLiteral("password")).toString();
+        t.keyPath = o.value(QStringLiteral("keyPath")).toString().trimmed();
+        t.remotePath = o.value(QStringLiteral("remotePath")).toString().trimmed();
+        return t;
+    };
+
+    server.post(QStringLiteral("/api/remote/test"), [parseRemoteObj](const HttpRequest &req) {
+        QJsonObject body;
+        QString err;
+        if (!parseJsonBody(req, &body, &err))
+            return HttpResponse::error(400, err);
+        const auto target = parseRemoteObj(body);
+        QString msg;
+        const bool ok = tw::cmp::testRemoteConnection(target, &msg);
+        if (!ok)
+            return HttpResponse::error(400, msg);
+        QJsonObject obj;
+        obj.insert(QStringLiteral("ok"), true);
+        obj.insert(QStringLiteral("message"), msg);
+        return HttpResponse::json(200, toCompactJson(obj));
+    });
+
+    server.post(QStringLiteral("/api/remote/list"), [parseRemoteObj](const HttpRequest &req) {
+        QJsonObject body;
+        QString err;
+        if (!parseJsonBody(req, &body, &err))
+            return HttpResponse::error(400, err);
+        const auto target = parseRemoteObj(body);
+        QString curPath;
+        QString parPath;
+        QVector<tw::cmp::RemoteFsEntry> list;
+        if (!tw::cmp::listRemoteDirectory(target, &curPath, &parPath, &list, &err))
+            return HttpResponse::error(400, err);
+
+        QJsonArray entries;
+        for (const auto &e : list) {
+            QJsonObject eo;
+            eo.insert(QStringLiteral("name"), e.name);
+            eo.insert(QStringLiteral("path"), e.path);
+            eo.insert(QStringLiteral("isDir"), e.isDir);
+            eo.insert(QStringLiteral("isSymlink"), e.isSymlink);
+            eo.insert(QStringLiteral("size"), e.size);
+            eo.insert(QStringLiteral("mtime"), e.mtime);
+            entries.append(eo);
+        }
+        QJsonObject obj;
+        obj.insert(QStringLiteral("ok"), true);
+        obj.insert(QStringLiteral("path"), curPath);
+        obj.insert(QStringLiteral("parent"), parPath);
+        obj.insert(QStringLiteral("entries"), entries);
+        return HttpResponse::json(200, toCompactJson(obj));
+    });
+
+    server.post(QStringLiteral("/api/remote/read"), [parseRemoteObj](const HttpRequest &req) {
+        QJsonObject body;
+        QString err;
+        if (!parseJsonBody(req, &body, &err))
+            return HttpResponse::error(400, err);
+        const auto target = parseRemoteObj(body);
+        QString content;
+        tw::cmp::TextEncoding enc = tw::cmp::TextEncoding::Utf8;
+        if (!tw::cmp::readRemoteTextFile(target, &content, &enc, &err))
+            return HttpResponse::error(400, err);
+        QJsonObject obj;
+        obj.insert(QStringLiteral("ok"), true);
+        obj.insert(QStringLiteral("label"), target.displayLabel());
+        obj.insert(QStringLiteral("encoding"), tw::cmp::encodingDisplayName(enc));
+        obj.insert(QStringLiteral("content"), content);
+        return HttpResponse::json(200, toCompactJson(obj));
+    });
+
+    server.post(QStringLiteral("/api/remote/compare-folder"), [parseRemoteObj](const HttpRequest &req) {
+        QJsonObject body;
+        QString err;
+        if (!parseJsonBody(req, &body, &err))
+            return HttpResponse::error(400, err);
+
+        const bool leftIsRemote = body.value(QStringLiteral("leftIsRemote")).toBool(false);
+        const bool rightIsRemote = body.value(QStringLiteral("rightIsRemote")).toBool(false);
+        const QString leftLocalDir = body.value(QStringLiteral("leftLocalDir")).toString().trimmed();
+        const QString rightLocalDir = body.value(QStringLiteral("rightLocalDir")).toString().trimmed();
+        const auto leftRemote = parseRemoteObj(body.value(QStringLiteral("leftRemote")).toObject());
+        const auto rightRemote = parseRemoteObj(body.value(QStringLiteral("rightRemote")).toObject());
+
+        tw::cmp::FolderCompareOptions opt;
+        const QString mode = body.value(QStringLiteral("mode")).toString(QStringLiteral("md5"));
+        if (mode == QLatin1String("size")) opt.mode = tw::cmp::FolderCompareMode::SizeAndTime;
+        else if (mode == QLatin1String("sha256")) opt.mode = tw::cmp::FolderCompareMode::ContentSha256;
+        else opt.mode = tw::cmp::FolderCompareMode::ContentMd5;
+
+        const auto res = tw::cmp::compareFoldersMixed(
+            leftIsRemote, leftLocalDir, leftRemote,
+            rightIsRemote, rightLocalDir, rightRemote,
+            opt, {}, &err);
+        if (!err.isEmpty())
+            return HttpResponse::error(400, err);
+
+        QJsonArray arr;
+        for (const auto &e : res.entries) {
+            QJsonObject eo;
+            eo.insert(QStringLiteral("relPath"), e.relPath);
+            eo.insert(QStringLiteral("isDir"), e.isDir);
+            eo.insert(QStringLiteral("leftExists"), e.leftExists);
+            eo.insert(QStringLiteral("rightExists"), e.rightExists);
             eo.insert(QStringLiteral("leftSize"), e.leftSize);
             eo.insert(QStringLiteral("rightSize"), e.rightSize);
             eo.insert(QStringLiteral("leftMd5"), e.leftMd5);

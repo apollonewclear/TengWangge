@@ -1,4 +1,5 @@
 #include "tools/compare/text_compare_page.h"
+#include "tools/compare/remote_target_dialog.h"
 
 #include "shell/frozen_views.h"
 #include "shell/page_chrome.h"
@@ -466,14 +467,21 @@ TextComparePage::TextComparePage(const ToolServices &services, QWidget *parent)
     QPushButton *compareBtn = ui::makeActionButton(QStringLiteral("比较"), QStringLiteral("refresh"));
     m_historyBtn = ui::makeActionButton(QStringLiteral("历史"), QStringLiteral("log"));
 
+    QPushButton *remoteL = ui::makeActionButton(QStringLiteral("远程"), QStringLiteral("sysinfo"));
+    remoteL->setToolTip(QStringLiteral("通过 SSH 读取左侧远程服务器文件"));
+    QPushButton *remoteR = ui::makeActionButton(QStringLiteral("远程"), QStringLiteral("sysinfo"));
+    remoteR->setToolTip(QStringLiteral("通过 SSH 读取右侧远程服务器文件"));
+
     pathRow->addWidget(ui::makeLabel(QStringLiteral("左:"), "fieldLabel"));
     pathRow->addWidget(m_leftPath, 1);
     pathRow->addWidget(browseL);
+    pathRow->addWidget(remoteL);
     pathRow->addWidget(m_saveLeftBtn);
     pathRow->addWidget(swapBtn);
     pathRow->addWidget(ui::makeLabel(QStringLiteral("右:"), "fieldLabel"));
     pathRow->addWidget(m_rightPath, 1);
     pathRow->addWidget(browseR);
+    pathRow->addWidget(remoteR);
     pathRow->addWidget(m_saveRightBtn);
     pathRow->addWidget(m_encodingCombo);
     pathRow->addWidget(compareBtn);
@@ -690,6 +698,8 @@ TextComparePage::TextComparePage(const ToolServices &services, QWidget *parent)
     // ---- 信号连接 ----
     connect(browseL, &QPushButton::clicked, this, &TextComparePage::browseLeft);
     connect(browseR, &QPushButton::clicked, this, &TextComparePage::browseRight);
+    connect(remoteL, &QPushButton::clicked, this, &TextComparePage::browseRemoteLeft);
+    connect(remoteR, &QPushButton::clicked, this, &TextComparePage::browseRemoteRight);
     connect(m_saveLeftBtn, &QPushButton::clicked, this, [this]() { saveLeft(); });
     connect(m_saveRightBtn, &QPushButton::clicked, this, [this]() { saveRight(); });
     connect(swapBtn, &QPushButton::clicked, this, &TextComparePage::swapSides);
@@ -1554,6 +1564,48 @@ void TextComparePage::browseRight()
         return;
     }
     m_rightPath->setText(path);
+    m_suppressEditSignal = true;
+    m_rightEditor->setRawText(content);
+    m_suppressEditSignal = false;
+    m_rightDirty = false;
+    updateDirtyLabels();
+    recompare();
+}
+
+void TextComparePage::browseRemoteLeft()
+{
+    RemoteTargetDialog dlg(RemoteTargetDialog::Mode::File, {}, this);
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+    const cmp::RemoteTarget t = dlg.target();
+    QString content, err;
+    if (!cmp::readRemoteTextFile(t, &content, &m_leftDetectedEnc, &err)) {
+        m_services.logError(err);
+        m_services.showStatus(StatusState::Error, err);
+        return;
+    }
+    m_leftPath->setText(t.displayLabel());
+    m_suppressEditSignal = true;
+    m_leftEditor->setRawText(content);
+    m_suppressEditSignal = false;
+    m_leftDirty = false;
+    updateDirtyLabels();
+    recompare();
+}
+
+void TextComparePage::browseRemoteRight()
+{
+    RemoteTargetDialog dlg(RemoteTargetDialog::Mode::File, {}, this);
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+    const cmp::RemoteTarget t = dlg.target();
+    QString content, err;
+    if (!cmp::readRemoteTextFile(t, &content, &m_rightDetectedEnc, &err)) {
+        m_services.logError(err);
+        m_services.showStatus(StatusState::Error, err);
+        return;
+    }
+    m_rightPath->setText(t.displayLabel());
     m_suppressEditSignal = true;
     m_rightEditor->setRawText(content);
     m_suppressEditSignal = false;

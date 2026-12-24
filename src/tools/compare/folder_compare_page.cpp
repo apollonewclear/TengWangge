@@ -1,4 +1,5 @@
 #include "tools/compare/folder_compare_page.h"
+#include "tools/compare/remote_target_dialog.h"
 
 #include "shell/frozen_views.h"
 #include "shell/page_chrome.h"
@@ -114,13 +115,20 @@ FolderComparePage::FolderComparePage(const ToolServices &services, QWidget *pare
     m_cancelBtn->setEnabled(false);
     m_historyBtn = ui::makeActionButton(QStringLiteral("历史"), QStringLiteral("log"));
 
+    QPushButton *remoteL = ui::makeActionButton(QStringLiteral("远程"), QStringLiteral("sysinfo"));
+    remoteL->setToolTip(QStringLiteral("通过 SSH 选择左侧远程服务器目录"));
+    QPushButton *remoteR = ui::makeActionButton(QStringLiteral("远程"), QStringLiteral("sysinfo"));
+    remoteR->setToolTip(QStringLiteral("通过 SSH 选择右侧远程服务器目录"));
+
     pathRow->addWidget(ui::makeLabel(QStringLiteral("左:"), "fieldLabel"));
     pathRow->addWidget(m_leftDir, 1);
     pathRow->addWidget(browseL);
+    pathRow->addWidget(remoteL);
     pathRow->addWidget(swapBtn);
     pathRow->addWidget(ui::makeLabel(QStringLiteral("右:"), "fieldLabel"));
     pathRow->addWidget(m_rightDir, 1);
     pathRow->addWidget(browseR);
+    pathRow->addWidget(remoteR);
     pathRow->addWidget(m_modeCombo);
     pathRow->addWidget(m_compareBtn);
     pathRow->addWidget(m_cancelBtn);
@@ -289,6 +297,8 @@ FolderComparePage::FolderComparePage(const ToolServices &services, QWidget *pare
     // ---- 信号连接 ----
     connect(browseL, &QPushButton::clicked, this, &FolderComparePage::browseLeft);
     connect(browseR, &QPushButton::clicked, this, &FolderComparePage::browseRight);
+    connect(remoteL, &QPushButton::clicked, this, &FolderComparePage::browseRemoteLeft);
+    connect(remoteR, &QPushButton::clicked, this, &FolderComparePage::browseRemoteRight);
     connect(swapBtn, &QPushButton::clicked, this, &FolderComparePage::swapDirs);
     connect(m_compareBtn, &QPushButton::clicked, this, &FolderComparePage::startCompare);
     connect(m_cancelBtn, &QPushButton::clicked, this, [this]() { m_runner->cancelAndWait(); });
@@ -469,8 +479,12 @@ void FolderComparePage::startCompare()
 
     const QString left = m_leftDir->text().trimmed();
     const QString right = m_rightDir->text().trimmed();
-    if (left.isEmpty() || right.isEmpty() || !QDir(left).exists() || !QDir(right).exists()) {
-        const QString err = QStringLiteral("请先选择有效的左右本地文件夹路径");
+    const bool leftRemote = m_leftIsRemote && left.startsWith(QLatin1String("ssh://"));
+    const bool rightRemote = m_rightIsRemote && right.startsWith(QLatin1String("ssh://"));
+    if (left.isEmpty() || right.isEmpty()
+        || (!leftRemote && !QDir(left).exists())
+        || (!rightRemote && !QDir(right).exists())) {
+        const QString err = QStringLiteral("请先选择有效的左右本地或远程 SSH 文件夹路径");
         m_services.logWarning(err);
         m_services.showStatus(StatusState::Error, err);
         return;
@@ -482,14 +496,30 @@ void FolderComparePage::startCompare()
     opts.mode = static_cast<cmp::FolderCompareMode>(m_modeCombo->currentData().toInt());
     opts.ignorePatterns = cmp::parseIgnorePatterns(m_ignoreEdit->text());
 
+    const cmp::RemoteTarget leftTarget = m_leftRemote;
+    const cmp::RemoteTarget rightTarget = m_rightRemote;
+
     m_progressBar->setValue(0);
     m_progressBar->show();
     m_runner->start(QStringLiteral("文件夹比较扫描中"),
-                    [this, left, right, opts](TaskControl &ctl, QString *) -> bool {
-                        cmp::FolderCompareResult res = cmp::compareFolders(
-                            left, right, opts,
-                            [&ctl]() { return ctl.isCancelRequested(); },
-                            [&ctl](int pct, const QString &st) { ctl.reportProgress(pct, st); });
+                    [this, left, right, leftRemote, rightRemote, leftTarget, rightTarget, opts](TaskControl &ctl, QString *errOut) -> bool {
+                        cmp::FolderCompareResult res;
+                        if (leftRemote || rightRemote) {
+                            QString remoteErr;
+                            res = cmp::compareFoldersMixed(
+                                leftRemote, left, leftTarget,
+                                rightRemote, right, rightTarget,
+                                opts, [&ctl]() { return ctl.isCancelRequested(); }, &remoteErr);
+                            if (!remoteErr.isEmpty()) {
+                                if (errOut) *errOut = remoteErr;
+                                return false;
+                            }
+                        } else {
+                            res = cmp::compareFolders(
+                                left, right, opts,
+                                [&ctl]() { return ctl.isCancelRequested(); },
+                                [&ctl](int pct, const QString &st) { ctl.reportProgress(pct, st); });
+                        }
                         if (res.canceled)
                             return false;
                         QMutexLocker lock(&m_resultMutex);
@@ -866,15 +896,39 @@ void FolderComparePage::dropEvent(QDropEvent *event)
 void FolderComparePage::browseLeft()
 {
     const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("选择左侧文件夹"), m_leftDir->text());
-    if (!dir.isEmpty())
+    if (!dir.isEmpty()) {
+        m_leftIsRemote = false;
         m_leftDir->setText(dir);
+    }
 }
 
 void FolderComparePage::browseRight()
 {
     const QString dir = QFileDialog::getExistingDirectory(this, QStringLiteral("选择右侧文件夹"), m_rightDir->text());
-    if (!dir.isEmpty())
+    if (!dir.isEmpty()) {
+        m_rightIsRemote = false;
         m_rightDir->setText(dir);
+    }
+}
+
+void FolderComparePage::browseRemoteLeft()
+{
+    RemoteTargetDialog dlg(RemoteTargetDialog::Mode::Directory, m_leftRemote, this);
+    if (dlg.exec() == QDialog::Accepted) {
+        m_leftRemote = dlg.target();
+        m_leftIsRemote = true;
+        m_leftDir->setText(m_leftRemote.displayLabel());
+    }
+}
+
+void FolderComparePage::browseRemoteRight()
+{
+    RemoteTargetDialog dlg(RemoteTargetDialog::Mode::Directory, m_rightRemote, this);
+    if (dlg.exec() == QDialog::Accepted) {
+        m_rightRemote = dlg.target();
+        m_rightIsRemote = true;
+        m_rightDir->setText(m_rightRemote.displayLabel());
+    }
 }
 
 void FolderComparePage::swapDirs()
@@ -882,6 +936,8 @@ void FolderComparePage::swapDirs()
     const QString tmp = m_leftDir->text();
     m_leftDir->setText(m_rightDir->text());
     m_rightDir->setText(tmp);
+    std::swap(m_leftIsRemote, m_rightIsRemote);
+    std::swap(m_leftRemote, m_rightRemote);
     if (!m_leftDir->text().isEmpty() && !m_rightDir->text().isEmpty())
         startCompare();
 }

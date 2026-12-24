@@ -1,4 +1,6 @@
 tw_add_tool(compare SOURCES
+    remote_target_dialog.cpp
+    remote_target_dialog.h
     folder_compare_page.cpp
     folder_compare_page.h
     text_compare_page.cpp

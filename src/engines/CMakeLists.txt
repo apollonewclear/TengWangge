@@ -3,6 +3,8 @@
 add_library(tengwangge_engines STATIC
     ${PROJECT_SOURCE_DIR}/src/tools/compare/compare_engine.cpp
     ${PROJECT_SOURCE_DIR}/src/tools/compare/compare_engine.h
+    ${PROJECT_SOURCE_DIR}/src/tools/compare/remote_compare.cpp
+    ${PROJECT_SOURCE_DIR}/src/tools/compare/remote_compare.h
     ${PROJECT_SOURCE_DIR}/src/tools/deploy/deploy_engine.cpp
     ${PROJECT_SOURCE_DIR}/src/tools/deploy/deploy_engine.h
     ${PROJECT_SOURCE_DIR}/src/tools/deploy/deploy_engine_internal.h
